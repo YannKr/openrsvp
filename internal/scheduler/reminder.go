@@ -234,7 +234,7 @@ func (j *ReminderJob) sendToAttendee(ctx context.Context, reminder *Reminder, at
 
 	// Try email first.
 	if attendee.email != nil && *attendee.email != "" {
-		eventDate := ev.eventDate.Format("January 2, 2006 at 3:04 PM")
+		eventDate := templates.FormatEventDate(ev.eventDate, ev.timezone, "January 2, 2006 at 3:04 PM MST")
 		location := ev.location
 		if location == "" {
 			location = "TBD"
