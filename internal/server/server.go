@@ -316,7 +316,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				"eventId":      eventID,
 			})
 
-			eventDate := ev.EventDate.Format("January 2, 2006 at 3:04 PM")
+			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
 			location := ev.Location
 			if location == "" {
 				location = "TBD"
@@ -396,7 +396,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 
 			if err := notifService.Send(ctx, eventID, attendee.ID, notification.ChannelEmail, &notification.Message{
 				To:      organizer.Email,
-				Subject: "New RSVP — " + attendee.Name + " — " + ev.Title + " (" + ev.EventDate.Format("Jan 2") + ")",
+				Subject: "New RSVP — " + attendee.Name + " — " + ev.Title + " (" + templates.FormatEventDate(ev.EventDate, ev.Timezone, "Jan 2") + ")",
 				Body:    htmlBody,
 				Plain:   plainBody,
 			}); err != nil {
@@ -418,7 +418,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				return
 			}
 
-			eventDate := ev.EventDate.Format("January 2, 2006 at 3:04 PM")
+			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
 			location := ev.Location
 			if location == "" {
 				location = "TBD"
@@ -463,7 +463,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				return
 			}
 
-			eventDate := ev.EventDate.Format("January 2, 2006 at 3:04 PM")
+			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
 			location := ev.Location
 			if location == "" {
 				location = "TBD"
@@ -500,7 +500,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				return
 			}
 
-			eventDate := ev.EventDate.Format("January 2, 2006 at 3:04 PM")
+			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
 			location := ev.Location
 			if location == "" {
 				location = "TBD"
@@ -600,7 +600,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				return
 			}
 
-			eventDate := ev.EventDate.Format("January 2, 2006 at 3:04 PM")
+			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
 			location := ev.Location
 			if location == "" {
 				location = "TBD"
@@ -665,7 +665,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				senderName = attendee.Name
 			}
 
-			eventDate := ev.EventDate.Format("January 2, 2006 at 3:04 PM")
+			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
 			location := ev.Location
 			if location == "" {
 				location = "TBD"
@@ -787,7 +787,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				return
 			}
 
-			eventDate := e.EventDate.Format("January 2, 2006 at 3:04 PM")
+			eventDate := templates.FormatEventDate(e.EventDate, e.Timezone, "January 2, 2006 at 3:04 PM MST")
 			location := e.Location
 			if location == "" {
 				location = "TBD"
