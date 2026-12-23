@@ -292,6 +292,9 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	// Build header with optional question columns.
 	header := []string{"Name", "Email", "Phone", "RSVP Status", "Dietary Notes", "Plus Ones", "RSVP Date"}
+	if ev.ChildCountEnabled {
+		header = append(header, "Adults", "Children")
+	}
 	if exportData != nil {
 		// Question labels are user input, so defang them like data cells.
 		for _, label := range exportData.Labels {
@@ -321,6 +324,13 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 			DefangCSVCell(a.DietaryNotes),
 			strconv.Itoa(a.PlusOnes),
 			a.CreatedAt.Format("2006-01-02 15:04:05"),
+		}
+		if ev.ChildCountEnabled {
+			adults := 1 + a.PlusOnes - a.Children
+			if a.RSVPStatus == "declined" {
+				adults = 0
+			}
+			row = append(row, strconv.Itoa(adults), strconv.Itoa(a.Children))
 		}
 
 		// Append question answer columns.

@@ -19,6 +19,8 @@
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import AddGuestsModal from '#lib/components/AddGuestsModal.svelte';
 	import { onMount } from 'svelte';
+	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
+	import { partyLabel } from '#lib/utils/party.js';
 
 	let showCancelModal = $state(false);
 	let notifyOnCancel = $state(true);
@@ -31,7 +33,7 @@
 	let event: Event | null = $state(null);
 	let attendees: Attendee[] = $state([]);
 	let reminders: Reminder[] = $state([]);
-	let stats: RSVPStats = $state({ attending: 0, attendingHeadcount: 0, maybe: 0, maybeHeadcount: 0, declined: 0, pending: 0, waitlisted: 0, total: 0, totalHeadcount: 0 });
+	let stats: RSVPStats = $state({ attending: 0, attendingHeadcount: 0, attendingAdults: 0, attendingChildren: 0, maybe: 0, maybeHeadcount: 0, maybeAdults: 0, maybeChildren: 0, declined: 0, pending: 0, waitlisted: 0, total: 0, totalHeadcount: 0, totalAdults: 0, totalChildren: 0 });
 	let activeFilter: string = $state('all');
 	let creatingReminder = $state(false);
 	let reminderRemindAt = $state(toISOLocal(new Date(Date.now() + 60 * 60 * 1000)));
@@ -70,7 +72,7 @@
 					api.get<{ data: Event }>(`/events/${eventId}`),
 					api.get<{ data: Attendee[] }>(`/rsvp/event/${eventId}`).catch(() => ({ data: [] })),
 					api.get<{ data: RSVPStats }>(`/rsvp/event/${eventId}/stats`).catch(() => ({
-						data: { attending: 0, attendingHeadcount: 0, maybe: 0, maybeHeadcount: 0, declined: 0, pending: 0, waitlisted: 0, total: 0, totalHeadcount: 0 }
+						data: { attending: 0, attendingHeadcount: 0, attendingAdults: 0, attendingChildren: 0, maybe: 0, maybeHeadcount: 0, maybeAdults: 0, maybeChildren: 0, declined: 0, pending: 0, waitlisted: 0, total: 0, totalHeadcount: 0, totalAdults: 0, totalChildren: 0 }
 					})),
 					api.get<{ data: Reminder[] }>(`/reminders/event/${eventId}`).catch(() => ({ data: [] })),
 					api.get<{ data: CoHost[] }>(`/events/${eventId}/cohosts`).catch(() => ({ data: [] })),
@@ -281,7 +283,7 @@
 
 	// Editing attendees
 	let editingAttendeeId: string | null = $state(null);
-	let editAttendee = $state({ name: '', email: '', phone: '', rsvpStatus: '', dietaryNotes: '', plusOnes: 0 });
+	let editAttendee = $state({ name: '', email: '', phone: '', rsvpStatus: '', dietaryNotes: '', plusOnes: 0, childCount: 0 });
 	let savingAttendee = $state(false);
 
 	function startEditAttendee(attendee: Attendee) {
@@ -292,7 +294,8 @@
 			phone: attendee.phone || '',
 			rsvpStatus: attendee.rsvpStatus,
 			dietaryNotes: attendee.dietaryNotes,
-			plusOnes: attendee.plusOnes
+			plusOnes: attendee.plusOnes,
+			childCount: attendee.children
 		};
 	}
 
@@ -302,6 +305,10 @@
 
 	async function saveAttendee() {
 		if (!editingAttendeeId) return;
+		if (editAttendee.plusOnes < 0) {
+			toast.error('Enter at least one adult or child');
+			return;
+		}
 		savingAttendee = true;
 		try {
 			const result = await api.patch<{ data: Attendee }>(`/rsvp/event/${eventId}/${editingAttendeeId}`, {
@@ -310,7 +317,8 @@
 				phone: editAttendee.phone || undefined,
 				rsvpStatus: editAttendee.rsvpStatus,
 				dietaryNotes: editAttendee.dietaryNotes,
-				plusOnes: editAttendee.plusOnes
+				plusOnes: editAttendee.plusOnes,
+				children: event?.childCountEnabled ? editAttendee.childCount : undefined
 			});
 			attendees = attendees.map((a) => (a.id === editingAttendeeId ? result.data : a));
 			editingAttendeeId = null;
@@ -622,20 +630,26 @@
 			<div class="rounded-lg border border-neutral-200 p-4 bg-success-light">
 				<div class="flex items-baseline gap-2">
 					<p class="text-2xl font-bold font-mono text-success">{stats.attendingHeadcount}</p>
-					{#if stats.attendingHeadcount !== stats.attending}
+					{#if stats.attendingHeadcount !== stats.attending && !event.childCountEnabled}
 						<p class="text-xs text-success/70">({stats.attending} + {stats.attendingHeadcount - stats.attending} guests)</p>
 					{/if}
 				</div>
 				<p class="text-xs font-medium text-success mt-1">Attending</p>
+				{#if event.childCountEnabled}
+					<p class="text-xs text-success/70 mt-1">{partyLabel(stats.attendingAdults, stats.attendingChildren)}</p>
+				{/if}
 			</div>
 			<div class="rounded-lg border border-neutral-200 p-4 bg-warning-light">
 				<div class="flex items-baseline gap-2">
 					<p class="text-2xl font-bold font-mono text-warning">{stats.maybeHeadcount}</p>
-					{#if stats.maybeHeadcount !== stats.maybe}
+					{#if stats.maybeHeadcount !== stats.maybe && !event.childCountEnabled}
 						<p class="text-xs text-warning/70">({stats.maybe} + {stats.maybeHeadcount - stats.maybe} guests)</p>
 					{/if}
 				</div>
 				<p class="text-xs font-medium text-warning mt-1">Maybe</p>
+				{#if event.childCountEnabled}
+					<p class="text-xs text-warning/70 mt-1">{partyLabel(stats.maybeAdults, stats.maybeChildren)}</p>
+				{/if}
 			</div>
 			<div class="rounded-lg border border-neutral-200 p-4 bg-error-light">
 				<p class="text-2xl font-bold font-mono text-error">{stats.declined}</p>
@@ -644,11 +658,14 @@
 			<div class="rounded-lg border border-neutral-200 p-4 bg-neutral-50">
 				<div class="flex items-baseline gap-2">
 					<p class="text-2xl font-bold font-mono text-neutral-700">{stats.totalHeadcount}</p>
-					{#if stats.totalHeadcount !== stats.total}
+					{#if stats.totalHeadcount !== stats.total && !event.childCountEnabled}
 						<p class="text-xs text-neutral-500">({stats.total} + {stats.totalHeadcount - stats.total} guests)</p>
 					{/if}
 				</div>
 				<p class="text-xs font-medium text-neutral-600 mt-1">Total</p>
+				{#if event.childCountEnabled}
+					<p class="text-xs text-neutral-500 mt-1">{partyLabel(stats.totalAdults, stats.totalChildren)}</p>
+				{/if}
 			</div>
 		</div>
 
@@ -895,10 +912,14 @@
 										<label for="edit-dietary" class="block text-xs font-medium text-neutral-700 mb-1">Dietary Notes</label>
 										<input id="edit-dietary" type="text" bind:value={editAttendee.dietaryNotes} class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary" />
 									</div>
-									<div>
-										<label for="edit-plusones" class="block text-xs font-medium text-neutral-700 mb-1">Plus Ones</label>
-										<input id="edit-plusones" type="number" min="0" max="10" bind:value={editAttendee.plusOnes} class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary" />
-									</div>
+									{#if event.childCountEnabled}
+										<PartySizeInput bind:plusOnes={editAttendee.plusOnes} bind:childCount={editAttendee.childCount} idPrefix="edit" />
+									{:else}
+										<div>
+											<label for="edit-plusones" class="block text-xs font-medium text-neutral-700 mb-1">Plus Ones</label>
+											<input id="edit-plusones" type="number" min="0" max="10" bind:value={editAttendee.plusOnes} class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary" />
+										</div>
+									{/if}
 								</div>
 								<div class="flex items-center justify-end gap-2">
 									<Button size="sm" variant="outline" onclick={cancelEditAttendee}>Cancel</Button>
@@ -917,7 +938,9 @@
 									{#if attendee.dietaryNotes}
 										<span class="text-xs text-neutral-500" title="Dietary notes">{attendee.dietaryNotes}</span>
 									{/if}
-									{#if attendee.plusOnes > 0}
+									{#if event.childCountEnabled && attendee.rsvpStatus !== 'declined'}
+										<span class="text-xs text-neutral-500">{partyLabel(1 + attendee.plusOnes - attendee.children, attendee.children)}</span>
+									{:else if attendee.plusOnes > 0}
 										<span class="text-xs text-neutral-500">+{attendee.plusOnes}</span>
 									{/if}
 									<Badge variant={statusVariant(attendee.rsvpStatus)}>

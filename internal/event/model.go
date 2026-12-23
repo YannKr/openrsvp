@@ -18,6 +18,7 @@ type Event struct {
 	ContactRequirement string     `json:"contactRequirement"`
 	ShowHeadcount      bool       `json:"showHeadcount"`
 	ShowGuestList      bool       `json:"showGuestList"`
+	ChildCountEnabled  bool       `json:"childCountEnabled"`
 	RSVPDeadline       *time.Time `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int       `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    bool       `json:"waitlistEnabled"`
@@ -41,6 +42,7 @@ type CreateEventRequest struct {
 	ContactRequirement *string `json:"contactRequirement,omitempty"`
 	ShowHeadcount      *bool   `json:"showHeadcount,omitempty"`
 	ShowGuestList      *bool   `json:"showGuestList,omitempty"`
+	ChildCountEnabled  *bool   `json:"childCountEnabled,omitempty"`
 	RSVPDeadline       *string `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int    `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    *bool   `json:"waitlistEnabled,omitempty"`
@@ -66,6 +68,7 @@ type PublicEvent struct {
 	AtCapacity         bool   `json:"atCapacity"`
 	WaitlistEnabled    bool   `json:"waitlistEnabled"`
 	CommentsEnabled    bool   `json:"commentsEnabled"`
+	ChildCountEnabled  bool   `json:"childCountEnabled"`
 }
 
 // ToPublic converts an Event to a PublicEvent, stripping internal fields.
@@ -79,6 +82,7 @@ func (e *Event) ToPublic() *PublicEvent {
 		ContactRequirement: e.ContactRequirement,
 		WaitlistEnabled:    e.WaitlistEnabled,
 		CommentsEnabled:    e.CommentsEnabled,
+		ChildCountEnabled:  e.ChildCountEnabled,
 	}
 	if e.EndDate != nil {
 		p.EndDate = e.EndDate.Format("2006-01-02T15:04:05Z07:00")
@@ -104,6 +108,7 @@ type UpdateEventRequest struct {
 	ContactRequirement *string `json:"contactRequirement,omitempty"`
 	ShowHeadcount      *bool   `json:"showHeadcount,omitempty"`
 	ShowGuestList      *bool   `json:"showGuestList,omitempty"`
+	ChildCountEnabled  *bool   `json:"childCountEnabled,omitempty"`
 	RSVPDeadline       *string `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int    `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    *bool   `json:"waitlistEnabled,omitempty"`

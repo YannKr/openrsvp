@@ -368,6 +368,7 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 	}
 	if req.RSVPStatus == "declined" {
 		req.PlusOnes = 0
+		req.Children = 0
 	}
 
 	// Look up the event by share token.
@@ -382,6 +383,14 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 	// Check RSVP deadline.
 	if ev.RSVPDeadline != nil && time.Now().UTC().After(*ev.RSVPDeadline) {
 		return nil, validationErrorf("RSVPs are closed")
+	}
+
+	// Ignore the number of children unless the event asks for it.
+	if !ev.ChildCountEnabled {
+		req.Children = 0
+	}
+	if err := validateChildren(req.Children, req.PlusOnes); err != nil {
+		return nil, err
 	}
 
 	// Validate contact info based on the event's contact requirement.
@@ -455,6 +464,7 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 			ContactMethod: req.ContactMethod,
 			DietaryNotes:  req.DietaryNotes,
 			PlusOnes:      req.PlusOnes,
+			Children:      req.Children,
 		}, nil
 	}
 
@@ -497,6 +507,7 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		ContactMethod: req.ContactMethod,
 		DietaryNotes:  req.DietaryNotes,
 		PlusOnes:      req.PlusOnes,
+		Children:      req.Children,
 	}
 
 	emails, err := s.prepareEmail(ctx, s.confirmRSVP, ev.ID, attendee)
@@ -629,6 +640,36 @@ func (s *Service) GetByTokenWithEvent(ctx context.Context, rsvpToken string) (*R
 	return result, nil
 }
 
+// validateChildren checks that the number of children fits in a party of one
+// guest plus plusOnes. All members can be children, because a parent can RSVP
+// for a child and not attend.
+func validateChildren(children, plusOnes int) error {
+	if children < 0 {
+		return validationErrorf("children must not be negative")
+	}
+	if children > 1+plusOnes {
+		return validationErrorf("children must not be more than the number of people in the party (%d)", 1+plusOnes)
+	}
+	return nil
+}
+
+// updatedChildren returns the number of children to store after a partial
+// update. A request without a value keeps the stored number, but never more
+// than the new party size, so that the number of adults cannot be negative.
+func updatedChildren(ev *event.Event, a *Attendee, plusOnes, children *int) (int, error) {
+	newPlusOnes := a.PlusOnes
+	if plusOnes != nil {
+		newPlusOnes = *plusOnes
+	}
+	if children == nil || !ev.ChildCountEnabled {
+		return min(a.Children, 1+newPlusOnes), nil
+	}
+	if err := validateChildren(*children, newPlusOnes); err != nil {
+		return 0, err
+	}
+	return *children, nil
+}
+
 // UpdateByToken applies partial updates to an RSVP identified by its token.
 func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req UpdateRSVPRequest) (*Attendee, error) {
 	a, err := s.store.FindByRSVPToken(ctx, rsvpToken)
@@ -659,6 +700,10 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 	}
 	if req.PlusOnes != nil && *req.PlusOnes > maxPlusOnes {
 		return nil, validationErrorf("plusOnes must be %d or less", maxPlusOnes)
+	}
+	children, err := updatedChildren(ev, a, req.PlusOnes, req.Children)
+	if err != nil {
+		return nil, err
 	}
 
 	// Prevent waitlisted guests from changing directly to attending.
@@ -751,8 +796,10 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 	if req.PlusOnes != nil {
 		a.PlusOnes = *req.PlusOnes
 	}
+	a.Children = children
 	if a.RSVPStatus == "declined" {
 		a.PlusOnes = 0
+		a.Children = 0
 	}
 
 	if err := s.store.Update(ctx, a); err != nil {
@@ -902,6 +949,10 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 	if req.PlusOnes != nil && *req.PlusOnes > maxPlusOnes {
 		return nil, validationErrorf("plusOnes must be %d or less", maxPlusOnes)
 	}
+	children, err := updatedChildren(ev, a, req.PlusOnes, req.Children)
+	if err != nil {
+		return nil, err
+	}
 
 	oldStatus := a.RSVPStatus
 
@@ -983,8 +1034,10 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 	if req.PlusOnes != nil {
 		a.PlusOnes = *req.PlusOnes
 	}
+	a.Children = children
 	if a.RSVPStatus == "declined" {
 		a.PlusOnes = 0
+		a.Children = 0
 	}
 
 	if err := s.store.Update(ctx, a); err != nil {

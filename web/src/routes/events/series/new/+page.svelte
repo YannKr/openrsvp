@@ -36,6 +36,7 @@
 	let contactRequirement = $state('email');
 	let showHeadcount = $state(false);
 	let showGuestList = $state(false);
+	let childCountEnabled = $state(false);
 	let rsvpDeadlineOffsetHours = $state('');
 	let maxCapacity = $state('');
 	let retentionDays = $state('30');
@@ -125,6 +126,7 @@
 				contactRequirement,
 				showHeadcount,
 				showGuestList,
+				childCountEnabled,
 				retentionDays: parseInt(retentionDays)
 			};
 			if (durationMinutes) body.durationMinutes = parseInt(durationMinutes);
@@ -333,6 +335,18 @@
 						bind:value={contactRequirement}
 						options={filteredContactOptions}
 					/>
+
+					<label class="flex items-start gap-3 cursor-pointer">
+						<input
+							type="checkbox"
+							bind:checked={childCountEnabled}
+							class="mt-0.5 rounded border-neutral-300 text-primary focus:ring-primary/40"
+						/>
+						<div>
+							<span class="text-sm text-neutral-700">Count adults and children separately</span>
+							<p class="text-xs text-neutral-400">Guests enter the number of adults and children, and you see a total for each group.</p>
+						</div>
+					</label>
 
 					<fieldset class="pt-2">
 						<legend class="text-sm font-medium text-neutral-700 mb-3">Guest Visibility</legend>

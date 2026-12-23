@@ -31,10 +31,10 @@ func (s *Store) CreateWith(ctx context.Context, a *Attendee, also database.TxFun
 
 	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO attendees (id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO attendees (id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			a.ID, a.EventID, a.Name, a.Email, a.Phone, a.RSVPStatus,
-			a.RSVPToken, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.ImportSource, now, now,
+			a.RSVPToken, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.Children, a.ImportSource, now, now,
 		)
 		return err
 	}, also)
@@ -52,7 +52,7 @@ func (s *Store) CreateWith(ctx context.Context, a *Attendee, also database.TxFun
 // FindByID retrieves an attendee by ID.
 func (s *Store) FindByID(ctx context.Context, id string) (*Attendee, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at
+		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees WHERE id = ?`, id,
 	)
 	return scanAttendee(row)
@@ -61,7 +61,7 @@ func (s *Store) FindByID(ctx context.Context, id string) (*Attendee, error) {
 // FindByRSVPToken retrieves an attendee by their unique RSVP token.
 func (s *Store) FindByRSVPToken(ctx context.Context, token string) (*Attendee, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at
+		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees WHERE rsvp_token = ?`, token,
 	)
 	return scanAttendee(row)
@@ -70,7 +70,7 @@ func (s *Store) FindByRSVPToken(ctx context.Context, token string) (*Attendee, e
 // FindByEventID retrieves all attendees for a given event.
 func (s *Store) FindByEventID(ctx context.Context, eventID string) ([]*Attendee, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at
+		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees WHERE event_id = ? ORDER BY created_at DESC`, eventID,
 	)
 	if err != nil {
@@ -103,7 +103,7 @@ func (s *Store) FindByEventID(ctx context.Context, eventID string) ([]*Attendee,
 // guests that takes a few milliseconds (BenchmarkFindByEventAndEmail).
 func (s *Store) FindByEventAndEmail(ctx context.Context, eventID, email string) (*Attendee, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at
+		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees WHERE event_id = ? AND email != '' AND lower(email) = lower(?)
 		 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at, id LIMIT 1`, eventID, email, email,
 	)
@@ -127,7 +127,7 @@ func (s *Store) EmailTaken(ctx context.Context, eventID, email, exceptID string)
 // FindByEventAndPhone retrieves an attendee by event ID and phone number.
 func (s *Store) FindByEventAndPhone(ctx context.Context, eventID, phone string) (*Attendee, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at
+		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees WHERE event_id = ? AND phone = ?`, eventID, phone,
 	)
 	return scanAttendee(row)
@@ -145,9 +145,9 @@ func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFun
 
 	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`UPDATE attendees SET name = ?, email = ?, phone = ?, rsvp_status = ?, contact_method = ?, dietary_notes = ?, plus_ones = ?, updated_at = ?
+			`UPDATE attendees SET name = ?, email = ?, phone = ?, rsvp_status = ?, contact_method = ?, dietary_notes = ?, plus_ones = ?, children = ?, updated_at = ?
 		 WHERE id = ?`,
-			a.Name, a.Email, a.Phone, a.RSVPStatus, a.ContactMethod, a.DietaryNotes, a.PlusOnes, now, a.ID,
+			a.Name, a.Email, a.Phone, a.RSVPStatus, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.Children, now, a.ID,
 		)
 		return err
 	}, also)
@@ -171,7 +171,7 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 // GetStats returns aggregate RSVP counts for a given event.
 func (s *Store) GetStats(ctx context.Context, eventID string) (*RSVPStats, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT rsvp_status, COUNT(*), COALESCE(SUM(plus_ones), 0) FROM attendees WHERE event_id = ? GROUP BY rsvp_status`, eventID,
+		`SELECT rsvp_status, COUNT(*), COALESCE(SUM(plus_ones), 0), COALESCE(SUM(children), 0) FROM attendees WHERE event_id = ? GROUP BY rsvp_status`, eventID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("get rsvp stats: %w", err)
@@ -181,17 +181,21 @@ func (s *Store) GetStats(ctx context.Context, eventID string) (*RSVPStats, error
 	stats := &RSVPStats{}
 	for rows.Next() {
 		var status string
-		var count, plusOnes int
-		if err := rows.Scan(&status, &count, &plusOnes); err != nil {
+		var count, plusOnes, children int
+		if err := rows.Scan(&status, &count, &plusOnes, &children); err != nil {
 			return nil, fmt.Errorf("scan rsvp stat: %w", err)
 		}
 		switch status {
 		case "attending":
 			stats.Attending = count
 			stats.AttendingHeadcount = count + plusOnes
+			stats.AttendingAdults = count + plusOnes - children
+			stats.AttendingChildren = children
 		case "maybe":
 			stats.Maybe = count
 			stats.MaybeHeadcount = count + plusOnes
+			stats.MaybeAdults = count + plusOnes - children
+			stats.MaybeChildren = children
 		case "declined":
 			stats.Declined = count
 		case "waitlisted":
@@ -202,6 +206,8 @@ func (s *Store) GetStats(ctx context.Context, eventID string) (*RSVPStats, error
 		stats.Total += count
 		if status != "declined" && status != "waitlisted" {
 			stats.TotalHeadcount += count + plusOnes
+			stats.TotalAdults += count + plusOnes - children
+			stats.TotalChildren += children
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -254,7 +260,7 @@ func (s *Store) GetPublicAttendance(ctx context.Context, eventID string) (int, [
 func (s *Store) FindFirstWaitlisted(ctx context.Context, eventID string) (*Attendee, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token,
-				contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at
+				contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees
 		 WHERE event_id = ? AND rsvp_status = 'waitlisted'
 		 ORDER BY created_at ASC, id ASC
@@ -288,7 +294,7 @@ func scanAttendee(row *sql.Row) (*Attendee, error) {
 	err := row.Scan(
 		&a.ID, &a.EventID, &a.Name, &email, &phone,
 		&a.RSVPStatus, &a.RSVPToken, &a.ContactMethod,
-		&a.DietaryNotes, &a.PlusOnes, &importSource, &createdAt, &updatedAt,
+		&a.DietaryNotes, &a.PlusOnes, &a.Children, &importSource, &createdAt, &updatedAt,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -309,7 +315,7 @@ func scanAttendeeRow(rows *sql.Rows) (*Attendee, error) {
 	err := rows.Scan(
 		&a.ID, &a.EventID, &a.Name, &email, &phone,
 		&a.RSVPStatus, &a.RSVPToken, &a.ContactMethod,
-		&a.DietaryNotes, &a.PlusOnes, &importSource, &createdAt, &updatedAt,
+		&a.DietaryNotes, &a.PlusOnes, &a.Children, &importSource, &createdAt, &updatedAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("scan attendee row: %w", err)

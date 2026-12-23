@@ -21,6 +21,7 @@ export interface Event {
 	contactRequirement: 'email' | 'phone' | 'email_or_phone' | 'email_and_phone';
 	showHeadcount: boolean;
 	showGuestList: boolean;
+	childCountEnabled: boolean;
 	status: 'draft' | 'published' | 'cancelled' | 'archived';
 	shareToken: string;
 	rsvpDeadline?: string;
@@ -51,6 +52,7 @@ export interface EventSeries {
 	contactRequirement: 'email' | 'phone' | 'email_or_phone' | 'email_and_phone';
 	showHeadcount: boolean;
 	showGuestList: boolean;
+	childCountEnabled: boolean;
 	rsvpDeadlineOffsetHours?: number;
 	maxCapacity?: number;
 	createdAt: string;
@@ -83,6 +85,7 @@ export interface Attendee {
 	contactMethod: 'email' | 'sms';
 	dietaryNotes: string;
 	plusOnes: number;
+	children: number;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -114,13 +117,19 @@ export interface Reminder {
 export interface RSVPStats {
 	attending: number;
 	attendingHeadcount: number;
+	attendingAdults: number;
+	attendingChildren: number;
 	maybe: number;
 	maybeHeadcount: number;
+	maybeAdults: number;
+	maybeChildren: number;
 	declined: number;
 	pending: number;
 	waitlisted: number;
 	total: number;
 	totalHeadcount: number;
+	totalAdults: number;
+	totalChildren: number;
 }
 
 export interface PublicEvent {
@@ -138,6 +147,7 @@ export interface PublicEvent {
 	atCapacity: boolean;
 	waitlistEnabled: boolean;
 	commentsEnabled: boolean;
+	childCountEnabled: boolean;
 }
 
 export interface PublicAttendance {

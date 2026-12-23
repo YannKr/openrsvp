@@ -419,9 +419,14 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			}
 			dashboardURL := cfg.BaseURL + "/events/" + eventID
 
+			party := ""
+			if ev.ChildCountEnabled && attendee.RSVPStatus != "declined" {
+				party = attendee.PartyLabel()
+			}
+
 			htmlBody, plainBody, err := templates.RenderOrganizerRSVPNotification(
 				ev.Title, eventDate, attendee.Name, attendee.RSVPStatus,
-				guestEmail, guestPhone, attendee.PlusOnes, dashboardURL,
+				guestEmail, guestPhone, attendee.PlusOnes, party, dashboardURL,
 			)
 			if err != nil {
 				logger.Error().Err(err).Str("event_id", eventID).Msg("rsvp notify: failed to render organizer template")

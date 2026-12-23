@@ -39,6 +39,7 @@
 	let editContactRequirement = $state('email');
 	let editShowHeadcount = $state(false);
 	let editShowGuestList = $state(false);
+	let editChildCountEnabled = $state(false);
 	let editRsvpDeadlineOffsetHours = $state('');
 	let editMaxCapacity = $state('');
 	let editErrors: Record<string, string> = $state({});
@@ -106,6 +107,7 @@
 		editContactRequirement = series.contactRequirement;
 		editShowHeadcount = series.showHeadcount;
 		editShowGuestList = series.showGuestList;
+		editChildCountEnabled = series.childCountEnabled;
 		editRsvpDeadlineOffsetHours = series.rsvpDeadlineOffsetHours != null ? String(series.rsvpDeadlineOffsetHours) : '';
 		editMaxCapacity = series.maxCapacity != null ? String(series.maxCapacity) : '';
 		editErrors = {};
@@ -145,7 +147,8 @@
 				eventTime: editEventTime,
 				contactRequirement: editContactRequirement,
 				showHeadcount: editShowHeadcount,
-				showGuestList: editShowGuestList
+				showGuestList: editShowGuestList,
+				childCountEnabled: editChildCountEnabled
 			};
 			if (editDurationMinutes) body.durationMinutes = parseInt(editDurationMinutes);
 			if (editRsvpDeadlineOffsetHours) body.rsvpDeadlineOffsetHours = parseInt(editRsvpDeadlineOffsetHours);
@@ -288,6 +291,18 @@
 						bind:value={editContactRequirement}
 						options={filteredContactOptions}
 					/>
+
+					<label class="flex items-start gap-3 cursor-pointer">
+						<input
+							type="checkbox"
+							bind:checked={editChildCountEnabled}
+							class="mt-0.5 rounded border-neutral-300 text-primary focus:ring-primary/40"
+						/>
+						<div>
+							<span class="text-sm text-neutral-700">Count adults and children separately</span>
+							<p class="text-xs text-neutral-400">Guests enter the number of adults and children, and you see a total for each group.</p>
+						</div>
+					</label>
 
 					<fieldset class="pt-2">
 						<legend class="text-sm font-medium text-neutral-700 mb-3">Guest Visibility</legend>

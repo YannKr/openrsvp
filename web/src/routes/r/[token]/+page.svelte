@@ -8,6 +8,8 @@
 	import InviteCardPreview from '#lib/components/invite/InviteCardPreview.svelte';
 	import GuestFeedback from '#lib/components/GuestFeedback.svelte';
 	import EventDescription from '#lib/components/EventDescription.svelte';
+	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
+	import { partyLabel } from '#lib/utils/party.js';
 
 	interface RsvpData {
 		attendee: Attendee;
@@ -43,6 +45,7 @@
 	let editStatus = $state<'attending' | 'maybe' | 'declined'>('attending');
 	let editDietary = $state('');
 	let editPlusOnes = $state(0);
+	let editChildCount = $state(0);
 	let saving = $state(false);
 	let saveError = $state('');
 	let saveSuccess = $state(false);
@@ -112,12 +115,20 @@
 		editStatus = (attendee.rsvpStatus === 'pending' || attendee.rsvpStatus === 'waitlisted') ? 'attending' : attendee.rsvpStatus;
 		editDietary = attendee.dietaryNotes || '';
 		editPlusOnes = attendee.plusOnes;
+		editChildCount = attendee.children;
 	}
 
 	async function handleSave(e: SubmitEvent) {
 		e.preventDefault();
 		if (!editName.trim()) {
 			saveError = 'Name is required.';
+			return;
+		}
+
+		// The party size is meaningless for a decline, so do not check or send it.
+		const declined = editStatus === 'declined';
+		if (!declined && editPlusOnes < 0) {
+			saveError = 'Please enter at least one adult or child.';
 			return;
 		}
 
@@ -130,8 +141,11 @@
 				name: editName.trim(),
 				rsvpStatus: editStatus,
 				dietaryNotes: editDietary.trim() || undefined,
-				plusOnes: editPlusOnes
+				plusOnes: declined ? 0 : editPlusOnes
 			};
+			if (eventData?.childCountEnabled && !declined) {
+				payload.children = editChildCount;
+			}
 			if (Object.keys(editAnswers).length > 0) {
 				payload.answers = editAnswers;
 			}
@@ -477,22 +491,26 @@
 						</div>
 
 						<!-- Plus Ones -->
-						<div>
-							<label for="edit-plusones" class="block text-sm font-medium text-neutral-700 mb-1.5">
-								Additional Guests
-							</label>
-							<div class="flex items-center gap-3">
-								<input
-									id="edit-plusones"
-									type="number"
-									min="0"
-									max="10"
-									bind:value={editPlusOnes}
-									class="w-20 rounded-md border border-neutral-300 px-3 py-2.5 text-neutral-900 text-center focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
-								/>
-								<span class="text-sm text-neutral-500">additional guest{editPlusOnes !== 1 ? 's' : ''}</span>
+						{#if eventData?.childCountEnabled}
+							<PartySizeInput bind:plusOnes={editPlusOnes} bind:childCount={editChildCount} idPrefix="edit" />
+						{:else}
+							<div>
+								<label for="edit-plusones" class="block text-sm font-medium text-neutral-700 mb-1.5">
+									Additional Guests
+								</label>
+								<div class="flex items-center gap-3">
+									<input
+										id="edit-plusones"
+										type="number"
+										min="0"
+										max="10"
+										bind:value={editPlusOnes}
+										class="w-20 rounded-md border border-neutral-300 px-3 py-2.5 text-neutral-900 text-center focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
+									/>
+									<span class="text-sm text-neutral-500">additional guest{editPlusOnes !== 1 ? 's' : ''}</span>
+								</div>
 							</div>
-						</div>
+						{/if}
 
 						<!-- Custom Questions -->
 						{#if eventQuestions.length > 0}
@@ -560,8 +578,13 @@
 							</div>
 						{/if}
 						<div class="flex items-center justify-between">
-							<span class="text-sm text-neutral-500">Additional Guests</span>
-							<span class="text-sm font-medium text-neutral-900">{attendee.plusOnes}</span>
+							{#if eventData?.childCountEnabled && attendee.rsvpStatus !== 'declined'}
+								<span class="text-sm text-neutral-500">Party</span>
+								<span class="text-sm font-medium text-neutral-900">{partyLabel(1 + attendee.plusOnes - attendee.children, attendee.children)}</span>
+							{:else}
+								<span class="text-sm text-neutral-500">Additional Guests</span>
+								<span class="text-sm font-medium text-neutral-900">{attendee.plusOnes}</span>
+							{/if}
 						</div>
 					</div>
 				{/if}

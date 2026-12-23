@@ -80,6 +80,10 @@ func (s *SeriesService) CreateSeries(ctx context.Context, organizerID string, re
 	if req.ShowGuestList != nil {
 		showGuestList = *req.ShowGuestList
 	}
+	childCountEnabled := false
+	if req.ChildCountEnabled != nil {
+		childCountEnabled = *req.ChildCountEnabled
+	}
 
 	var recurrenceEnd *time.Time
 	if req.RecurrenceEnd != nil && *req.RecurrenceEnd != "" {
@@ -111,6 +115,7 @@ func (s *SeriesService) CreateSeries(ctx context.Context, organizerID string, re
 		ContactRequirement:      contactRequirement,
 		ShowHeadcount:           showHeadcount,
 		ShowGuestList:           showGuestList,
+		ChildCountEnabled:       childCountEnabled,
 		RSVPDeadlineOffsetHours: req.RSVPDeadlineOffsetHours,
 		MaxCapacity:             req.MaxCapacity,
 	}
@@ -316,6 +321,9 @@ func (s *SeriesService) UpdateSeries(ctx context.Context, seriesID, organizerID 
 	if req.ShowGuestList != nil {
 		series.ShowGuestList = *req.ShowGuestList
 	}
+	if req.ChildCountEnabled != nil {
+		series.ChildCountEnabled = *req.ChildCountEnabled
+	}
 	if req.RSVPDeadlineOffsetHours != nil {
 		series.RSVPDeadlineOffsetHours = req.RSVPDeadlineOffsetHours
 	}
@@ -362,6 +370,7 @@ func (s *SeriesService) updateFutureOccurrences(ctx context.Context, series *Eve
 		ev.ContactRequirement = series.ContactRequirement
 		ev.ShowHeadcount = series.ShowHeadcount
 		ev.ShowGuestList = series.ShowGuestList
+		ev.ChildCountEnabled = series.ChildCountEnabled
 		ev.MaxCapacity = series.MaxCapacity
 		ev.WaitlistEnabled = series.MaxCapacity != nil
 
@@ -515,6 +524,7 @@ func (s *SeriesService) buildOccurrenceFromSeries(series *EventSeries, eventDate
 		ContactRequirement: series.ContactRequirement,
 		ShowHeadcount:      series.ShowHeadcount,
 		ShowGuestList:      series.ShowGuestList,
+		ChildCountEnabled:  series.ChildCountEnabled,
 		RSVPDeadline:       rsvpDeadline,
 		MaxCapacity:        series.MaxCapacity,
 		WaitlistEnabled:    waitlistEnabled,
