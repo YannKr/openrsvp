@@ -1,0 +1,136 @@
+{
+  "id": "quince-rose-gown",
+  "name": "Rose gown",
+  "occasions": [
+    "quinceanera",
+    "birthday",
+    "any"
+  ],
+  "words": [
+    "quinceanera",
+    "quinceañera",
+    "quince",
+    "fifteen",
+    "sweet sixteen",
+    "sweet 16",
+    "princess",
+    "gown",
+    "dress",
+    "ball gown",
+    "tiara",
+    "crown",
+    "rose",
+    "flower",
+    "gold",
+    "pink",
+    "dance",
+    "waltz",
+    "court",
+    "mass",
+    "elegant",
+    "debut",
+    "prom",
+    "queen",
+    "fiesta",
+    "latina",
+    "daughter",
+    "ribbon"
+  ],
+  "look": "A girl in a tiara, seen from behind, wears a wide ruffled gown inside a golden halo with roses on both sides.",
+  "colorways": [
+    {
+      "name": "Rose and gold",
+      "d": [
+        "#4A1237",
+        "#F5B0B4",
+        "#E47591",
+        "#C54470",
+        "#8E2657",
+        "#EDBB62"
+      ],
+      "ink": "#FFF0E2",
+      "accent": "#FFD08A",
+      "paper": "#8E2657"
+    },
+    {
+      "name": "Royal blue",
+      "d": [
+        "#141D4D",
+        "#B4CDF2",
+        "#6F97DE",
+        "#3F62BE",
+        "#27407F",
+        "#E6C07A"
+      ],
+      "ink": "#F7F6FF",
+      "accent": "#F3D08C",
+      "paper": "#27407F"
+    },
+    {
+      "name": "Emerald",
+      "d": [
+        "#0C322D",
+        "#BFE3CB",
+        "#5FB592",
+        "#2C8468",
+        "#165647",
+        "#E3BC63"
+      ],
+      "ink": "#F6FAEF",
+      "accent": "#F2D184",
+      "paper": "#165647"
+    },
+    {
+      "name": "Lilac",
+      "d": [
+        "#33204F",
+        "#DCC8F2",
+        "#AE8CDB",
+        "#7E5BB8",
+        "#573A8A",
+        "#EBC27A"
+      ],
+      "ink": "#FBF5FF",
+      "accent": "#F5D191",
+      "paper": "#573A8A"
+    }
+  ],
+  "text": {
+    "box": [
+      72,
+      474,
+      356,
+      206
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "lobster-two",
+      "weight": 700,
+      "italic": true,
+      "case": "none",
+      "max": 30
+    },
+    "title": {
+      "font": "playfair",
+      "weight": 700,
+      "case": "none",
+      "max": 40
+    },
+    "details": {
+      "font": "playfair",
+      "weight": 700,
+      "case": "none",
+      "max": 17
+    }
+  },
+  "wide": {
+    "box": [
+      664,
+      110,
+      410,
+      410
+    ],
+    "align": "center"
+  }
+}

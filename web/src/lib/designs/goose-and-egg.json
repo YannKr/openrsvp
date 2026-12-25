@@ -1,0 +1,141 @@
+{
+  "id": "goose-and-egg",
+  "name": "Goose and egg",
+  "occasions": [
+    "baby-shower",
+    "any"
+  ],
+  "words": [
+    "baby shower",
+    "baby",
+    "newborn",
+    "goose",
+    "duck",
+    "bird",
+    "egg",
+    "nest",
+    "hatch",
+    "knit",
+    "hat",
+    "scarf",
+    "wool",
+    "cozy",
+    "gender neutral",
+    "expecting",
+    "mother",
+    "father",
+    "parent",
+    "sprinkle",
+    "welcome baby",
+    "spring",
+    "farm",
+    "nursery",
+    "bebé",
+    "nacimiento",
+    "cigüeña",
+    "ganso",
+    "bébé",
+    "naissance",
+    "oie",
+    "babyparty",
+    "geburt",
+    "gans",
+    "ei"
+  ],
+  "look": "A goose in a striped scarf bends over her nest, one wing around an egg that already wears a matching knitted hat.",
+  "colorways": [
+    {
+      "name": "Butter",
+      "d": [
+        "#2F4048",
+        "#F7DDA0",
+        "#F09A4A",
+        "#5E9C8C",
+        "#E8745A",
+        "#FFFAEF"
+      ],
+      "ink": "#2F4048",
+      "accent": "#C4502F",
+      "paper": "#FFFAEF"
+    },
+    {
+      "name": "Sage and honey",
+      "d": [
+        "#2C3F35",
+        "#C9DDBE",
+        "#EE9C48",
+        "#C9744B",
+        "#F6D581",
+        "#FBFBF3"
+      ],
+      "ink": "#2C3F35",
+      "accent": "#B0562F",
+      "paper": "#FBFBF3"
+    },
+    {
+      "name": "Peach sky",
+      "d": [
+        "#36395A",
+        "#FBCDB5",
+        "#F2A03D",
+        "#6C8CC0",
+        "#F8D06A",
+        "#FFF9F5"
+      ],
+      "ink": "#36395A",
+      "accent": "#C24F45",
+      "paper": "#FFF9F5"
+    },
+    {
+      "name": "Bedtime",
+      "d": [
+        "#172440",
+        "#4A6A95",
+        "#F4A64F",
+        "#EDB553",
+        "#DD6F5C",
+        "#25395C"
+      ],
+      "ink": "#FFF6E3",
+      "accent": "#F7C669",
+      "paper": "#25395C"
+    }
+  ],
+  "text": {
+    "box": [
+      50,
+      30,
+      400,
+      226
+    ],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "caveat",
+      "weight": 700,
+      "case": "none",
+      "max": 28
+    },
+    "title": {
+      "font": "fraunces",
+      "weight": 600,
+      "case": "none",
+      "max": 44
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 16
+    }
+  },
+  "wide": {
+    "box": [
+      46,
+      70,
+      470,
+      450
+    ],
+    "align": "center"
+  }
+}

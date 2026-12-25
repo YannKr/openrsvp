@@ -55,6 +55,21 @@ func withoutDecorations(customData string) bool {
 	return json.Unmarshal([]byte(customData), &data) == nil && data.Decorations == false
 }
 
+// designChoices returns the colourway and the card title that a host chose for
+// an illustrated design. Both may be empty.
+func designChoices(customData string) (colorway, title string) {
+	var data struct {
+		Colorway any `json:"colorway"`
+		Title    any `json:"title"`
+	}
+	if json.Unmarshal([]byte(customData), &data) != nil {
+		return "", ""
+	}
+	colorway, _ = data.Colorway.(string)
+	title, _ = data.Title.(string)
+	return colorway, title
+}
+
 // statUpload identifies the current contents of an upload.
 func statUpload(dir, name string) string {
 	f, err := openUpload(dir, name)

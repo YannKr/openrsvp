@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yannkr/openrsvp/internal/auth"
+	"github.com/yannkr/openrsvp/internal/designs"
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/testutil"
 )
@@ -111,7 +112,7 @@ func TestHandleListTemplates_Success(t *testing.T) {
 	body := testutil.ParseJSON(t, rr)
 	data, ok := body["data"].([]any)
 	require.True(t, ok)
-	assert.Len(t, data, 10)
+	assert.Len(t, data, 10+len(designs.All()))
 }
 
 // --- Get By Event ---

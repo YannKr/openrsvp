@@ -1,0 +1,137 @@
+{
+  "id": "mirrorball-rise",
+  "name": "Mirror ball rising",
+  "occasions": [
+    "birthday",
+    "anniversary",
+    "reunion",
+    "retirement",
+    "graduation",
+    "fundraiser",
+    "any"
+  ],
+  "words": [
+    "milestone",
+    "big birthday",
+    "birthday",
+    "fortieth",
+    "fiftieth",
+    "sixtieth",
+    "dance",
+    "disco",
+    "mirror ball",
+    "disco ball",
+    "party",
+    "night",
+    "dancing",
+    "dj",
+    "music",
+    "club",
+    "seventies",
+    "eighties",
+    "glitter",
+    "celebration",
+    "friend",
+    "adult",
+    "cumpleaños",
+    "fiesta",
+    "baile",
+    "anniversaire",
+    "soirée",
+    "danse",
+    "geburtstag",
+    "tanzen",
+    "feier",
+    "runder geburtstag",
+    "new year",
+    "surprise party"
+  ],
+  "look": "A giant mirror ball rises over the horizon like a sun, and friends of all ages dance in front of it.",
+  "colorways": [
+    {
+      "name": "Midnight sunrise",
+      "d": [
+        "#1B1240",
+        "#4A1F6E",
+        "#C22F78",
+        "#F2694B",
+        "#FFB94F",
+        "#FFF1D8"
+      ],
+      "ink": "#FFF1D8",
+      "accent": "#FFB94F",
+      "paper": "#1B1240"
+    },
+    {
+      "name": "Silver night",
+      "d": [
+        "#0E1C33",
+        "#1F4568",
+        "#3F86A8",
+        "#8CC4CF",
+        "#F3D27A",
+        "#F7F6EC"
+      ],
+      "ink": "#F7F6EC",
+      "accent": "#F3D27A",
+      "paper": "#0E1C33"
+    },
+    {
+      "name": "Emerald room",
+      "d": [
+        "#0B2A26",
+        "#145247",
+        "#2C8A64",
+        "#D9A441",
+        "#F5D27B",
+        "#FFF6DF"
+      ],
+      "ink": "#FFF6DF",
+      "accent": "#F5D27B",
+      "paper": "#0B2A26"
+    },
+    {
+      "name": "Rose champagne",
+      "d": [
+        "#43182C",
+        "#8E3450",
+        "#D9707A",
+        "#F2A98A",
+        "#FAD6A5",
+        "#FFF6EA"
+      ],
+      "ink": "#FFF6EA",
+      "accent": "#FAD6A5",
+      "paper": "#43182C"
+    }
+  ],
+  "text": {
+    "box": [42, 38, 416, 226],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "satoshi",
+      "weight": 700,
+      "case": "upper",
+      "max": 16,
+      "spacing": 0.14
+    },
+    "title": {
+      "font": "satoshi",
+      "weight": 900,
+      "case": "none",
+      "max": 64,
+      "spacing": -0.02
+    },
+    "details": {
+      "font": "satoshi",
+      "weight": 700,
+      "case": "none",
+      "max": 17
+    }
+  },
+  "wide": {
+    "box": [56, 64, 372, 380],
+    "align": "left"
+  }
+}

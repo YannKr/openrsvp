@@ -33,7 +33,8 @@ func (s *Server) routes() *chi.Mux {
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
-	r.Use(middleware.Compress(5, "text/html", "text/css", "application/javascript", "application/json", "image/svg+xml", "text/plain"))
+	// Go serves .js files as text/javascript.
+	r.Use(middleware.Compress(5, "text/html", "text/css", "text/javascript", "application/javascript", "application/json", "image/svg+xml", "text/plain"))
 	r.Use(zerologMiddleware(s.logger))
 	r.Use(middleware.Recoverer)
 	// Only trust X-Forwarded-For / X-Real-IP when TRUSTED_PROXIES is
@@ -210,8 +211,10 @@ func (s *Server) mountStaticFiles(r *chi.Mux) {
 				info, statErr := f.Stat()
 				_ = f.Close()
 				if statErr == nil && !info.IsDir() {
-					// Vite-hashed assets are safe to cache forever.
-					if strings.HasPrefix(r.URL.Path, "/_app/immutable/") {
+					// Vite-hashed assets are safe to cache forever, and so
+					// are drawings asked for with the app's version.
+					if strings.HasPrefix(r.URL.Path, "/_app/immutable/") ||
+						strings.HasPrefix(r.URL.Path, "/designs/") && r.URL.Query().Get("v") != "" {
 						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 					} else {
 						w.Header().Set("Cache-Control", "no-cache")

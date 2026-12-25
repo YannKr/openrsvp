@@ -1,0 +1,129 @@
+{
+  "id": "frozen-pond",
+  "name": "Frozen pond",
+  "occasions": [
+    "birthday",
+    "kids-birthday",
+    "holiday",
+    "sports",
+    "school",
+    "any"
+  ],
+  "words": [
+    "ice skating",
+    "skate",
+    "skating",
+    "ice",
+    "pond",
+    "rink",
+    "winter",
+    "snow",
+    "snowflake",
+    "christmas",
+    "holiday",
+    "fox",
+    "tree",
+    "pine",
+    "forest",
+    "cabin",
+    "scarf",
+    "cold",
+    "december",
+    "january",
+    "february",
+    "frozen",
+    "hockey",
+    "figure skating",
+    "new year",
+    "night",
+    "moon",
+    "kid",
+    "girl",
+    "boy",
+    "hot chocolate",
+    "snow day",
+    "solstice"
+  ],
+  "look": "Two children in bright coats skate on a frozen pond among snowy pines while a fox in a scarf watches.",
+  "colorways": [
+    {
+      "name": "Winter night",
+      "d": [
+        "#17324D",
+        "#CFE5EC",
+        "#2C6E6A",
+        "#C8323C",
+        "#EFB64B",
+        "#FBFAF4"
+      ],
+      "ink": "#FBFAF4",
+      "accent": "#F2C566",
+      "paper": "#17324D"
+    },
+    {
+      "name": "Plum twilight",
+      "d": [
+        "#3B2350",
+        "#DAD6F0",
+        "#4F6E9E",
+        "#D9486E",
+        "#F6C667",
+        "#FCF8FC"
+      ],
+      "ink": "#FCF8FC",
+      "accent": "#F6CC7A",
+      "paper": "#3B2350"
+    },
+    {
+      "name": "Evergreen",
+      "d": [
+        "#173A30",
+        "#D3EAE4",
+        "#3B7F55",
+        "#C7402F",
+        "#E8B34A",
+        "#FBF9F0"
+      ],
+      "ink": "#FBF9F0",
+      "accent": "#F0C468",
+      "paper": "#173A30"
+    }
+  ],
+  "text": {
+    "box": [
+      50,
+      502,
+      400,
+      178
+    ],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "caveat",
+      "weight": 700,
+      "case": "none",
+      "max": 27
+    },
+    "title": {
+      "font": "fraunces",
+      "weight": 700,
+      "case": "none",
+      "max": 44
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 16
+    }
+  },
+  "wide": {
+    "box": [
+      48,
+      90,
+      430,
+      450
+    ],
+    "align": "center"
+  }
+}

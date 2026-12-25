@@ -6,6 +6,8 @@ import (
 	"image/png"
 	"math"
 	"strings"
+
+	"github.com/yannkr/openrsvp/internal/designs"
 )
 
 // MaxBytes is the most a picture may weigh. Messaging apps skip heavier ones.
@@ -23,6 +25,8 @@ type Card struct {
 	// Plain leaves out the template's motifs. Empty for most cards, so that
 	// their pictures keep their address.
 	Plain bool `json:",omitempty"`
+	// Colorway is the choice of colours of an illustrated design.
+	Colorway string `json:",omitempty"`
 }
 
 type rect struct{ x0, y0, x1, y1 float64 }
@@ -75,8 +79,12 @@ func parseColor(s string, fallback uint32) rgba {
 	return rgb(v)
 }
 
-// render draws the card as a PNG. backdrop may be nil.
+// render draws the card, an illustrated design as a JPEG and any other as a
+// PNG. backdrop may be nil.
 func render(card Card, backdrop image.Image) ([]byte, error) {
+	if d := designs.Find(card.Template); d != nil {
+		return renderDesign(card, d)
+	}
 	if backdrop != nil {
 		// A sharp photo can weigh more than a megabyte as a PNG. Soften it
 		// until the picture is light enough.

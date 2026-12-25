@@ -1,0 +1,145 @@
+{
+  "id": "bear-balloon",
+  "name": "Woodland balloon",
+  "occasions": [
+    "kids-birthday",
+    "birthday",
+    "baby-shower",
+    "any"
+  ],
+  "words": [
+    "first birthday",
+    "woodland",
+    "forest",
+    "bear",
+    "fox",
+    "rabbit",
+    "bunny",
+    "hedgehog",
+    "deer",
+    "fawn",
+    "owl",
+    "animal",
+    "balloon",
+    "baby",
+    "one year",
+    "toddler",
+    "cupcake",
+    "candle",
+    "nature",
+    "tree",
+    "autumn",
+    "cute",
+    "soft",
+    "baby shower",
+    "bosque",
+    "oso",
+    "zorro",
+    "primer cumpleaños",
+    "forêt",
+    "ours",
+    "renard",
+    "premier anniversaire",
+    "wald",
+    "bär",
+    "fuchs",
+    "erster geburtstag",
+    "waldtiere"
+  ],
+  "look": "A bear cub is lifted off the forest floor by an enormous balloon while a fox holds the string and a rabbit waits with a one-candle cupcake.",
+  "colorways": [
+    {
+      "name": "Blush and sage",
+      "d": [
+        "#3F2E36",
+        "#EFB19B",
+        "#7E9E82",
+        "#DDE7D6",
+        "#E2AE55",
+        "#FFF8EC"
+      ],
+      "ink": "#3F2E36",
+      "accent": "#8C2F35",
+      "paper": "#EFB19B"
+    },
+    {
+      "name": "Butter and sky",
+      "d": [
+        "#2F3B4A",
+        "#F6D88C",
+        "#86A9A0",
+        "#D8E6EC",
+        "#E58F6B",
+        "#FFFBF0"
+      ],
+      "ink": "#2F3B4A",
+      "accent": "#A5472A",
+      "paper": "#F6D88C"
+    },
+    {
+      "name": "Lilac morning",
+      "d": [
+        "#3C3050",
+        "#CDBBE3",
+        "#8FA58C",
+        "#F5E6DE",
+        "#E8A95C",
+        "#FFFAF2"
+      ],
+      "ink": "#3C3050",
+      "accent": "#8A2F5C",
+      "paper": "#CDBBE3"
+    },
+    {
+      "name": "Autumn",
+      "d": [
+        "#43281F",
+        "#F0C08A",
+        "#A8935A",
+        "#F3E7D2",
+        "#C9572F",
+        "#FFF7E8"
+      ],
+      "ink": "#43281F",
+      "accent": "#97321A",
+      "paper": "#F0C08A"
+    }
+  ],
+  "text": {
+    "box": [
+      104,
+      84,
+      292,
+      250
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 17
+    },
+    "title": {
+      "font": "caveat",
+      "weight": 700,
+      "case": "none",
+      "max": 66
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 15
+    }
+  },
+  "wide": {
+    "box": [
+      78,
+      98,
+      430,
+      330
+    ],
+    "align": "center"
+  }
+}
