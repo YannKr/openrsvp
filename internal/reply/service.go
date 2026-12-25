@@ -61,10 +61,10 @@ type Service struct {
 
 // Options are the settings and connections of a Service.
 type Options struct {
-	Address *Address
-	Model   *Model // nil means the built-in reader alone
-	BaseURL string
-	KeepDays      int
+	Address  *Address
+	Model    *Model // nil means the built-in reader alone
+	BaseURL  string
+	KeepDays int
 	// HostEmail returns the address of the owner of an event, or "".
 	HostEmail func(ctx context.Context, organizerID string) (string, error)
 	// Suppressed reports whether an address wants no email.
@@ -717,4 +717,3 @@ func (s *Service) EraseOld(ctx context.Context) error {
 	}
 	return err
 }
-

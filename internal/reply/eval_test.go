@@ -125,7 +125,7 @@ func evaluate(t *testing.T, cases []madeUp, countChildren bool, report func(made
 		require.NoError(t, err)
 		s.all++
 		note := ""
-		right := r.Status == c.status && !(c.unknownTotal && c.status == "attending" && r.Clear) &&
+		right := r.Status == c.status && (!c.unknownTotal || c.status != "attending" || !r.Clear) &&
 			(c.status != "attending" || c.unknownTotal || max(r.Total, 1) == max(c.total, 1)) &&
 			(!countChildren || c.children == 0 || r.Children != nil && *r.Children == c.children)
 		clear := r.Clear && (!countChildren || r.Total < 2 || r.Children != nil)
