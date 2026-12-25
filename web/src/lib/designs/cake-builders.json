@@ -1,0 +1,147 @@
+{
+  "id": "cake-builders",
+  "name": "Cake builders",
+  "occasions": [
+    "kids-birthday",
+    "birthday",
+    "housewarming",
+    "any"
+  ],
+  "words": [
+    "construction",
+    "building site",
+    "digger",
+    "excavator",
+    "truck",
+    "dump truck",
+    "crane",
+    "builder",
+    "bulldozer",
+    "cement mixer",
+    "concrete",
+    "hard hat",
+    "machine",
+    "vehicle",
+    "tractor",
+    "cake",
+    "candle",
+    "toddler",
+    "kid",
+    "child",
+    "boy",
+    "girl",
+    "worker",
+    "under construction",
+    "big dig",
+    "obra",
+    "excavadora",
+    "camión",
+    "grúa",
+    "chantier",
+    "camion",
+    "grue",
+    "baustelle",
+    "bagger",
+    "kran",
+    "laster",
+    "construcción",
+    "pelleteuse"
+  ],
+  "look": "A tiny crew with a crane, a digger, a mixer and a dump truck builds a giant birthday cake on a building site.",
+  "colorways": [
+    {
+      "name": "Clear sky",
+      "d": [
+        "#1F2A44",
+        "#F6B62E",
+        "#E4573D",
+        "#8CCBD0",
+        "#E9C893",
+        "#FFF8EA"
+      ],
+      "ink": "#1F2A44",
+      "accent": "#C23A22",
+      "paper": "#FFF8EA"
+    },
+    {
+      "name": "Pink concrete",
+      "d": [
+        "#3A2340",
+        "#F5A93B",
+        "#D6456B",
+        "#F4B9B4",
+        "#D9C6DD",
+        "#FFF7F2"
+      ],
+      "ink": "#3A2340",
+      "accent": "#B62F57",
+      "paper": "#FFF7F2"
+    },
+    {
+      "name": "Night shift",
+      "d": [
+        "#16203A",
+        "#FFC23D",
+        "#EF6A4C",
+        "#3B5488",
+        "#9FB0CF",
+        "#FFF6E0"
+      ],
+      "ink": "#16203A",
+      "accent": "#B93C22",
+      "paper": "#FFF6E0"
+    },
+    {
+      "name": "Green field",
+      "d": [
+        "#1F3A33",
+        "#F2B53A",
+        "#DF6A3B",
+        "#A9D3A6",
+        "#DCCFA6",
+        "#FFFCEF"
+      ],
+      "ink": "#1F3A33",
+      "accent": "#AE4517",
+      "paper": "#FFFCEF"
+    }
+  ],
+  "text": {
+    "box": [
+      46,
+      108,
+      338,
+      202
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "jakarta",
+      "weight": 800,
+      "case": "upper",
+      "spacing": 0.1,
+      "max": 15
+    },
+    "title": {
+      "font": "jakarta",
+      "weight": 800,
+      "case": "none",
+      "max": 44
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 15.5
+    }
+  },
+  "wide": {
+    "box": [
+      80,
+      140,
+      502,
+      370
+    ],
+    "align": "center"
+  }
+}
