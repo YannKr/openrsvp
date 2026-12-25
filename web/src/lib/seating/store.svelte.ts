@@ -140,6 +140,7 @@ export class SeatingPlan {
 				this.notice = 'Somebody else changed the seating plan at the same time. This is their version, without your last change.';
 			} else {
 				this.saving = 'failed';
+				this.#timer = setTimeout(() => this.save(), 10_000);
 			}
 		} finally {
 			this.#busy = false;

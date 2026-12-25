@@ -385,8 +385,11 @@
 						</Button>
 					</div>
 				</div>
-				{#if planning === 'all' && fixedCount > 0}
-					<p class="mt-2 text-xs text-neutral-500">The {fixedCount} places you chose yourself stay.</p>
+				{#if fixedCount > 0}
+					<p class="mt-1 text-xs text-neutral-500">
+						{fixedCount === 1 ? 'The place you chose yourself stays' : `The ${fixedCount} places you chose yourself stay`} when you plan again.
+						<button type="button" class="px-1 py-1.5 font-medium text-primary underline underline-offset-2" onclick={() => { seating.change('All may move', (plan) => fix(plan, Object.keys(plan.places), false)); say('Now the planner may move everybody.'); }}>Let {fixedCount === 1 ? 'it' : 'them'} change</button>
+					</p>
 				{/if}
 
 				{#if suggestion}

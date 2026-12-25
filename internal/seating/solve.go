@@ -27,6 +27,8 @@ type problem struct {
 	at       []int
 	together [][]int
 	apart    [][2]int
+	// wishesFirst lets a repair move more people when that meets one more wish.
+	wishesFirst bool
 }
 
 type person struct {
@@ -46,23 +48,30 @@ type Score struct {
 	Accessible int // people without the accessible place they need
 	Moves      int // people who have to change the table, for a repair
 	Wishes     float64
+	Uneven     float64 // how unevenly the tables are filled, always less than a wish
+
+	wishesFirst bool // See problem.
 }
 
 func (s Score) compare(o Score) int {
-	if c := cmp.Or(cmp.Compare(s.Unseated, o.Unseated), cmp.Compare(s.Apart, o.Apart), cmp.Compare(s.Splits, o.Splits),
-		cmp.Compare(s.Accessible, o.Accessible), cmp.Compare(s.Moves, o.Moves)); c != 0 {
-		return c
+	about := func(a, b float64) int {
+		if math.Abs(a-b) < 1e-6 {
+			return 0
+		}
+		return cmp.Compare(a, b)
 	}
-	if math.Abs(s.Wishes-o.Wishes) < 1e-6 {
-		return 0
+	moves, wishes := cmp.Compare(s.Moves, o.Moves), about(s.Wishes, o.Wishes)
+	if s.wishesFirst {
+		moves, wishes = wishes, moves
 	}
-	return cmp.Compare(s.Wishes, o.Wishes)
+	return cmp.Or(cmp.Compare(s.Unseated, o.Unseated), cmp.Compare(s.Apart, o.Apart), cmp.Compare(s.Splits, o.Splits),
+		cmp.Compare(s.Accessible, o.Accessible), moves, wishes, about(s.Uneven, o.Uneven))
 }
 
 // perfect reports whether nothing is left to improve but how evenly the tables
 // are filled.
 func (s Score) perfect() bool {
-	return s.compare(Score{Wishes: s.Wishes}) == 0 && s.Wishes < leastWish
+	return s.compare(Score{Uneven: s.Uneven}) == 0
 }
 
 // What a wish that is not met counts. All the tables together, half empty or
@@ -95,7 +104,7 @@ func (p *problem) share() float64 {
 // score works out how good it is when each person sits at the table in at. home
 // is where they sat before, for a repair, or nil.
 func (p *problem) score(at, home []int) Score {
-	var s Score
+	s := Score{wishesFirst: p.wishesFirst}
 	count := make([]int, len(p.tables))
 	type side struct {
 		party  int
@@ -150,7 +159,7 @@ func (p *problem) score(at, home []int) Score {
 	}
 	share := p.share()
 	for t, n := range count {
-		s.Wishes += p.evenness(t, n, share)
+		s.Uneven += p.evenness(t, n, share)
 	}
 	return s
 }
@@ -214,12 +223,12 @@ func (p *problem) pieces(at []int, keep bool) []piece {
 
 // weights turns the order of Score into numbers.
 type weights struct {
-	seat, apart, party, accessible, move float64
+	seat, apart, party, accessible, move, wish float64
 }
 
 // gentle weights let the search give something up for a moment on the way to a
 // better plan.
-var gentle = weights{seat: 60, apart: 60, party: 40, accessible: 30, move: 20}
+var gentle = weights{seat: 60, apart: 60, party: 40, accessible: 30, move: 20, wish: 1}
 
 // strict weights make each line of Score worth more than all below it.
 func (p *problem) strict(repair bool) weights {
@@ -242,8 +251,12 @@ func (p *problem) strict(repair bool) weights {
 	if repair {
 		moves = n
 	}
-	w := weights{move: math.Ceil(all) + 1}
+	w := weights{move: math.Ceil(all) + 1, wish: 1}
 	w.accessible = w.move*(moves+1) + 1
+	if p.wishesFirst {
+		w.move, w.wish = 1, n+1
+		w.accessible = w.wish*math.Ceil(all) + n + 1
+	}
 	w.party = w.accessible*(accessible+1) + 1
 	w.apart = w.party*n + 1
 	w.seat = w.apart*float64(len(p.apart)+1) + 1
@@ -276,13 +289,13 @@ func (p *problem) engine(pieces []piece, w weights, home []int, rng *rand.Rand) 
 					*value -= w.accessible
 				}
 				if who.front && !table.Front {
-					*value -= wishFront
+					*value -= w.wish * wishFront
 				}
 				if home != nil && home[i] != nowhere && home[i] != t {
 					*value -= w.move
 				}
 				if who.little && !table.Children {
-					*value -= wishLittle
+					*value -= w.wish * wishLittle
 				}
 			}
 			e.alone[bench*n+u] -= w.seat
@@ -331,7 +344,7 @@ func (p *problem) engine(pieces []piece, w weights, home []int, rng *rand.Rand) 
 	for _, group := range p.together {
 		for i, a := range group {
 			for _, b := range group[:i] {
-				add(of[a], of[b], wishTogether*2/float64(len(group)))
+				add(of[a], of[b], w.wish*wishTogether*2/float64(len(group)))
 			}
 		}
 	}
@@ -462,7 +475,11 @@ func (p *problem) search(ctx context.Context, pieces []piece, home []int, steps 
 	var best []int
 	var bestScore Score
 	for cuts := 0; ; cuts++ {
-		soft := p.engine(pieces, gentle, home, rng)
+		loose := gentle
+		if p.wishesFirst {
+			loose.move = 1
+		}
+		soft := p.engine(pieces, loose, home, rng)
 		hot, length := 40.0, 1+steps*len(soft.movable)/1024
 		if from == nil {
 			soft.place(pieces)

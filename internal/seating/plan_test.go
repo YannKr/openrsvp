@@ -137,6 +137,16 @@ func TestRepairMovesFewAndNeverTheFixed(t *testing.T) {
 	assert.Empty(t, suggest(t, plan, guests, true).Moves, "nothing left to do")
 }
 
+func TestRepairMovesPeopleForAWish(t *testing.T) {
+	guests := slices.Concat(party("a", "Anna", "Ben"), party("b", "Carl"), party("c", "Dora", "Eva"))
+	plan := &Plan{
+		Tables: []Table{table("1", 3), table("2", 3)},
+		Places: map[string]Place{"Anna": {Table: "1"}, "Ben": {Table: "1"}, "Carl": {Table: "1"}, "Dora": {Table: "2"}, "Eva": {Table: "2"}},
+		Rules:  []Rule{{ID: "x", Kind: RuleTogether, People: []string{"Carl", "Dora"}}},
+	}
+	assert.Equal(t, []Move{{"Carl", "1", "2"}}, suggest(t, plan, guests, true).Moves)
+}
+
 func TestRepairAfterATableGotSmaller(t *testing.T) {
 	guests := slices.Concat(party("a", "Anna", "Ben"), party("b", "Carl", "Dora"), party("c", "*Eva"))
 	plan := &Plan{Tables: []Table{table("1", 2), table("2", 4), table("3", 1)}, Places: map[string]Place{

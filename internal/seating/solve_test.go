@@ -159,7 +159,7 @@ func (p *problem) exact(home []int, bound Score) Score {
 			}
 		}
 		s := part.score(at[:i], home)
-		s.Wishes = 0
+		s.Wishes, s.Uneven = 0, 0
 		for j, who := range p.people[:i] {
 			if at[j] != nowhere && who.front && !p.tables[at[j]].Front {
 				s.Wishes += wishFront
@@ -252,7 +252,7 @@ func TestReportWeddings(t *testing.T) {
 			optimal++
 		} else {
 			w, g := want, got
-			w.Wishes, g.Wishes = 0, 0
+			w.Wishes, g.Wishes, w.Uneven, g.Uneven = 0, 0, 0, 0
 			if w.compare(g) != 0 {
 				hard++
 			}
@@ -358,7 +358,7 @@ func TestReportRepairs(t *testing.T) {
 			continue
 		}
 		w, g := want, got
-		w.Wishes, g.Wishes = 0, 0
+		w.Wishes, g.Wishes, w.Uneven, g.Uneven = 0, 0, 0, 0
 		if w.compare(g) != 0 {
 			moreMoves++
 			w.Moves, g.Moves = 0, 0
@@ -392,7 +392,7 @@ func TestReportRepairs(t *testing.T) {
 }
 
 func add(a, b Score) Score {
-	return Score{a.Unseated + b.Unseated, a.Apart + b.Apart, a.Splits + b.Splits, a.Accessible + b.Accessible, a.Moves + b.Moves, a.Wishes + b.Wishes}
+	return Score{a.Unseated + b.Unseated, a.Apart + b.Apart, a.Splits + b.Splits, a.Accessible + b.Accessible, a.Moves + b.Moves, a.Wishes + b.Wishes, a.Uneven + b.Uneven, a.wishesFirst}
 }
 
 // The first four lines of the score are what the planner promises. Wishes may
@@ -408,15 +408,22 @@ func TestSmallWeddingsAreOptimal(t *testing.T) {
 		p.check(t, at)
 		assert.Equal(t, got, p.score(at, nil))
 		want := p.exact(nil, got)
-		got.Wishes, want.Wishes = 0, 0
+		got.Wishes, want.Wishes, got.Uneven, want.Uneven = 0, 0, 0, 0
 		assert.Equal(t, want, got, "seed %d", seed)
 
 		home := p.upset(rand.New(rand.NewPCG(seed, 2)), at, 2, int(seed%3))
 		at, got = p.solve(ctx, home, p.enough())
 		p.check(t, at)
 		want = p.exact(home, got)
-		got.Wishes, want.Wishes = 0, 0
+		got.Wishes, want.Wishes, got.Uneven, want.Uneven = 0, 0, 0, 0
 		assert.Equal(t, want, got, "repair of seed %d", seed)
+
+		p.wishesFirst = true
+		at, got = p.solve(ctx, home, p.enough())
+		p.check(t, at)
+		want = p.exact(home, got)
+		got.Uneven, want.Uneven = 0, 0
+		assert.Equal(t, want, got, "repair for the wishes of seed %d", seed)
 	}
 }
 
@@ -426,7 +433,7 @@ func TestLargeWeddingInSeconds(t *testing.T) {
 	at, got := p.solve(context.Background(), nil, p.enough())
 	assert.Less(t, time.Since(started), 30*time.Second, "usually 4 seconds")
 	p.check(t, at)
-	got.Accessible, got.Wishes = 0, 0
+	got.Accessible, got.Wishes, got.Uneven = 0, 0, 0
 	assert.Equal(t, Score{}, got)
 
 	// It also stops when nobody waits any more.

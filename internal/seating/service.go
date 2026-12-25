@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/yannkr/openrsvp/internal/database"
@@ -158,6 +159,11 @@ func (plan *Plan) suggest(ctx context.Context, guests []Guest, repair bool, much
 		home = p.at
 	}
 	at, _ := p.solve(ctx, home, *much)
+	if repair && slices.Equal(at, p.at) {
+		// Nobody has to move. So this is about wishes, which are worth some moves.
+		p.wishesFirst = true
+		at, _ = p.solve(ctx, home, *much)
+	}
 
 	suggested := *plan
 	suggested.Places = make(map[string]Place, len(people))
