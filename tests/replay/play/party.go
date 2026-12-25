@@ -26,6 +26,9 @@ type Party struct {
 	// Times at which a reminder may be due. During a long wait the server is awake
 	// only then, see passTime.
 	Awake []time.Time `json:"awake"`
+	// OnlyRules is for a party that uses something the old version does not have.
+	// It is played in the new version alone.
+	OnlyRules bool `json:"onlyRules,omitempty"`
 }
 
 type Person struct{ Name, Email, Phone string }
@@ -155,8 +158,14 @@ func (w *writer) as(h *host, say, call string, body any, save ...string) {
 type m = map[string]any
 
 // New invents the party with this number.
-func New(seed int64) *Party {
-	w := &writer{Party: &Party{Seed: seed}, r: rand.New(rand.NewPCG(uint64(seed), 1))}
+func New(seed int64) *Party { return invent(seed, false) }
+
+// NewWithSignups invents a party whose hosts keep sign-up lists. Once the release
+// in changes.txt has them too, they can become a part of New.
+func NewWithSignups(seed int64) *Party { return invent(seed, true) }
+
+func invent(seed int64, signups bool) *Party {
+	w := &writer{Party: &Party{Seed: seed, OnlyRules: signups}, r: rand.New(rand.NewPCG(uint64(seed), 1))}
 	w.Start = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(w.r.IntN(700*24*60)) * minute)
 	for i, name := range []string{"Ann Host", "Ben Cohost", "Cleo Other"} {
 		h := &host{Person: Person{name, strings.ToLower(name[:strings.Index(name, " ")]) + "@hosts.example", fmt.Sprintf("+4930555%04d", i)}}
@@ -189,6 +198,9 @@ func New(seed int64) *Party {
 			e = b
 		}
 		w.happening(e)
+		if w.OnlyRules {
+			w.signUps(e)
+		}
 	}
 	w.look(a, true)
 	w.look(b, false)
@@ -238,7 +250,45 @@ func (w *writer) create(key string, h *host) *event {
 	w.add(Step{Say: "guesses the link of the draft", Call: "GET /api/v1/rsvp/public/{" + key + ".share}", Refused: true})
 	w.add(Step{Say: "pastes the link of the draft into a chat", Call: "GET /i/{" + key + ".share}", Refused: true})
 	w.publish(e)
+	if w.OnlyRules {
+		w.as(h, "makes a sign-up list", "POST /api/v1/signup-lists/event/{"+key+".id}", m{"title": "Helping hands", "items": []m{
+			{"name": "Salad", "needed": 2}, {"name": "Set up", "needed": 3, "startsAt": "09:00", "endsAt": "10:00"}, {"name": "Tickets", "needed": 1, "startsAt": "09:30", "endsAt": "11:00"}}},
+			key+".list", "data.0.id", key+".item0", "data.0.items.0.id", key+".item1", "data.0.items.1.id", key+".item2", "data.0.items.2.id")
+	}
 	return e
+}
+
+// signUps is what happens around the sign-up list of a party.
+func (w *writer) signUps(e *event) {
+	at := "/api/v1/signup-lists/event/{" + e.key + ".id}"
+	for range 1 + w.r.IntN(5) {
+		g, item := pick(w, e.guests), "{"+e.key+".item"+fmt.Sprint(w.r.IntN(3))+"}"
+		own, entry := "/api/v1/signup-lists/public/"+e.token(g)+"/items/"+item, at+"/items/"+item+"/guests/"+e.guestID(g)
+		body := m{"quantity": 1 + w.r.IntN(3), "note": pick(w, []string{"", "no milk, please"}), "change": w.chance(0.2)}
+		switch n := w.r.IntN(20); {
+		case n < 12:
+			w.add(Step{Who: g.Name, Say: "signs up", Call: "PUT " + own, Body: body})
+		case n < 14:
+			w.add(Step{Who: g.Name, Say: "withdraws", Call: "DELETE " + own})
+		case n < 16:
+			w.as(e.host, "signs a guest up", "PUT "+entry, body)
+		case n < 17:
+			w.as(e.host, "takes a guest off", "DELETE "+entry, nil)
+		case n < 18:
+			w.as(e.host, "wants fewer", "PUT "+at+"/lists/{"+e.key+".list}", m{"title": "Helping hands", "version": 1 + w.r.IntN(3), "items": []m{
+				{"id": "{" + e.key + ".item0}", "name": "Salad", "needed": 1}, {"id": "{" + e.key + ".item1}", "name": "Set up", "needed": 1 + w.r.IntN(3), "startsAt": "09:00"}, {"id": "{" + e.key + ".item2}", "name": "Tickets", "needed": 2}}})
+		case n < 19:
+			w.as(e.host, "downloads the list", "GET "+at+"/export", nil)
+		default:
+			// Ben may be a co-host of A.
+			if stranger := w.hosts[2]; e.host != stranger {
+				w.as(stranger, "looks at the list of others", "GET "+at, nil)
+				w.Steps[len(w.Steps)-1].Refused = true
+			}
+		}
+	}
+	g := pick(w, e.guests)
+	w.add(Step{Who: g.Name, Say: "looks at the list", Call: "GET /api/v1/rsvp/public/token/" + e.token(g)})
 }
 
 // expectReminders adds the times of the reminders that every party gets.

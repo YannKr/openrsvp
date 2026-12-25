@@ -26,7 +26,7 @@ Some rules hold in every version: nobody gets a message twice, no guest sees con
 
 Ids and tokens are random, so each gets a name such as `‹A.id›` that says where it was first seen. An id in the wrong place still shows. The few things that are left out have a comment: search for `inner`, `unsure`, `boundary` and `inOrder`.
 
-To teach it a new feature, add a case to `happening` or a page to `look` in `play/party.go`. New rules go into `play/rules.go`.
+To teach it a new feature, add a case to `happening` or a page to `look` in `play/party.go`. New rules go into `play/rules.go`. What the last release does not have yet cannot be compared: every fourth party is played once more with sign-up lists, only in the new version and only for the rules (`NewWithSignups`).
 
 ## What it does not see
 

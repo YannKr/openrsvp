@@ -230,6 +230,9 @@ func (p *player) request(s Step) bool {
 	if r.Method != "GET" && !isHost(p.person(s.Who).Email) {
 		p.checkCapacity(heads)
 	}
+	if p.party.OnlyRules {
+		p.checkSignups(r, text)
+	}
 	if leaving && answer.StatusCode < 300 {
 		p.checkAccountGone(before, s.Who)
 	}

@@ -67,6 +67,9 @@ func main() {
 	} else {
 		for i := range int64(*n) {
 			parties = append(parties, play.New(*seed+i))
+			if i%4 == 0 {
+				parties = append(parties, play.NewWithSignups(*seed+i))
+			}
 		}
 	}
 
