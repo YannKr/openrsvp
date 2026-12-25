@@ -46,3 +46,6 @@ _bmad/
 spec/
 MARKET_RESEARCH.md
 tests/e2e/node_modules/
+
+# Party replay (tests/replay)
+/.replay/

@@ -108,6 +108,8 @@ make build
 
 ### 🗄️ Database & Migrations
 
+`make replay` plays a few hundred invented parties against the last release and your version, and shows every difference that people would notice, for example before you merge a dependency update. See [tests/replay](tests/replay/README.md).
+
 The full test suite runs against both SQLite and PostgreSQL in CI. Migrations live in per-dialect directories, `internal/database/migrations/sqlite` and `internal/database/migrations/postgres`, because some schema changes (for example CHECK-constraint edits) differ between the two engines. When you add a migration, add it to both directories. Each one runs in a single transaction together with its version number, so it must not contain `BEGIN`, `COMMIT`, or a statement that cannot run inside a transaction.
 
 ### 📁 Project Structure
@@ -569,7 +571,12 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 ## 📝 Changelog
 
-### v1.10.0 (unreleased)
+### v1.10.0 (2026-12-25)
+
+**Upgrade notes:**
+- **Make a backup first.** v1.9.0 does not start with a database that this version has used
+- When a party gets smaller at a full event, the next guests on the waitlist now move up and get an email. Before, this happened only when somebody left
+- API clients: a required question also needs an answer when the list of answers is empty. Clients that leave out `answers` work as before
 
 **Who is coming:**
 - Count adults and children separately. When you turn this on for an event, guests say how many children they bring, and the guest list, the totals, the CSV file and the email to the host show both numbers. By hindseb (#29, issue #28)
@@ -585,6 +592,7 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 **Guests:**
 - Guests can clear their diet note
+- Giving a guest a phone number that another guest already has now says so, instead of a server error
 - When a party gets smaller, the next guests on the waitlist move up, as they do when somebody cancels. Nobody moves up by themselves after the event has started
 - A required question with checkboxes now needs at least one choice. Guests who cannot come need not answer required questions, and guests who replied before a question was there can still change to "Can't make it"
 

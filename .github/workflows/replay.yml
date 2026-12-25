@@ -1,0 +1,38 @@
+# Party replay: compares a pull request with the last release and prints what
+# people would notice (tests/replay/README.md).
+#
+# NOT ENABLED. It starts only by hand, from the Actions tab. To run it on every
+# pull request and every night, uncomment the triggers below.
+#
+# Time (estimate): 4 to 6 minutes for a pull request, mostly building, and about
+# 20 at night. Cost: nothing on a public repository. On a private one these
+# minutes count against the plan, about 600 a month for the nights.
+#
+# It fails when something changed that tests/replay/changes.txt does not explain.
+# Decide whether it may block a merge: every intended change then needs its line
+# in changes.txt within the same pull request.
+name: Party replay
+
+on:
+  workflow_dispatch:
+  # pull_request:
+  #   paths: ['**.go', '**.sql', '**.html', 'go.mod', 'go.sum', 'tests/replay/**']
+  # schedule:
+  #   - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The last release is built from its tag.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.5'
+      - name: Compare with the last release
+        run: make ${{ github.event_name == 'schedule' && 'replay-night' || 'replay' }}

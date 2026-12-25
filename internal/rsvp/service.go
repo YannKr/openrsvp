@@ -1002,6 +1002,15 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 		if !security.ValidatePhone(*req.Phone) {
 			return nil, validationErrorf("invalid phone format: include your country code (e.g. +14155552671)")
 		}
+		if a.Phone == nil || *a.Phone != *req.Phone {
+			other, err := s.store.FindByEventAndPhone(ctx, eventID, *req.Phone)
+			if err != nil {
+				return nil, err
+			}
+			if other != nil && other.ID != a.ID {
+				return nil, validationErrorf("another guest already has this phone number")
+			}
+		}
 	}
 	if req.DietaryNotes != nil && len(*req.DietaryNotes) > maxDietaryNotesLen {
 		return nil, validationErrorf("dietaryNotes must be %d characters or less", maxDietaryNotesLen)
