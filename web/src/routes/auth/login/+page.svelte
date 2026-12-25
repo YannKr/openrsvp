@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { currentUser } from '#lib/stores/auth.js';
+	import type { ApiResponse, Organizer } from '#lib/types/index.js';
 	import { api } from '#lib/api/client.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { isValidEmail } from '#lib/utils/validation.js';
@@ -11,6 +15,45 @@
 	let failed = $state('');
 	let emailError = $state('');
 	let operatorHelp = $state(false);
+
+	// On a new instance the owner signs in with the setup code, because email
+	// does not work yet.
+	let setup = $state(false);
+	let code = $state('');
+	let codeError = $state('');
+
+	onMount(async () => {
+		try {
+			const status = await api.get<ApiResponse<{ needsCode: boolean }>>('/auth/setup');
+			setup = status.data.needsCode;
+		} catch {
+			// The email form still works.
+		}
+	});
+
+	async function handleSetup(e: SubmitEvent) {
+		e.preventDefault();
+		codeError = '';
+		emailError = '';
+		if (!isValidEmail(email)) {
+			emailError = 'Please enter a valid email address';
+			return;
+		}
+		loading = true;
+		try {
+			const result = await api.post<{ organizer: Organizer }>('/auth/setup', { code, email });
+			$currentUser = result.organizer;
+			goto(result.organizer.isAdmin ? '/setup' : '/events');
+		} catch (err: unknown) {
+			const apiErr = err as { error?: string; message?: string };
+			if (apiErr.error === 'setup_closed') setup = false;
+			if (apiErr.error === 'invalid_email') emailError = apiErr.message ?? '';
+			else if (setup) codeError = apiErr.message || 'This did not work. Please try again.';
+			else toast.error(apiErr.message ?? '');
+		} finally {
+			loading = false;
+		}
+	}
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
@@ -53,12 +96,49 @@
 	<div class="w-full max-w-md">
 		<div class="text-center mb-8">
 			<a href="/" class="text-2xl font-bold text-primary">OpenRSVP</a>
-			<h1 class="font-display mt-4 text-2xl font-semibold text-neutral-900">Sign in to your account</h1>
-			<p class="mt-2 text-neutral-600">Enter your email to receive a magic link</p>
+			<h1 class="font-display mt-4 text-2xl font-semibold text-neutral-900">
+				{setup ? 'Welcome! Let’s set up your site' : 'Sign in to your account'}
+			</h1>
+			<p class="mt-2 text-neutral-600">
+				{setup ? 'You are the first one here' : 'Enter your email to receive a magic link'}
+			</p>
 		</div>
 
 		<div class="bg-surface rounded-lg shadow-sm border border-neutral-200 p-8">
-			{#if sent}
+			{#if setup}
+				<form onsubmit={handleSetup} class="space-y-6">
+					<Input
+						label="Setup code"
+						name="code"
+						bind:value={code}
+						placeholder="ABCDE-12345"
+						error={codeError}
+						helper="Your app store shows it, or the log of OpenRSVP does. In Docker: docker logs openrsvp"
+						required
+					/>
+					<Input
+						label="Your email address"
+						name="email"
+						type="email"
+						bind:value={email}
+						placeholder="you@example.com"
+						error={emailError}
+						helper="This becomes your account."
+						required
+					/>
+					<Button type="submit" {loading} class="w-full">Start</Button>
+				</form>
+
+				<div class="mt-6 text-center">
+					<button
+						type="button"
+						class="text-sm text-primary hover:text-primary-hover"
+						onclick={() => (setup = false)}
+					>
+						Email works already? Get a sign-in link
+					</button>
+				</div>
+			{:else if sent}
 				<!-- Success state -->
 				<div class="text-center">
 					<div

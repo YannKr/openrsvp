@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api/client.js';
+	import { copyText } from '#lib/utils/clipboard.js';
 	import { toast } from '#lib/stores/toast.js';
 	import type { Webhook, WebhookWithSecret, WebhookDelivery, ApiError } from '#lib/types/index.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
@@ -226,7 +227,7 @@
 
 	async function copySecret() {
 		try {
-			await navigator.clipboard.writeText(displayedSecret);
+			await copyText(displayedSecret);
 			secretCopied = true;
 			setTimeout(() => (secretCopied = false), 2000);
 		} catch {

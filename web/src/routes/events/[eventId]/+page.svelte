@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
+	import { copyText } from '#lib/utils/clipboard.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { currentEvent } from '#lib/stores/events.js';
 	import { formatDateTime, toISOLocal } from '#lib/utils/dates.js';
@@ -140,7 +141,7 @@
 	async function copyShareLink() {
 		if (!event) return;
 		try {
-			await navigator.clipboard.writeText(`${page.url.origin}/i/${event.shareToken}`);
+			await copyText(`${page.url.origin}/i/${event.shareToken}`);
 			copied = true;
 			toast.success('Link copied!');
 			setTimeout(() => (copied = false), 2000);

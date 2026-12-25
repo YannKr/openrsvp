@@ -15,3 +15,20 @@ export async function loadAppConfig() {
 		smsEnabled.set(false);
 	}
 }
+
+// The BASE_URL of the server. Only admins can read it, so it stays empty for
+// everybody else.
+export const baseUrl = writable('');
+
+let baseUrlLoaded = false;
+
+export async function loadBaseUrl() {
+	if (baseUrlLoaded) return;
+	baseUrlLoaded = true;
+	try {
+		const result = await api.get<{ data: { baseUrl?: string } }>('/setup/config');
+		baseUrl.set(result.data.baseUrl ?? '');
+	} catch {
+		// Without it there is nothing to compare.
+	}
+}

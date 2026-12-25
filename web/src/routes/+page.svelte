@@ -1,5 +1,20 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { api } from '#lib/api/client.js';
 	import { isAuthenticated } from '#lib/stores/auth.js';
+	import type { ApiResponse } from '#lib/types/index.js';
+
+	// App stores open this page after the installation. Lead the owner of a new
+	// instance to the first sign-in.
+	onMount(async () => {
+		try {
+			const status = await api.get<ApiResponse<{ needsCode: boolean }>>('/auth/setup');
+			if (status.data.needsCode) goto('/auth/login', { replaceState: true });
+		} catch {
+			// Show the page.
+		}
+	});
 </script>
 
 <svelte:head>
