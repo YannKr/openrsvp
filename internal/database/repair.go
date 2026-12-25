@@ -25,8 +25,12 @@ import (
 // SQLite, the implicit one of a multi-statement query on PostgreSQL). So every
 // migration ran completely or not at all, and looking at the schema tells which.
 
-// repairSchema makes the schema match the recorded version, or returns an error
-// that tells the operator what to do. It changes nothing when it returns one.
+// repairSchema runs the migrations that were skipped, or returns an error that
+// tells the operator what to do. It changes nothing when it returns one.
+//
+// Operators also change their database by hand. A missing part is therefore no
+// reason to stop as long as it does not look like a skipped migration:
+// AlteredParts lists it.
 func repairSchema(db DB, driver database.Driver) (err error) {
 	// On PostgreSQL this waits for another server that is migrating.
 	if err := driver.Lock(); err != nil {
@@ -42,61 +46,63 @@ func repairSchema(db DB, driver database.Driver) (err error) {
 		return nil
 	}
 
-	steps, err := migrationSteps(db.Dialect())
+	steps, err := stepsTo(db.Dialect(), version)
 	if err != nil {
-		return fmt.Errorf("read migrations: %w", err)
+		return err
 	}
-	last := slices.IndexFunc(steps, func(s migrationStep) bool { return s.version == version })
-	if last < 0 {
-		return fmt.Errorf("the database is at migration %d, which this version of OpenRSVP does not have: a newer version has used it. "+
-			"Start that newer version again, or restore the backup you made before you upgraded to it", version)
-	}
-	steps = steps[:last+1]
-
-	have, err := readSchema(db.Underlying(), db.Dialect())
+	have, err := readSchema(db.Underlying(), db.Dialect(), ownedTables(steps))
 	if err != nil {
 		return fmt.Errorf("read schema: %w", err)
 	}
-	missing := steps[last].after.missingFrom(have)
-	if len(missing) == 0 && !dirty {
+
+	var skipped, certain []migrationStep
+	for i, step := range steps {
+		interrupted := dirty && i == len(steps)-1
+		switch step.outcome(have, steps[i:]) {
+		case ran:
+		case didNotRun:
+			skipped = append(skipped, step)
+			certain = append(certain, step)
+		case mayNotHaveRun:
+			skipped = append(skipped, step)
+			if interrupted {
+				certain = append(certain, step)
+			}
+		case unclear:
+			if interrupted {
+				return refusal([]migrationStep{step}, steps, have, dirty, errors.New("the schema does not show whether the migration ran"))
+			}
+		}
+	}
+	if len(skipped) == 0 && !dirty {
 		return nil
 	}
 
-	refuse := func(steps []migrationStep, cause error) error {
-		return refusal(steps, missing, dirty, cause)
+	err = runSkipped(db, steps, skipped, have, dirty)
+	if err != nil && len(certain) < len(skipped) {
+		// What cannot be added and was perhaps removed on purpose is no reason
+		// to stop.
+		if len(certain) == 0 && !dirty {
+			return nil
+		}
+		err = runSkipped(db, steps, certain, have, dirty)
 	}
-	if len(missing) == 0 && len(steps[last].traces(steps)) == 0 {
-		return refuse(steps[last:], errors.New("it is not visible in the schema whether the migration ran"))
-	}
+	return err
+}
 
-	var skipped []migrationStep
-	for i, step := range steps {
-		traces := step.traces(steps[i:])
-		absent := 0
-		for _, seen := range traces {
-			if !seen(have) {
-				absent++
-			}
-		}
-		if absent == 0 {
-			continue
-		}
-		skipped = append(skipped, step)
-		if absent < len(traces) {
-			return refuse(skipped, errors.New("only a part of the migration is there"))
-		}
-	}
-
+// runSkipped brings the schema to a state from which the normal upgrade can
+// continue, and records its version.
+func runSkipped(db DB, steps, skipped []migrationStep, have schema, dirty bool) error {
 	// When nothing ran after the skipped migrations, the database is exactly
 	// where it was before them, and the normal upgrade continues from there.
 	gaps := skipped
-	for len(gaps) > 0 && gaps[len(gaps)-1].version == steps[last].version {
+	for len(gaps) > 0 && gaps[len(gaps)-1].version == steps[len(steps)-1].version {
 		gaps = gaps[:len(gaps)-1]
-		last--
+		steps = steps[:len(steps)-1]
 	}
-	version = database.NilVersion
-	if last >= 0 {
-		version = steps[last].version
+	version := database.NilVersion
+	if len(steps) > 0 {
+		version = steps[len(steps)-1].version
 	}
 
 	// Others ran after the rest. Those are safe to add late only when they
@@ -106,26 +112,33 @@ func repairSchema(db DB, driver database.Driver) (err error) {
 		return fmt.Errorf("begin repair: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	refuse := func(cause error) error { return refusal(gaps, steps, have, dirty, cause) }
 	for _, step := range gaps {
 		if !onlyAdds(step.sql) {
-			return refuse(gaps, errors.New("running it now could delete data"))
+			return refuse(errors.New("running it now could delete data"))
 		}
 		if _, err := tx.Exec(step.sql); err != nil {
-			return refuse(gaps, err)
+			return refuse(err)
 		}
 	}
 	if len(gaps) > 0 {
-		got, err := readSchema(tx, db.Dialect())
+		got, err := readSchema(tx, db.Dialect(), ownedTables(steps))
 		if err != nil {
 			return fmt.Errorf("read repaired schema: %w", err)
 		}
-		want := steps[last].after
-		if len(want.missingFrom(got)) > 0 {
-			return refuse(gaps, errors.New("running it now does not give the right schema"))
+		for i, step := range steps {
+			isGap := slices.ContainsFunc(gaps, func(gap migrationStep) bool { return gap.version == step.version })
+			if isGap && step.outcome(got, steps[i:]) != ran {
+				return refuse(errors.New("running it now does not give the right schema"))
+			}
 		}
 		// Migrations on SQLite copy whole tables with SELECT *.
-		if db.Dialect() == "sqlite" && !maps.Equal(want.columns, got.columns) {
-			return refuse(gaps, errors.New("running it now puts the columns in the wrong order"))
+		if db.Dialect() == "sqlite" {
+			for table, columns := range steps[len(steps)-1].after.columns {
+				if got.columns[table] != have.columns[table] && got.columns[table] != columns {
+					return refuse(errors.New("running it now puts the columns in the wrong order"))
+				}
+			}
 		}
 	}
 	if err := recordVersion(tx, version); err != nil {
@@ -137,10 +150,43 @@ func repairSchema(db DB, driver database.Driver) (err error) {
 	return nil
 }
 
-func refusal(steps []migrationStep, missing []string, dirty bool, cause error) error {
-	var names []string
-	for _, step := range steps {
+// AlteredParts lists what a migrated database lacks or has in another form than
+// the migrations made it, such as "unique index idx_attendees_event_email".
+// Somebody changed it by hand, and the app may not work as it should.
+func AlteredParts(db DB) ([]string, error) {
+	var version int
+	err := db.QueryRowContext(context.Background(), "SELECT version FROM schema_migrations").Scan(&version)
+	if err != nil {
+		return nil, fmt.Errorf("read schema version: %w", err)
+	}
+	steps, err := stepsTo(db.Dialect(), version)
+	if err != nil {
+		return nil, err
+	}
+	have, err := readSchema(db.Underlying(), db.Dialect(), ownedTables(steps))
+	if err != nil {
+		return nil, fmt.Errorf("read schema: %w", err)
+	}
+	var altered []string
+	for part, value := range steps[len(steps)-1].after.parts {
+		if got, ok := have.parts[part]; !ok || got != value {
+			altered = append(altered, part)
+		}
+	}
+	slices.Sort(altered)
+	return altered, nil
+}
+
+func refusal(skipped, steps []migrationStep, have schema, dirty bool, cause error) error {
+	var names, missing []string
+	for _, step := range skipped {
 		names = append(names, step.name)
+		later := steps[slices.IndexFunc(steps, func(s migrationStep) bool { return s.version == step.version }):]
+		for _, part := range step.traces(later) {
+			if !seen(part, have, later) {
+				missing = append(missing, part)
+			}
+		}
 	}
 	msg := "the database is incomplete, so OpenRSVP did not start and changed nothing. " +
 		"An earlier upgrade was interrupted or failed at " + strings.Join(names, ", ")
@@ -229,7 +275,11 @@ func migrationSteps(dialect string) ([]migrationStep, error) {
 		if _, err := memory.Exec(string(forSQLite)); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		after, err := readSchema(memory, "sqlite")
+		tables, err := tableNames(memory)
+		if err != nil {
+			return nil, err
+		}
+		after, err := readSchema(memory, "sqlite", tables)
 		if err != nil {
 			return nil, err
 		}
@@ -239,26 +289,110 @@ func migrationSteps(dialect string) ([]migrationStep, error) {
 	return steps, nil
 }
 
-// traces returns a check for each thing this step added or changed and that the
-// last of the given steps still has. A check also accepts what a later step made
-// of it. The steps start with this one.
-func (s migrationStep) traces(steps []migrationStep) []func(have schema) bool {
-	var traces []func(schema) bool
-	for part, value := range s.after.parts {
-		if old, ok := s.before.parts[part]; ok && old == value {
-			continue
-		}
-		if _, ok := steps[len(steps)-1].after.parts[part]; !ok {
-			continue
-		}
-		traces = append(traces, func(have schema) bool {
-			got, ok := have.parts[part]
-			return ok && slices.ContainsFunc(steps, func(later migrationStep) bool {
-				return later.after.parts[part] == got
-			})
-		})
+func tableNames(sqlite *sql.DB) ([]string, error) {
+	rows, err := sqlite.Query("SELECT name FROM sqlite_master WHERE type = 'table'")
+	if err != nil {
+		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
+// stepsTo returns the migrations up to the version of a database.
+func stepsTo(dialect string, version int) ([]migrationStep, error) {
+	steps, err := migrationSteps(dialect)
+	if err != nil {
+		return nil, fmt.Errorf("read migrations: %w", err)
+	}
+	last := slices.IndexFunc(steps, func(s migrationStep) bool { return s.version == version })
+	if last < 0 {
+		return nil, fmt.Errorf("the database is at migration %d, which this version of OpenRSVP does not have: a newer version has used it. "+
+			"Start that newer version again, or restore the backup you made before you upgraded to it", version)
+	}
+	return steps[:last+1], nil
+}
+
+// ownedTables returns the tables the migrations create. Others are none of our
+// business, and reading them can fail: SQLite knows the columns of a virtual
+// table only with its module.
+func ownedTables(steps []migrationStep) []string {
+	tables := map[string]bool{}
+	for _, step := range steps {
+		for table := range step.after.columns {
+			tables[table] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(tables))
+}
+
+type outcome int
+
+const (
+	ran outcome = iota
+	didNotRun
+	mayNotHaveRun // Or somebody dropped its unique indexes.
+	unclear
+)
+
+// outcome tells from the schema whether this step ran. The later steps start
+// with this one.
+func (s migrationStep) outcome(have schema, later []migrationStep) outcome {
+	traces := s.traces(later)
+	absent := 0
+	proof, indexesOnly := false, true
+	for _, part := range traces {
+		if seen(part, have, later) {
+			continue
+		}
+		absent++
+		// A dropped or changed CHECK says nothing, one that still has the values
+		// from before this step does.
+		got, ok := have.parts[part]
+		old, existed := s.before.parts[part]
+		proof = proof || strings.HasPrefix(part, "column ") || (ok && existed && got == old)
+		indexesOnly = indexesOnly && strings.HasPrefix(part, "unique index ")
+	}
+	switch {
+	case len(traces) > 0 && absent == 0:
+		return ran
+	case absent < len(traces) || len(traces) == 0:
+		return unclear
+	case proof:
+		return didNotRun
+	case indexesOnly:
+		return mayNotHaveRun
+	default:
+		return unclear
+	}
+}
+
+// traces returns the parts this step added or changed and that the last step
+// still has. The later steps start with this one.
+func (s migrationStep) traces(later []migrationStep) []string {
+	var traces []string
+	for part, value := range s.after.parts {
+		old, existed := s.before.parts[part]
+		_, kept := later[len(later)-1].after.parts[part]
+		if kept && (!existed || old != value) {
+			traces = append(traces, part)
+		}
+	}
+	slices.Sort(traces)
 	return traces
+}
+
+// seen reports whether have has a part as one of the later steps made it.
+func seen(part string, have schema, later []migrationStep) bool {
+	got, ok := have.parts[part]
+	return ok && slices.ContainsFunc(later, func(s migrationStep) bool { return s.after.parts[part] == got })
 }
 
 // schema is what the app needs from its database. Ordinary indexes are not in
@@ -271,62 +405,59 @@ type schema struct {
 	columns map[string]string
 }
 
-// missingFrom returns the parts of s that are not the same in have.
-func (s schema) missingFrom(have schema) []string {
-	var missing []string
-	for part, value := range s.parts {
-		if got, ok := have.parts[part]; !ok || got != value {
-			missing = append(missing, part)
-		}
-	}
-	slices.Sort(missing)
-	return missing
-}
-
 type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// The check rows hold the whole definition: the CREATE TABLE statement on
-// SQLite, one constraint on PostgreSQL.
+// Each query gets the tables to read. The check rows hold the whole definition:
+// the CREATE TABLE statement on SQLite, one constraint on PostgreSQL.
 var schemaQueries = map[string]string{
 	"sqlite": `
 		SELECT 'column', m.name, c.name, c.cid FROM sqlite_master m JOIN pragma_table_info(m.name) c
-		WHERE m.type = 'table' AND m.name <> 'schema_migrations'
-		UNION ALL SELECT 'check', name, sql, 0 FROM sqlite_master WHERE type = 'table' AND name <> 'schema_migrations'
-		UNION ALL SELECT 'unique index', name, '', 0 FROM sqlite_master WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%'
+		WHERE m.type = 'table' AND m.name IN (%[1]s)
+		UNION ALL SELECT 'check', name, sql, 0 FROM sqlite_master WHERE type = 'table' AND name IN (%[1]s)
+		UNION ALL SELECT 'unique index', name, '', 0 FROM sqlite_master
+		WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%%' AND tbl_name IN (%[1]s)
 		ORDER BY 1, 2, 4`,
 	// Views like pg_indexes describe every schema before they filter, and fail
 	// when a table elsewhere disappears meanwhile.
 	"postgres": `
-		SELECT 'column', t.relname::text, a.attname::text, a.attnum::int FROM pg_class t JOIN pg_attribute a ON a.attrelid = t.oid
-		WHERE t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND t.relkind IN ('r', 'p') AND t.relname <> 'schema_migrations'
-			AND a.attnum > 0 AND NOT a.attisdropped
-		UNION ALL SELECT 'check', t.relname::text, pg_get_constraintdef(c.oid), 0 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
-		WHERE c.contype = 'c' AND c.connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
-		UNION ALL SELECT 'unique index', t.relname::text, '', 0 FROM pg_class t JOIN pg_index i ON i.indexrelid = t.oid
-		WHERE t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND i.indisunique AND i.indisvalid
+		WITH owned AS (
+			SELECT oid, relname::text AS name FROM pg_class WHERE relkind IN ('r', 'p') AND relname IN (%[1]s)
+				AND relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+		)
+		SELECT 'column', t.name, a.attname::text, a.attnum::int FROM owned t JOIN pg_attribute a ON a.attrelid = t.oid
+		WHERE a.attnum > 0 AND NOT a.attisdropped
+		UNION ALL SELECT 'check', t.name, pg_get_constraintdef(c.oid), 0 FROM owned t JOIN pg_constraint c ON c.conrelid = t.oid
+		WHERE c.contype = 'c'
+		UNION ALL SELECT 'unique index', x.relname::text, '', 0 FROM owned t JOIN pg_index i ON i.indrelid = t.oid JOIN pg_class x ON x.oid = i.indexrelid
+		WHERE i.indisunique AND i.indisvalid
 		ORDER BY 1, 2, 4`,
 }
 
-// PostgreSQL rewrites CHECK(status IN ('a','b')) as
-// CHECK ((status = ANY (ARRAY['a'::text, 'b'::text]))).
+// Only a check that lists the values of one column counts. PostgreSQL rewrites
+// CHECK(status IN ('a','b')) as CHECK ((status = ANY (ARRAY['a'::text, 'b'::text]))),
+// with more casts when the column is a varchar, and with a plain comparison when
+// there is one value.
 var (
 	checkClauses = map[string]*regexp.Regexp{
-		"sqlite":   regexp.MustCompile(`CHECK\s*\(\s*(\w+)\s+IN\s*\(([^)]*)\)\s*\)`),
-		"postgres": regexp.MustCompile(`^CHECK \(+(\w+)\)? = (.*)$`),
+		"sqlite":   regexp.MustCompile("(?i)CHECK\\s*\\(\\s*[\"`\\[]?(\\w+)[\"`\\]]?\\s+IN\\s*\\(([^)]*)\\)\\s*\\)"),
+		"postgres": regexp.MustCompile(`^CHECK \(+"?(\w+)"?\)?(?:::[\w ]+)? = (?:ANY \(+ARRAY\[([^\]]*)\]\)?(?:::[\w ]+\[\])?|('[^']*'(?:::[\w ]+)?))\)+(?: NOT VALID)?$`),
 	}
 	quoted = regexp.MustCompile(`'[^']*'`)
 )
 
-func readSchema(q queryer, dialect string) (schema, error) {
-	rows, err := q.QueryContext(context.Background(), schemaQueries[dialect])
+func readSchema(q queryer, dialect string, tables []string) (schema, error) {
+	// The names come from our own migrations.
+	query := fmt.Sprintf(schemaQueries[dialect], "'"+strings.Join(tables, "', '")+"'")
+	rows, err := q.QueryContext(context.Background(), query)
 	if err != nil {
 		return schema{}, err
 	}
 	defer func() { _ = rows.Close() }()
 
 	s := schema{parts: map[string]string{}, columns: map[string]string{}}
+	checks := map[string][]string{}
 	for rows.Next() {
 		var kind, name, detail string
 		var position int
@@ -339,13 +470,21 @@ func readSchema(q queryer, dialect string) (schema, error) {
 			s.columns[name] += detail + " "
 		case "check":
 			for _, clause := range checkClauses[dialect].FindAllStringSubmatch(detail, -1) {
-				values := quoted.FindAllString(clause[2], -1)
-				slices.Sort(values)
-				s.parts["check "+name+"."+clause[1]] = strings.Join(values, ",")
+				part := "check " + name + "." + strings.ToLower(clause[1])
+				values := quoted.FindAllString(strings.Join(clause[2:], ""), -1)
+				// Several checks on a column allow what all of them allow.
+				if others, ok := checks[part]; ok {
+					values = slices.DeleteFunc(values, func(v string) bool { return !slices.Contains(others, v) })
+				}
+				checks[part] = values
 			}
 		default:
 			s.parts[kind+" "+name] = ""
 		}
+	}
+	for part, values := range checks {
+		slices.Sort(values)
+		s.parts[part] = strings.Join(slices.Compact(values), ",")
 	}
 	return s, rows.Err()
 }
