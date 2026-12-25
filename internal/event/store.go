@@ -40,15 +40,28 @@ func (s *Store) Create(ctx context.Context, e *Event) error {
 		rsvpDeadline = &v
 	}
 
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO events (id, organizer_id, title, description, event_date, end_date, location, timezone, retention_days, status, share_token, contact_requirement, show_headcount, show_guest_list, rsvp_deadline, max_capacity, waitlist_enabled, comments_enabled, series_id, series_index, series_override, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.ID, e.OrganizerID, e.Title, e.Description, eventDate, endDate,
-		e.Location, e.Timezone, e.RetentionDays, e.Status, e.ShareToken, e.ContactRequirement,
-		boolToInt(e.ShowHeadcount), boolToInt(e.ShowGuestList), rsvpDeadline, e.MaxCapacity, boolToInt(e.WaitlistEnabled), boolToInt(e.CommentsEnabled),
-		e.SeriesID, e.SeriesIndex, boolToInt(e.SeriesOverride), now, now,
-	)
-	if err != nil {
+	insert := func(ctx context.Context, tx database.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO events (id, organizer_id, title, description, event_date, end_date, location, timezone, retention_days, status, share_token, contact_requirement, show_headcount, show_guest_list, rsvp_deadline, max_capacity, waitlist_enabled, comments_enabled, series_id, series_index, series_override, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			e.ID, e.OrganizerID, e.Title, e.Description, eventDate, endDate,
+			e.Location, e.Timezone, e.RetentionDays, e.Status, e.ShareToken, e.ContactRequirement,
+			boolToInt(e.ShowHeadcount), boolToInt(e.ShowGuestList), rsvpDeadline, e.MaxCapacity, boolToInt(e.WaitlistEnabled), boolToInt(e.CommentsEnabled),
+			e.SeriesID, e.SeriesIndex, boolToInt(e.SeriesOverride), now, now,
+		)
+		return err
+	}
+	// The series remembers how far it got, also when the event is purged later.
+	var countInSeries database.TxFunc
+	if e.SeriesID != nil && e.SeriesIndex != nil {
+		countInSeries = func(ctx context.Context, tx database.Tx) error {
+			_, err := tx.ExecContext(ctx,
+				"UPDATE event_series SET occurrences_created = ? WHERE id = ? AND occurrences_created < ?",
+				*e.SeriesIndex, *e.SeriesID, *e.SeriesIndex)
+			return err
+		}
+	}
+	if err := database.InTx(ctx, s.db, insert, countInSeries); err != nil {
 		return fmt.Errorf("create event: %w", err)
 	}
 
@@ -341,18 +354,6 @@ func (s *Store) FindFutureBySeriesID(ctx context.Context, seriesID string) ([]*E
 	}
 
 	return events, nil
-}
-
-// CountBySeriesID returns the total number of events generated for a series.
-func (s *Store) CountBySeriesID(ctx context.Context, seriesID string) (int, error) {
-	var count int
-	err := s.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM events WHERE series_id = ?", seriesID,
-	).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("count events by series: %w", err)
-	}
-	return count, nil
 }
 
 // FindBySeriesID retrieves all events for a series, ordered by event_date ASC.

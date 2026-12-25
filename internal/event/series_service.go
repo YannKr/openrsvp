@@ -203,7 +203,7 @@ func (s *SeriesService) GenerateOccurrences(ctx context.Context, seriesID string
 		}
 	}
 
-	totalGenerated, err := s.eventStore.CountBySeriesID(ctx, seriesID)
+	totalGenerated, err := s.seriesStore.OccurrencesCreated(ctx, seriesID)
 	if err != nil {
 		return err
 	}

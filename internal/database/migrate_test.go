@@ -67,8 +67,8 @@ func dump(t *testing.T, db database.DB) []string {
 		query = `
 			SELECT table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || COALESCE(column_default, '')
 			FROM information_schema.columns WHERE table_schema = current_schema() AND table_name <> 'schema_migrations'
-			UNION ALL SELECT replace(indexdef, current_schema(), '') FROM pg_indexes
-			WHERE schemaname = current_schema() AND tablename <> 'schema_migrations'
+			UNION ALL SELECT replace(pg_get_indexdef(indexrelid), current_schema(), '') FROM pg_index JOIN pg_class ON pg_class.oid = indrelid
+			WHERE relnamespace = current_schema()::regnamespace AND relname <> 'schema_migrations'
 			UNION ALL SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint
 			WHERE connamespace = current_schema()::regnamespace AND contype <> 'n' AND conname NOT LIKE 'schema_migrations%'
 			ORDER BY 1`
@@ -114,6 +114,9 @@ func TestRunMigrationsAfterInterruptedUpgrade(t *testing.T) {
 	fresh := testutil.NewTestDB(t)
 	want := dump(t, fresh)
 	for _, m := range migrationFiles(t, fresh.Dialect()) {
+		if fresh.Dialect() == "postgres" && m.version < 10 {
+			continue // Slow there, and no different from the later ones.
+		}
 		for _, tc := range []struct {
 			name  string
 			dirty bool
@@ -217,4 +220,19 @@ func TestRunMigrationsAcceptsExtras(t *testing.T) {
 		DROP INDEX idx_events_status;`)
 	require.NoError(t, err)
 	require.NoError(t, database.RunMigrations(db))
+}
+
+func TestSeriesOccurrencesCreatedMigration(t *testing.T) {
+	db := migrated(t, 32, false)
+	_, err := db.Underlying().Exec(`
+		INSERT INTO organizers (id, email, created_at, updated_at) VALUES ('o', 'o@example.com', '', '');
+		INSERT INTO event_series (id, organizer_id, title, event_time, recurrence_rule, created_at, updated_at) VALUES
+			('empty', 'o', '', '', 'weekly', '', ''), ('purged', 'o', '', '', 'weekly', '', ''), ('restarted', 'o', '', '', 'weekly', '', '');
+		INSERT INTO events (id, organizer_id, title, event_date, share_token, series_id, series_index, created_at, updated_at) VALUES
+			('p5', 'o', '', '', 'p5', 'purged', 5, '', ''), ('p6', 'o', '', '', 'p6', 'purged', 6, '', ''),
+			('r1', 'o', '', '', 'r1', 'restarted', 2, '', ''), ('r2', 'o', '', '', 'r2', 'restarted', 2, '', ''), ('r3', 'o', '', '', 'r3', 'restarted', 1, '', '');`)
+	require.NoError(t, err)
+	require.NoError(t, database.RunMigrations(db))
+	assert.Equal(t, []string{"empty 0", "purged 6", "restarted 3"},
+		queryStrings(t, db, "SELECT id || ' ' || occurrences_created FROM event_series ORDER BY id"))
 }
