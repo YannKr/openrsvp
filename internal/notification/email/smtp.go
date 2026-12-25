@@ -29,6 +29,33 @@ const (
 	smtpQuitTimeout = 5 * time.Second
 )
 
+// smtpStep names a step of an SMTP session.
+type smtpStep string
+
+const (
+	stepGreeting  smtpStep = "greeting"
+	stepHello     smtpStep = "hello"
+	stepStartTLS  smtpStep = "starttls"
+	stepAuth      smtpStep = "auth"
+	stepSender    smtpStep = "mail from"
+	stepRecipient smtpStep = "rcpt to"
+	stepData      smtpStep = "data"
+	stepMessage   smtpStep = "message"
+)
+
+// stepError says which step of an SMTP session failed. The step decides which
+// setting Explain points at.
+type stepError struct {
+	step smtpStep
+	err  error
+}
+
+func (e *stepError) Error() string { return string(e.step) + ": " + e.err.Error() }
+func (e *stepError) Unwrap() error { return e.err }
+
+// errNoAuth is the auth error for a server that offers no login.
+var errNoAuth = errors.New("server doesn't support AUTH")
+
 // SMTPProvider sends emails via SMTP.
 type SMTPProvider struct {
 	host        string
@@ -221,45 +248,53 @@ func (p *SMTPProvider) greet(conn net.Conn) (*smtp.Client, error) {
 
 	c, err := smtp.NewClient(conn, p.host)
 	if err != nil {
-		return nil, fmt.Errorf("greeting: %w", err)
+		return nil, &stepError{stepGreeting, err}
 	}
 	if err := c.Hello("localhost"); err != nil {
-		return nil, fmt.Errorf("hello: %w", err)
+		return nil, &stepError{stepHello, err}
 	}
 	if ok, _ := c.Extension("STARTTLS"); ok && !p.implicitTLS {
 		if err := c.StartTLS(tlsConfig); err != nil {
-			return nil, fmt.Errorf("starttls: %w", err)
+			return nil, &stepError{stepStartTLS, err}
 		}
 	}
 	return c, nil
 }
 
-// deliver authenticates, hands one message to the server and returns the
-// server's reply to it.
-func (p *SMTPProvider) deliver(c *smtp.Client, from, to string, data []byte) (string, error) {
+// begin authenticates and announces the sender. Nothing up to here depends on
+// who the message is for.
+func (p *SMTPProvider) begin(c *smtp.Client, from string) error {
 	if p.username != "" && p.password != "" {
 		if ok, _ := c.Extension("AUTH"); !ok {
-			return "", errors.New("server doesn't support AUTH")
+			return &stepError{stepAuth, errNoAuth}
 		}
 		// PlainAuth refuses to send the password without TLS, except to localhost.
 		if err := c.Auth(smtp.PlainAuth("", p.username, p.password, p.host)); err != nil {
-			return "", fmt.Errorf("auth: %w", err)
+			return &stepError{stepAuth, err}
 		}
 	}
 	if err := c.Mail(from); err != nil {
 		// About the sender, not this guest, so worth another try.
-		return "", fmt.Errorf("mail from: %w", err)
+		return &stepError{stepSender, err}
+	}
+	return nil
+}
+
+// deliver hands one message to the server and returns the server's reply to it.
+func (p *SMTPProvider) deliver(c *smtp.Client, from, to string, data []byte) (string, error) {
+	if err := p.begin(c, from); err != nil {
+		return "", err
 	}
 	if err := c.Rcpt(to); err != nil {
-		return "", replyError("rcpt to", err)
+		return "", replyError(stepRecipient, err)
 	}
 
 	// Not c.Data, because it drops the text of the final reply.
 	if err := c.Text.PrintfLine("DATA"); err != nil {
-		return "", fmt.Errorf("data: %w", err)
+		return "", &stepError{stepData, err}
 	}
 	if _, _, err := c.Text.ReadResponse(354); err != nil {
-		return "", replyError("data", err)
+		return "", replyError(stepData, err)
 	}
 	// Ignore write errors: a server that hangs up early may have said why, and
 	// if it did not, the read fails too.
@@ -268,7 +303,7 @@ func (p *SMTPProvider) deliver(c *smtp.Client, from, to string, data []byte) (st
 	_ = w.Close()
 	_, reply, err := c.Text.ReadResponse(250)
 	if err != nil {
-		return "", replyError("message", err)
+		return "", replyError(stepMessage, err)
 	}
 	return reply, nil
 }
@@ -277,8 +312,8 @@ func (p *SMTPProvider) deliver(c *smtp.Client, from, to string, data []byte) (st
 // permanent, unless it is about the sender: an account that must sign in, has
 // reached its sending limit (5.4.x) or is not allowed to send (5.7.x) would
 // otherwise fail every guest who is left on the list.
-func replyError(step string, err error) error {
-	wrapped := fmt.Errorf("%s: %w", step, err)
+func replyError(step smtpStep, err error) error {
+	wrapped := &stepError{step, err}
 	var reply *textproto.Error
 	if !errors.As(err, &reply) || reply.Code < 500 {
 		return wrapped
@@ -344,9 +379,22 @@ func stripCRLF(s string) string {
 	return r.Replace(s)
 }
 
-// HealthCheck dials the SMTP server to verify connectivity.
+// HealthCheck does everything that sending does up to the recipient: connect,
+// turn on TLS, sign in and announce the sender. It sends no message.
 func (p *SMTPProvider) HealthCheck(ctx context.Context) error {
-	err := p.session(ctx, func(_ net.Conn, c *smtp.Client) error { return c.Quit() })
+	from, err := mail.ParseAddress(p.from)
+	if err != nil {
+		return fmt.Errorf("smtp health check: invalid sender address %q: %w", p.from, err)
+	}
+	err = p.session(ctx, func(_ net.Conn, c *smtp.Client) error {
+		if err := p.begin(c, from.Address); err != nil {
+			return err
+		}
+		// The answer is known. A failed goodbye changes nothing.
+		_ = c.Reset()
+		_ = c.Quit()
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("smtp health check: %w", err)
 	}

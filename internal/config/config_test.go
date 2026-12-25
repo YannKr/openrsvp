@@ -127,3 +127,41 @@ func TestLoadParsesTrustedProxies(t *testing.T) {
 	assert.Equal(t, "192.168.1.5/32", cfg.TrustedProxyPrefixes[1].String())
 	assert.Equal(t, "2001:db8::/32", cfg.TrustedProxyPrefixes[2].String())
 }
+
+func TestInsecureBaseURL(t *testing.T) {
+	for _, tc := range []struct {
+		env, url string
+		want     bool
+	}{
+		{"production", "http://rsvp.example.com", true},
+		{"production", "HTTP://192.168.1.5:8080", true},
+		{"production", "https://rsvp.example.com", false},
+		{"production", "http://localhost:8080", false},
+		{"production", "http://127.0.0.1:8080", false},
+		{"production", "http://[::1]:8080", false},
+		{"production", "http://localhost.example.com", true},
+		{"development", "http://rsvp.example.com", false},
+	} {
+		assert.Equal(t, tc.want, (&Config{Env: tc.env, BaseURL: tc.url}).InsecureBaseURL(), "%s %s", tc.env, tc.url)
+	}
+}
+
+func TestBaseURL(t *testing.T) {
+	baseEnv(t)
+	for raw, want := range map[string]struct {
+		url   string
+		valid bool
+	}{
+		"https://rsvp.example.com/":  {"https://rsvp.example.com", true},
+		"http://192.168.1.5:8080":    {"http://192.168.1.5:8080", true},
+		"rsvp.example.com":           {"rsvp.example.com", false},
+		"rsvp.example.com:8080":      {"rsvp.example.com:8080", false},
+		"https://example.com/party/": {"https://example.com/party", true},
+	} {
+		t.Setenv("BASE_URL", raw)
+		cfg, err := Load()
+		require.NoError(t, err)
+		assert.Equal(t, want.url, cfg.BaseURL)
+		assert.Equal(t, want.valid, cfg.ValidBaseURL(), raw)
+	}
+}

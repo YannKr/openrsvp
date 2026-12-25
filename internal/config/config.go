@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -118,7 +119,8 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid SESSION_EXPIRY: %w", err)
 	}
 
-	baseURL := getEnv("BASE_URL", "http://localhost:8080")
+	// Links are built as BASE_URL + "/path", so a slash at the end would double.
+	baseURL := strings.TrimRight(strings.TrimSpace(getEnv("BASE_URL", "http://localhost:8080")), "/")
 
 	smtpPort, err := strconv.Atoi(getEnv("SMTP_PORT", "587"))
 	if err != nil {
@@ -319,6 +321,42 @@ func parseProxyPrefix(entry string) (netip.Prefix, error) {
 
 func (c *Config) IsDevelopment() bool {
 	return c.Env == "development"
+}
+
+// SecureCookies reports whether session cookies carry the Secure flag. Browsers
+// drop such a cookie on a page opened over plain http://, localhost excepted.
+func (c *Config) SecureCookies() bool {
+	return !c.IsDevelopment()
+}
+
+// ValidBaseURL reports whether BASE_URL is an address that a browser can open.
+// Without http:// or https:// the links in emails lead nowhere.
+func (c *Config) ValidBaseURL() bool {
+	u, err := url.Parse(c.BaseURL)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// InsecureBaseURL reports whether the links in emails lead to a page where the
+// browser drops the session cookie, so that nobody stays signed in.
+func (c *Config) InsecureBaseURL() bool {
+	return c.SecureCookies() && IsPlainHTTP(c.BaseURL)
+}
+
+// IsPlainHTTP reports whether a URL uses http:// on a host that is not this
+// computer. Chrome and Firefox treat http://localhost like https://.
+func IsPlainHTTP(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	return err == nil && strings.EqualFold(u.Scheme, "http") && !IsLoopbackHost(u.Hostname())
+}
+
+// IsLoopbackHost reports whether a host name or address is this computer.
+func IsLoopbackHost(host string) bool {
+	host = strings.ToLower(host)
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
 }
 
 // SMSEnabled returns true if an SMS notification provider is configured.
