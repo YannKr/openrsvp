@@ -3,6 +3,7 @@ package play
 import (
 	"fmt"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -63,7 +64,7 @@ func (p *player) othersIn(text, reader, typed string) string {
 	return ""
 }
 
-func (p *player) checkAnswer(s Step, call, body string, status int, text string) {
+func (p *player) checkAnswer(s Step, r *http.Request, typed string, status int, text string) {
 	if status >= 500 {
 		p.broken("the server never fails", "answer %d", status)
 	}
@@ -73,29 +74,33 @@ func (p *player) checkAnswer(s Step, call, body string, status int, text string)
 	if utf8.ValidString(text) && garbled.MatchString(text) {
 		p.broken("texts are complete", "%q in the answer", garbled.FindString(text))
 	}
-	who := p.person(s.Who)
-	if !isHost(who.Email) {
-		if leak := p.othersIn(text, who.Email, call+body+strings.Join(sortedValues(s.Header, p), " ")); leak != "" {
+	if who := p.person(s.Who); !isHost(who.Email) {
+		if leak := p.othersIn(text, who.Email, typed); leak != "" {
 			p.broken("guests never see contact data of others", "%s sees %s", s.Who, leak)
 		}
 	}
-	if strings.HasSuffix(s.Call, "/stats") && strings.Contains(s.Call, "/rsvp/event/") && status == 200 {
-		p.checkHeads(call, text)
+	if path := strings.Split(r.URL.Path, "/"); status == 200 && len(path) == 7 && path[3] == "rsvp" && path[6] == "stats" {
+		p.checkHeads(path[5], text)
 	}
 }
 
-func sortedValues(m map[string]string, p *player) []string {
-	var out []string
-	for _, k := range sortedKeys(m) {
-		v, _ := p.fill(m[k])
-		out = append(out, v)
+// watchHandover notes when a host gives the entry of a guest to somebody else,
+// who then rightly sees what is in it.
+func (p *player) watchHandover(r *http.Request, s Step) {
+	email, ok := dig(s.Body, "email").(string)
+	if !ok || r.Method != "PATCH" {
+		return
 	}
-	return out
+	p.handedOver = append(p.handedOver, strings.ToLower(email))
+	for _, a := range p.query("SELECT id, COALESCE(email, '') AS email FROM attendees") {
+		if strings.HasSuffix(r.URL.Path, a["id"]) {
+			p.handedOver = append(p.handedOver, strings.ToLower(a["email"]))
+		}
+	}
 }
 
 // checkHeads counts the guests again and compares with what the host is told.
-func (p *player) checkHeads(call, text string) {
-	id := strings.Split(call, "/")[5]
+func (p *player) checkHeads(id, text string) {
 	want := map[string]int{}
 	for _, a := range p.query("SELECT event_id, rsvp_status, plus_ones FROM attendees") {
 		if a["event_id"] == id {
@@ -201,7 +206,7 @@ type snapshot map[string][]map[string]string
 
 func (p *player) snapshot() snapshot {
 	list := "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-	if p.Postgres() {
+	if p.postgres() {
 		list = "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema()"
 	}
 	s := snapshot{}
@@ -213,7 +218,7 @@ func (p *player) snapshot() snapshot {
 	return s
 }
 
-func (p *player) Postgres() bool { return strings.Contains(fmt.Sprintf("%T", p.db.Driver()), "pq.") }
+func (p *player) postgres() bool { return strings.Contains(fmt.Sprintf("%T", p.db.Driver()), "pq.") }
 
 // from returns the ids of everything that belongs to roots: the guests of a
 // party, the answers of those guests, and so on.

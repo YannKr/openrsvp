@@ -465,7 +465,7 @@ func (w *writer) happening(e *event) {
 		w.now += minute
 		w.as(h, "reads what was sent to it", "GET /api/v1/webhooks/{"+e.key+".hook}/deliveries", nil)
 	case n < 96:
-		w.add(Step{Say: "the mail server stops working", Server: "mail down"})
+		w.add(Step{Say: "the mail server fails", Server: pick(w, []string{"mail down", "mail down", "mail refuses"})})
 		w.as(h, "writes while mail is down", "POST /api/v1/messages/event/"+id, m{"recipientType": "group", "recipientId": "all", "subject": "Hello?", "body": pick(w, said)})
 		if w.chance(0.3) {
 			w.add(Step{Say: "the server restarts meanwhile", Server: "restart"})

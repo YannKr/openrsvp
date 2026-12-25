@@ -98,7 +98,7 @@ func (s *MailServer) serve(c *textproto.Conn) {
 	}
 }
 
-// take returns the new mail in a fixed order, because several are sent at once.
+// take returns the new mail.
 func (s *MailServer) take() []letter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -123,6 +123,7 @@ func (p *player) collectMail() {
 	for _, l := range p.mail.take() {
 		mails = append(mails, p.read(l))
 	}
+	// Several are sent at once, so the order of arrival says nothing.
 	sort.Slice(mails, func(i, j int) bool {
 		a, b := mails[i], mails[j]
 		return a.to+"\x00"+a.subject+"\x00"+strings.Join(a.lines, "\n") < b.to+"\x00"+b.subject+"\x00"+strings.Join(b.lines, "\n")

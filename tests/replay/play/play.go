@@ -38,18 +38,17 @@ type Note struct {
 }
 
 type player struct {
-	party   *Party
-	site    Site
-	boot    func() Site
-	db      *sql.DB
-	uploads string
-	mail    *MailServer
-	jars    map[string]map[string]string // cookies of each person
-	memory  map[string]string            // what {names} stand for
-	names   names
-	step    int
-	// Guests whose entry a host gave to somebody else, who sees it from then on.
-	handedOver []string
+	party      *Party
+	site       Site
+	boot       func() Site
+	db         *sql.DB
+	uploads    string
+	mail       *MailServer
+	jars       map[string]map[string]string // cookies of each person
+	memory     map[string]string            // what {names} stand for
+	names      names
+	step       int
+	handedOver []string // see watchHandover
 	notes      []Note
 }
 
@@ -145,93 +144,90 @@ func (p *player) act(s Step) {
 	if s.Call == "" {
 		return
 	}
-	n := max(1, s.Times)
-	for range n {
-		if !p.request(s, n > 1) {
+	for range max(1, s.Times) {
+		if !p.request(s) {
 			return
 		}
 	}
 }
 
-func (p *player) request(s Step, repeated bool) bool {
+// prepare fills in a request. It returns nil when a name in it is unknown.
+func (p *player) prepare(s Step) (r *http.Request, typed string) {
 	call, ok := p.fill(s.Call)
-	if !ok {
-		return false
+	raw, err := json.Marshal(s.Body)
+	if err != nil {
+		panic(err)
 	}
-	var body []byte
-	kind := ""
-	if s.Body != nil {
-		// encoding/json would write < and > as \u003c, which hides nothing here.
-		raw, err := json.Marshal(s.Body)
-		if err != nil {
-			panic(err)
-		}
-		text, ok := p.fill(string(raw))
-		if !ok {
-			return false
-		}
-		body, kind = []byte(text), "application/json"
-	}
+	body, known := p.fill(string(raw))
+	kind := "application/json"
 	if s.File != nil {
 		body, kind = s.File.form()
 	}
 	method, path, _ := strings.Cut(call, " ")
-	r := httptest.NewRequest(method, "http://localhost:8080"+strings.ReplaceAll(path, "\n", ""), bytes.NewReader(body))
-	r.RemoteAddr = fmt.Sprintf("10.0.%d.%d:1234", crc32.ChecksumIEEE([]byte(s.Who))>>8&255, crc32.ChecksumIEEE([]byte(s.Who))&255)
-	r.Header.Set("Accept-Encoding", "gzip")
-	if kind != "" {
+	if !ok || !known {
+		return nil, ""
+	}
+	r = httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body))
+	if s.Body == nil && s.File == nil {
+		r = httptest.NewRequest(method, "http://localhost:8080"+path, nil)
+	} else {
 		r.Header.Set("Content-Type", kind)
 	}
+	address := crc32.ChecksumIEEE([]byte(s.Who)) // everybody has an own one, for the rate limits
+	r.RemoteAddr = fmt.Sprintf("10.0.%d.%d:1234", address>>8&255, address&255)
+	r.Header.Set("Accept-Encoding", "gzip")
+	typed = call + body
 	for k, v := range s.Header {
 		if v, ok = p.fill(v); !ok {
-			return false
+			return nil, ""
 		}
 		r.Header.Set(k, v)
+		typed += v
 	}
-	jar := p.jars[s.Who]
-	for k, v := range jar {
+	for k, v := range p.jars[s.Who] {
 		r.AddCookie(&http.Cookie{Name: k, Value: v})
 	}
-	r.Header.Set("X-CSRF-Token", jar["csrf_token"])
+	r.Header.Set("X-CSRF-Token", p.jars[s.Who]["csrf_token"])
+	return r, typed
+}
 
+func (p *player) request(s Step) bool {
+	r, typed := p.prepare(s)
+	if r == nil {
+		return false
+	}
 	var before snapshot
 	leaving := s.Call == "DELETE /api/v1/auth/me"
 	if leaving {
 		before = p.snapshot()
 	}
-	if email, ok := dig(s.Body, "email").(string); ok && method == "PATCH" {
-		p.handedOver = append(p.handedOver, strings.ToLower(email))
-		for _, a := range p.query("SELECT id, COALESCE(email, '') AS email FROM attendees") {
-			if strings.Contains(call, a["id"]) {
-				p.handedOver = append(p.handedOver, strings.ToLower(a["email"]))
-			}
-		}
-	}
+	p.watchHandover(r, s)
 	heads := p.heads()
+
 	w := httptest.NewRecorder()
 	p.site.Handler.ServeHTTP(w, r)
-	answer := w.Result()
 	synctest.Wait()
+	answer := w.Result()
 
-	if jar == nil {
-		jar = map[string]string{}
-		p.jars[s.Who] = jar
+	if p.jars[s.Who] == nil {
+		p.jars[s.Who] = map[string]string{}
 	}
 	for _, c := range answer.Cookies() {
-		if jar[c.Name] = c.Value; c.MaxAge < 0 {
-			delete(jar, c.Name)
+		if p.jars[s.Who][c.Name] = c.Value; c.MaxAge < 0 {
+			delete(p.jars[s.Who], c.Name)
 		}
 	}
 	text := inOrder(unzip(answer, w.Body.Bytes()))
 	p.learn(s, text)
-	// The names are given to the ids by now, so the answer can be written down.
+	// The ids have names by now, so the answer can be written down.
 	lines := []string{fmt.Sprintf("status = %d", answer.StatusCode)}
-	if !repeated {
-		lines = append(lines, p.describe(answer, text, s)...)
+	if s.Times == 0 {
+		lines = append(lines, p.describe(answer, text)...)
 	}
 	p.note(s.Call, lines)
-	p.checkAnswer(s, call, string(body), answer.StatusCode, text)
-	if method != "GET" && !isHost(p.person(s.Who).Email) {
+
+	p.checkAnswer(s, r, typed, answer.StatusCode, text)
+	if r.Method != "GET" && !isHost(p.person(s.Who).Email) {
 		p.checkCapacity(heads)
 	}
 	if leaving && answer.StatusCode < 300 {
@@ -240,15 +236,15 @@ func (p *player) request(s Step, repeated bool) bool {
 	return true
 }
 
-func (f *File) form() ([]byte, string) {
-	var b bytes.Buffer
+func (f *File) form() (body, kind string) {
+	var b strings.Builder
 	form := multipart.NewWriter(&b)
 	_ = form.SetBoundary("replay")
 	part, _ := form.CreateFormFile(f.Field, f.Name)
 	content, _ := base64.StdEncoding.DecodeString(f.Content)
 	_, _ = part.Write(content)
 	_ = form.Close()
-	return b.Bytes(), form.FormDataContentType()
+	return b.String(), form.FormDataContentType()
 }
 
 func unzip(answer *http.Response, body []byte) string {
@@ -322,16 +318,12 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 // describe writes an answer as lines: the headers, then the content.
-func (p *player) describe(answer *http.Response, text string, s Step) []string {
+func (p *player) describe(answer *http.Response, text string) []string {
 	var lines []string
 	for _, k := range sortedKeys(answer.Header) {
-		if k == "Set-Cookie" {
-			for _, c := range answer.Header[k] {
-				lines = append(lines, "header Set-Cookie = "+p.names.in(c))
-			}
-			continue
+		for _, v := range answer.Header[k] {
+			lines = append(lines, "header "+k+" = "+p.names.in(v))
 		}
-		lines = append(lines, "header "+k+" = "+p.names.in(strings.Join(answer.Header[k], "; ")))
 	}
 	kind := answer.Header.Get("Content-Type")
 	switch {

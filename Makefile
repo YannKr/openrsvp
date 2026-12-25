@@ -3,7 +3,7 @@ BUILD_DIR := ./bin
 CMD_DIR := ./cmd/openrsvp
 CGO_ENABLED := 1
 
-.PHONY: all build dev test clean lint lint-routes frontend embed
+.PHONY: all build dev test clean lint lint-routes frontend embed replay replay-night
 
 all: lint test build
 
@@ -41,3 +41,10 @@ lint:
 
 lint-routes:
 	@./scripts/lint-api-routes.sh
+
+# Compares this version with the last release, see tests/replay/README.md.
+replay:
+	@go run ./tests/replay
+
+replay-night:
+	@go run ./tests/replay -n 3000 -seed `date +%Y%m%d0000`
