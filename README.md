@@ -6,7 +6,7 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 
 - 🎨 **Illustrated Invitations** — 26 drawn designs in 103 color versions. Describe your party in a sentence to find one. Each opens from an envelope, prints at 5×7 inches and shows up in link previews. 10 classic templates take your own photo
 - 🔐 **Passwordless Auth** — Magic link sign-in, no passwords to manage
-- 📋 **Easy RSVPs** — Guests respond with one click, no account needed. Track dietary needs and plus-ones, with separate totals for adults and children if you need them
+- 📋 **Easy RSVPs** — Guests respond with one click, no account needed. Track dietary needs and plus-ones, with separate totals for adults and children if you need them. For seated dinners and weddings, guests can name each person they bring, with a diet or allergy note and the meal
 - 📬 **Notifications** — Pluggable email (SMTP, SendGrid, SES) and SMS (Twilio, Vonage, SNS) providers
 - 💬 **Messaging** — Two-way communication between organizers and attendees
 - ⏰ **Scheduled Reminders** — Automatic event reminders to guests
@@ -264,7 +264,23 @@ All API endpoints are under `/api/v1`. The server also provides:
 | PUT | `/api/v1/rsvp/public/token/:rsvpToken` | Update RSVP (public) |
 | GET | `/api/v1/rsvp/event/:eventId` | List RSVPs |
 | GET | `/api/v1/rsvp/event/:eventId/stats` | RSVP stats |
+| GET | `/api/v1/rsvp/event/:eventId/export` | Guest list as CSV. `?status=attending` filters it, `?rows=people` gives one row per person |
+| PATCH | `/api/v1/rsvp/event/:eventId/:attendeeId` | Change an RSVP as the host |
 | DELETE | `/api/v1/rsvp/event/:eventId/:attendeeId` | Remove attendee |
+
+An RSVP is a party of 1 + `plusOnes` people, of whom `children` are children. When the event has `namedGuestsEnabled`, it can send `people` instead of the two numbers:
+
+```json
+{"name": "Anna", "rsvpStatus": "attending", "dietaryNotes": "vegan", "people": [
+  {"name": ""},
+  {"name": "Tom", "child": true, "dietaryNotes": "nuts", "answers": {"<question id>": "Pasta"}}
+]}
+```
+
+- The first person is the guest who replies. An empty name means the guest comes; another name is somebody who comes instead. The diet note and the answers of this person are those of the RSVP
+- Everything is optional. `child` counts only when the event has `childCountEnabled`, and `answers` only for questions with `perPerson`
+- To change a party, send the whole list, with the `id` of each person who stays. Without `answers`, a person keeps the stored ones
+- A client that sends only the numbers still works. When a party shrinks, people without a name leave first, then the last ones
 
 ### 🎨 Invite Cards
 

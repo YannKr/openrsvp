@@ -211,7 +211,11 @@ func TestOrganizerNamesPeopleWithoutTheOptions(t *testing.T) {
 	// The guest's page knows only the number then.
 	_, err = svc.UpdateByToken(context.Background(), a.RSVPToken, UpdateRSVPRequest{PlusOnes: intPtr(2)})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"", "Ben", ""}, names(stored(t, svc, a.ID)))
+	a = stored(t, svc, a.ID)
+	assert.Equal(t, []string{"", "Ben", ""}, names(a))
+	_, err = svc.UpdateByToken(context.Background(), a.RSVPToken, UpdateRSVPRequest{People: a.People[:2]})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"", "Ben"}, names(stored(t, svc, a.ID)))
 }
 
 func TestNamedPartyCapacityAndWaitlist(t *testing.T) {

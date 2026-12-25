@@ -688,7 +688,8 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 			return nil, validationErrorf("invalid rsvpStatus: must be attending, maybe, or declined")
 		}
 	}
-	if !ev.NamedGuestsEnabled {
+	// People whom the host named can be changed also when the event does not ask.
+	if !ev.NamedGuestsEnabled && len(a.People) == 0 {
 		req.People = nil
 	}
 	party := *a

@@ -265,10 +265,14 @@ func checkAnswers(questions []*Question, answers map[string]string) error {
 		questionMap[q.ID] = q
 	}
 
-	// Check required questions are answered.
+	// Check required questions are answered. Somebody who does not come leaves out
+	// what is asked for each person.
 	for _, q := range questions {
 		if q.Required {
 			answer, provided := answers[q.ID]
+			if q.PerPerson && !provided {
+				continue
+			}
 			if !provided || strings.TrimSpace(answer) == "" {
 				return errcode.Validationf("answer required for question: %s", q.Label)
 			}

@@ -354,3 +354,23 @@ func TestSeriesOccurrencesCreatedMigration(t *testing.T) {
 	assert.Equal(t, []string{"empty 0", "purged 6", "restarted 3"},
 		queryStrings(t, db, "SELECT id || ' ' || occurrences_created FROM event_series ORDER BY id"))
 }
+
+// A guest list from v1.8.6 keeps its numbers, and gets no people nobody named.
+func TestNamedGuestsMigrationsKeepTheGuests(t *testing.T) {
+	db := migrated(t, 31, false)
+	_, err := db.Underlying().Exec(`
+		INSERT INTO organizers (id, email, created_at, updated_at) VALUES ('o', 'o@example.com', '', '');
+		INSERT INTO events (id, organizer_id, title, event_date, share_token, created_at, updated_at) VALUES ('e', 'o', '', '', 's', '', '');
+		INSERT INTO event_questions (id, event_id, label, type, created_at, updated_at) VALUES ('q', 'e', 'Song', 'text', '', '');
+		INSERT INTO attendees (id, event_id, name, email, rsvp_token, dietary_notes, plus_ones, created_at, updated_at)
+			VALUES ('a', 'e', 'Anna', 'a@example.com', 'a', 'vegan', 3, '', ''), ('b', 'e', 'Ben', 'b@example.com', 'b', '', 0, '', '');
+		INSERT INTO attendee_answers (id, attendee_id, question_id, answer, created_at, updated_at) VALUES ('x', 'a', 'q', 'Waterloo', '', '');`)
+	require.NoError(t, err)
+	require.NoError(t, database.RunMigrations(db))
+	assert.Equal(t, []string{"Anna a vegan 3 0", "Ben b  0 0"}, queryStrings(t, db,
+		"SELECT name || ' ' || rsvp_token || ' ' || dietary_notes || ' ' || plus_ones || ' ' || children FROM attendees ORDER BY id"))
+	assert.Equal(t, []string{"Waterloo"}, queryStrings(t, db, "SELECT answer FROM attendee_answers"))
+	assert.Equal(t, []string{"0 0 0"}, queryStrings(t, db,
+		"SELECT child_count_enabled || ' ' || named_guests_enabled || ' ' || per_person FROM events, event_questions"))
+	assert.Empty(t, queryStrings(t, db, "SELECT id FROM party_people"))
+}
