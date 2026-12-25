@@ -4,9 +4,11 @@
 	interface Props {
 		questions: EventQuestion[];
 		answers: Record<string, string>;
+		/** Tells several forms with the same questions apart. */
+		idPrefix?: string;
 	}
 
-	let { questions, answers = $bindable({}) }: Props = $props();
+	let { questions, answers = $bindable({}), idPrefix = 'question' }: Props = $props();
 
 	function handleTextInput(questionId: string, value: string) {
 		answers = { ...answers, [questionId]: value };
@@ -48,14 +50,14 @@
 		{#each questions as question (question.id)}
 			<div>
 				{#if question.type === 'text'}
-					<label for="question-{question.id}" class="block text-sm font-medium text-neutral-700 mb-1.5">
+					<label for="{idPrefix}-{question.id}" class="block text-sm font-medium text-neutral-700 mb-1.5">
 						{question.label}
 						{#if question.required}
 							<span class="text-error">*</span>
 						{/if}
 					</label>
 					<input
-						id="question-{question.id}"
+						id="{idPrefix}-{question.id}"
 						type="text"
 						value={answers[question.id] || ''}
 						oninput={(e) => handleTextInput(question.id, (e.target as HTMLInputElement).value)}
@@ -77,7 +79,7 @@
 								<label class="flex items-center gap-3 cursor-pointer">
 									<input
 										type="radio"
-										name="question-{question.id}"
+										name="{idPrefix}-{question.id}"
 										value={option}
 										checked={answers[question.id] === option}
 										onchange={() => handleRadioChange(question.id, option)}

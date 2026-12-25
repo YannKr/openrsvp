@@ -40,6 +40,7 @@
 	let editShowHeadcount = $state(false);
 	let editShowGuestList = $state(false);
 	let editChildCountEnabled = $state(false);
+	let editNamedGuestsEnabled = $state(false);
 	let editRsvpDeadlineOffsetHours = $state('');
 	let editMaxCapacity = $state('');
 	let editErrors: Record<string, string> = $state({});
@@ -108,6 +109,7 @@
 		editShowHeadcount = series.showHeadcount;
 		editShowGuestList = series.showGuestList;
 		editChildCountEnabled = series.childCountEnabled;
+		editNamedGuestsEnabled = series.namedGuestsEnabled;
 		editRsvpDeadlineOffsetHours = series.rsvpDeadlineOffsetHours != null ? String(series.rsvpDeadlineOffsetHours) : '';
 		editMaxCapacity = series.maxCapacity != null ? String(series.maxCapacity) : '';
 		editErrors = {};
@@ -148,7 +150,8 @@
 				contactRequirement: editContactRequirement,
 				showHeadcount: editShowHeadcount,
 				showGuestList: editShowGuestList,
-				childCountEnabled: editChildCountEnabled
+				childCountEnabled: editChildCountEnabled,
+				namedGuestsEnabled: editNamedGuestsEnabled
 			};
 			if (editDurationMinutes) body.durationMinutes = parseInt(editDurationMinutes);
 			if (editRsvpDeadlineOffsetHours) body.rsvpDeadlineOffsetHours = parseInt(editRsvpDeadlineOffsetHours);
@@ -301,6 +304,18 @@
 						<div>
 							<span class="text-sm text-neutral-700">Count adults and children separately</span>
 							<p class="text-xs text-neutral-400">Guests enter the number of adults and children, and you see a total for each group.</p>
+						</div>
+					</label>
+
+					<label class="flex items-start gap-3 cursor-pointer">
+						<input
+							type="checkbox"
+							bind:checked={editNamedGuestsEnabled}
+							class="mt-0.5 rounded border-neutral-300 text-primary focus:ring-primary/40"
+						/>
+						<div>
+							<span class="text-sm text-neutral-700">Ask who is coming</span>
+							<p class="text-xs text-neutral-400">Guests can name each person they bring, with a diet or allergy note. Good for seated dinners and weddings.</p>
 						</div>
 					</label>
 

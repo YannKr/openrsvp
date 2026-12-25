@@ -22,6 +22,7 @@ export interface Event {
 	showHeadcount: boolean;
 	showGuestList: boolean;
 	childCountEnabled: boolean;
+	namedGuestsEnabled: boolean;
 	status: 'draft' | 'published' | 'cancelled' | 'archived';
 	shareToken: string;
 	rsvpDeadline?: string;
@@ -53,6 +54,7 @@ export interface EventSeries {
 	showHeadcount: boolean;
 	showGuestList: boolean;
 	childCountEnabled: boolean;
+	namedGuestsEnabled: boolean;
 	rsvpDeadlineOffsetHours?: number;
 	maxCapacity?: number;
 	createdAt: string;
@@ -74,6 +76,16 @@ export interface InviteCard {
 	updatedAt: string;
 }
 
+/** One of the people in a party. The first one is the guest who replied. */
+export interface Person {
+	id?: string;
+	/** Empty for the first person when the guest comes, and for somebody unnamed. */
+	name: string;
+	child: boolean;
+	dietaryNotes: string;
+	answers?: Record<string, string>;
+}
+
 export interface Attendee {
 	id: string;
 	eventId: string;
@@ -86,6 +98,8 @@ export interface Attendee {
 	dietaryNotes: string;
 	plusOnes: number;
 	children: number;
+	/** Missing when only the numbers are known. */
+	people?: Person[];
 	createdAt: string;
 	updatedAt: string;
 }
@@ -148,6 +162,7 @@ export interface PublicEvent {
 	waitlistEnabled: boolean;
 	commentsEnabled: boolean;
 	childCountEnabled: boolean;
+	namedGuestsEnabled: boolean;
 }
 
 export interface PublicAttendance {
@@ -190,6 +205,7 @@ export interface EventQuestion {
 	type: 'text' | 'select' | 'checkbox';
 	options: string[];
 	required: boolean;
+	perPerson: boolean;
 	sortOrder: number;
 	createdAt: string;
 	updatedAt: string;

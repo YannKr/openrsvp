@@ -11,6 +11,8 @@
 	import GuestFeedback from '#lib/components/GuestFeedback.svelte';
 	import EventDescription from '#lib/components/EventDescription.svelte';
 	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
+	import PartyEditor from '#lib/components/PartyEditor.svelte';
+	import { newMember, partyPayload, type PartyMember } from '#lib/utils/party.js';
 
 	interface PublicInviteData {
 		event: PublicEvent;
@@ -40,8 +42,14 @@
 	let dietaryNotes = $state('');
 	let plusOnes = $state(0);
 	let childCount = $state(0);
+	let members: PartyMember[] = $state([newMember()]);
 	let answers: Record<string, string> = $state({});
 	let honeypot = $state('');
+
+	// The event asks for each person in a party, and some questions with them.
+	const namesAsked = $derived(eventData?.namedGuestsEnabled ?? false);
+	const personQuestions = $derived(eventQuestions.filter((q) => q.perPerson));
+	const partyQuestions = $derived(namesAsked ? eventQuestions.filter((q) => !q.perPerson) : eventQuestions);
 	let submitting = $state(false);
 	let submitError = $state('');
 	let submitted = $state(false);
@@ -256,6 +264,9 @@
 			}
 			if (Object.keys(answers).length > 0) {
 				payload.answers = answers;
+			}
+			if (namesAsked && !declined) {
+				Object.assign(payload, partyPayload(members, true));
 			}
 			const result = await api.post<{ data: { rsvpToken: string } }>(`/rsvp/public/${token}`, payload);
 			rsvpToken = result.data.rsvpToken;
@@ -636,7 +647,17 @@
 							</div>
 						</fieldset>
 
-						{#if rsvpStatus !== 'declined'}
+						{#if rsvpStatus !== 'declined' && namesAsked}
+							<PartyEditor
+								bind:members
+								guestName={name}
+								bind:dietaryNotes
+								bind:answers
+								questions={personQuestions}
+								countChildren={eventData?.childCountEnabled ?? false}
+								idPrefix="rsvp"
+							/>
+						{:else if rsvpStatus !== 'declined'}
 							<!-- Dietary Notes -->
 							<div>
 								<label for="rsvp-dietary" class="block text-sm font-medium text-neutral-700 mb-1.5">
@@ -675,8 +696,8 @@
 						{/if}
 
 						<!-- Custom Questions -->
-						{#if eventQuestions.length > 0}
-							<QuestionRenderer questions={eventQuestions} bind:answers />
+						{#if partyQuestions.length > 0}
+							<QuestionRenderer questions={partyQuestions} bind:answers />
 						{/if}
 
 						<!-- Error -->

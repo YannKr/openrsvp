@@ -20,7 +20,8 @@
 	import AddGuestsModal from '#lib/components/AddGuestsModal.svelte';
 	import { onMount } from 'svelte';
 	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
-	import { partyLabel } from '#lib/utils/party.js';
+	import PartyEditor from '#lib/components/PartyEditor.svelte';
+	import { newMember, partyLabel, partyMembers, partyNames, partyPayload, type PartyMember } from '#lib/utils/party.js';
 
 	let showCancelModal = $state(false);
 	let notifyOnCancel = $state(true);
@@ -260,9 +261,9 @@
 	let exportMenuOpen = $state(false);
 	let exportDropdownRef: HTMLDivElement = $state(undefined as unknown as HTMLDivElement);
 
-	function exportCSV(status: string) {
+	function exportCSV(status: string, rows = 'parties') {
 		const a = document.createElement('a');
-		a.href = `/api/v1/rsvp/event/${eventId}/export?status=${status}`;
+		a.href = `/api/v1/rsvp/event/${eventId}/export?status=${status}&rows=${rows}`;
 		a.download = '';
 		a.click();
 		exportMenuOpen = false;
@@ -285,6 +286,13 @@
 	let editingAttendeeId: string | null = $state(null);
 	let editAttendee = $state({ name: '', email: '', phone: '', rsvpStatus: '', dietaryNotes: '', plusOnes: 0, childCount: 0 });
 	let savingAttendee = $state(false);
+	let editMembers: PartyMember[] = $state([newMember()]);
+	// The host can name people also when the event does not ask the guests to.
+	let nameMembers = $state(false);
+
+	// The guest list by party, as people replied, or with a row for each person.
+	let listPeople = $state(false);
+	const hasParties = $derived.by(() => event?.namedGuestsEnabled || attendees.some((a) => a.plusOnes > 0));
 
 	function startEditAttendee(attendee: Attendee) {
 		editingAttendeeId = attendee.id;
@@ -297,6 +305,14 @@
 			plusOnes: attendee.plusOnes,
 			childCount: attendee.children
 		};
+		editMembers = partyMembers(attendee);
+		nameMembers = event?.namedGuestsEnabled || !!attendee.people?.length;
+	}
+
+	function nameEveryone() {
+		const { plusOnes, childCount } = editAttendee;
+		editMembers = partyMembers({ plusOnes: Math.max(plusOnes, 0), children: childCount });
+		nameMembers = true;
 	}
 
 	function cancelEditAttendee() {
@@ -305,7 +321,7 @@
 
 	async function saveAttendee() {
 		if (!editingAttendeeId) return;
-		if (editAttendee.plusOnes < 0) {
+		if (!nameMembers && editAttendee.plusOnes < 0) {
 			toast.error('Enter at least one adult or child');
 			return;
 		}
@@ -318,7 +334,8 @@
 				rsvpStatus: editAttendee.rsvpStatus,
 				dietaryNotes: editAttendee.dietaryNotes,
 				plusOnes: editAttendee.plusOnes,
-				children: event?.childCountEnabled ? editAttendee.childCount : undefined
+				children: event?.childCountEnabled ? editAttendee.childCount : undefined,
+				...(nameMembers ? partyPayload(editMembers, false) : {})
 			});
 			attendees = attendees.map((a) => (a.id === editingAttendeeId ? result.data : a));
 			editingAttendeeId = null;
@@ -840,7 +857,7 @@
 							</button>
 							{#if exportMenuOpen}
 								<div
-									class="absolute right-0 z-10 mt-1 w-48 rounded-lg bg-surface shadow-lg border border-neutral-200 py-1 top-full"
+									class="absolute right-0 z-10 mt-1 w-64 rounded-lg bg-surface shadow-lg border border-neutral-200 py-1 top-full"
 									role="menu"
 									aria-label="Export filter options"
 								>
@@ -856,6 +873,15 @@
 									<button onclick={() => exportCSV('pending')} role="menuitem" class="block w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 focus:bg-neutral-50 focus:outline-none">
 										Pending Only
 									</button>
+									{#if hasParties}
+										<div class="my-1 border-t border-neutral-200" role="separator"></div>
+										<button onclick={() => exportCSV('all', 'people')} role="menuitem" class="block w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 focus:bg-neutral-50 focus:outline-none">
+											All, One Row per Person
+										</button>
+										<button onclick={() => exportCSV('attending', 'people')} role="menuitem" class="block w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 focus:bg-neutral-50 focus:outline-none">
+											Attending, One Row per Person
+										</button>
+									{/if}
 								</div>
 							{/if}
 						</div>
@@ -881,9 +907,37 @@
 					{attendees.length === 0 ? 'No attendees yet. Share your event to start receiving RSVPs.' : 'No attendees match this filter.'}
 				</p>
 			{:else}
-				<div class="divide-y divide-neutral-200 -mx-6 -mb-4">
+				{#if hasParties}
+					<div class="-mt-1 mb-4 inline-flex rounded-md border border-neutral-300 p-0.5" role="radiogroup" aria-label="Show the guest list">
+						{#each [false, true] as people}
+							<label class="cursor-pointer rounded px-3 py-1.5 text-xs font-medium transition-colors focus-within:ring-2 focus-within:ring-primary/40 {listPeople === people ? 'bg-primary-lighter text-primary' : 'text-neutral-600 hover:bg-neutral-50'}">
+								<input type="radio" name="list-people" value={people} bind:group={listPeople} class="sr-only" />
+								{people ? 'By person' : 'By party'}
+							</label>
+						{/each}
+					</div>
+				{/if}
+				<div class="divide-y divide-neutral-200 -mx-6 -mb-4 {hasParties ? 'border-t border-neutral-200' : ''}">
 					{#each filteredAttendees as attendee (attendee.id)}
-						{#if editingAttendeeId === attendee.id}
+						{#if listPeople && editingAttendeeId !== attendee.id}
+							{#each partyNames(attendee) as person, i (person.key)}
+								<div class="px-6 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+									<div class="min-w-0 flex-1">
+										<p class="text-sm font-medium text-neutral-900 break-words">
+											{person.name}{#if person.child && event.childCountEnabled}<span class="font-normal text-neutral-500">, child</span>{/if}
+										</p>
+										<p class="text-xs text-neutral-500 break-words">
+											{i === 0 && person.name === attendee.name ? attendee.email || attendee.phone || 'No contact info' : `with ${attendee.name}`}
+										</p>
+									</div>
+									{#if person.dietaryNotes}
+										<span class="text-xs text-neutral-700 break-words min-w-0" title="Diet or allergies">{person.dietaryNotes}</span>
+									{/if}
+									<Badge variant={statusVariant(attendee.rsvpStatus)}>{attendee.rsvpStatus}</Badge>
+									<Button size="sm" variant="outline" onclick={() => startEditAttendee(attendee)}>Edit</Button>
+								</div>
+							{/each}
+						{:else if editingAttendeeId === attendee.id}
 							<div class="px-6 py-4 space-y-4 bg-neutral-50">
 								<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 									<div>
@@ -908,11 +962,24 @@
 											<option value="waitlisted">Waitlisted</option>
 										</select>
 									</div>
-									<div>
-										<label for="edit-dietary" class="block text-xs font-medium text-neutral-700 mb-1">Dietary Notes</label>
-										<input id="edit-dietary" type="text" bind:value={editAttendee.dietaryNotes} class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary" />
-									</div>
-									{#if event.childCountEnabled}
+									{#if !nameMembers}
+										<div>
+											<label for="edit-dietary" class="block text-xs font-medium text-neutral-700 mb-1">Dietary Notes</label>
+											<input id="edit-dietary" type="text" bind:value={editAttendee.dietaryNotes} class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary" />
+										</div>
+									{/if}
+									{#if nameMembers}
+										<div class="sm:col-span-2">
+											<PartyEditor
+												bind:members={editMembers}
+												guestName={editAttendee.name}
+												bind:dietaryNotes={editAttendee.dietaryNotes}
+												countChildren={event.childCountEnabled}
+												host
+												idPrefix="edit"
+											/>
+										</div>
+									{:else if event.childCountEnabled}
 										<PartySizeInput bind:plusOnes={editAttendee.plusOnes} bind:childCount={editAttendee.childCount} idPrefix="edit" />
 									{:else}
 										<div>
@@ -922,6 +989,9 @@
 									{/if}
 								</div>
 								<div class="flex items-center justify-end gap-2">
+									{#if !nameMembers}
+										<Button size="sm" variant="ghost" class="mr-auto" onclick={nameEveryone}>Name each person</Button>
+									{/if}
 									<Button size="sm" variant="outline" onclick={cancelEditAttendee}>Cancel</Button>
 									<Button size="sm" onclick={saveAttendee} loading={savingAttendee}>Save</Button>
 								</div>
@@ -933,6 +1003,15 @@
 									<p class="text-xs text-neutral-500 break-words">
 										{attendee.email || attendee.phone || 'No contact info'}
 									</p>
+									{#if attendee.people?.length}
+										<ul class="mt-1.5 space-y-0.5 border-l-2 border-neutral-200 pl-3">
+											{#each partyNames(attendee).slice(attendee.people[0].name ? 0 : 1) as person (person.key)}
+												<li class="text-xs text-neutral-700 break-words">
+													{person.name}{#if person.child && event.childCountEnabled}<span class="text-neutral-500">, child</span>{/if}{#if person.dietaryNotes}<span class="text-neutral-500">&nbsp;&middot; {person.dietaryNotes}</span>{/if}
+												</li>
+											{/each}
+										</ul>
+									{/if}
 								</div>
 								<div class="flex flex-wrap items-center gap-3 sm:ml-4">
 									{#if attendee.dietaryNotes}

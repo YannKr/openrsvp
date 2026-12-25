@@ -9,7 +9,8 @@
 	import GuestFeedback from '#lib/components/GuestFeedback.svelte';
 	import EventDescription from '#lib/components/EventDescription.svelte';
 	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
-	import { partyLabel } from '#lib/utils/party.js';
+	import PartyEditor from '#lib/components/PartyEditor.svelte';
+	import { newMember, partyLabel, partyMembers, partyNames, partyPayload, type PartyMember } from '#lib/utils/party.js';
 
 	interface RsvpData {
 		attendee: Attendee;
@@ -46,6 +47,17 @@
 	let editDietary = $state('');
 	let editPlusOnes = $state(0);
 	let editChildCount = $state(0);
+	let editMembers: PartyMember[] = $state([newMember()]);
+
+	// The event asks for each person in a party, or the host named them.
+	const namesAsked = $derived(eventData?.namedGuestsEnabled || !!attendee?.people?.length);
+	const personQuestions = $derived(eventQuestions.filter((q) => q.perPerson));
+	const partyQuestions = $derived(namesAsked ? eventQuestions.filter((q) => !q.perPerson) : eventQuestions);
+	const partySize = $derived.by(() => {
+		if (!attendee) return '';
+		if (eventData?.childCountEnabled) return partyLabel(1 + attendee.plusOnes - attendee.children, attendee.children);
+		return `${1 + attendee.plusOnes} ${attendee.plusOnes === 0 ? 'person' : 'people'}`;
+	});
 	let saving = $state(false);
 	let saveError = $state('');
 	let saveSuccess = $state(false);
@@ -116,6 +128,7 @@
 		editDietary = attendee.dietaryNotes || '';
 		editPlusOnes = attendee.plusOnes;
 		editChildCount = attendee.children;
+		editMembers = partyMembers(attendee);
 	}
 
 	async function handleSave(e: SubmitEvent) {
@@ -140,7 +153,7 @@
 			const payload: Record<string, unknown> = {
 				name: editName.trim(),
 				rsvpStatus: editStatus,
-				dietaryNotes: editDietary.trim() || undefined,
+				dietaryNotes: editDietary.trim(),
 				plusOnes: declined ? 0 : editPlusOnes
 			};
 			if (eventData?.childCountEnabled && !declined) {
@@ -148,6 +161,9 @@
 			}
 			if (Object.keys(editAnswers).length > 0) {
 				payload.answers = editAnswers;
+			}
+			if (namesAsked && !declined) {
+				Object.assign(payload, partyPayload(editMembers, true));
 			}
 			const result = await api.patch<{ data: Attendee }>(`/rsvp/public/token/${token}`, payload);
 			attendee = result.data;
@@ -476,45 +492,59 @@
 							</div>
 						</fieldset>
 
-						<!-- Dietary Notes -->
-						<div>
-							<label for="edit-dietary" class="block text-sm font-medium text-neutral-700 mb-1.5">
-								Dietary Notes <span class="text-neutral-400 font-normal">(optional)</span>
-							</label>
-							<textarea
-								id="edit-dietary"
-								bind:value={editDietary}
-								placeholder="Any allergies or dietary requirements?"
-								rows="2"
-								class="w-full rounded-md border border-neutral-300 px-4 py-2.5 text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors resize-none"
-							></textarea>
-						</div>
-
-						<!-- Plus Ones -->
-						{#if eventData?.childCountEnabled}
-							<PartySizeInput bind:plusOnes={editPlusOnes} bind:childCount={editChildCount} idPrefix="edit" />
+						{#if namesAsked}
+							{#if editStatus !== 'declined'}
+								<PartyEditor
+									bind:members={editMembers}
+									guestName={editName}
+									bind:dietaryNotes={editDietary}
+									bind:answers={editAnswers}
+									questions={personQuestions}
+									countChildren={eventData.childCountEnabled}
+									idPrefix="edit"
+								/>
+							{/if}
 						{:else}
+							<!-- Dietary Notes -->
 							<div>
-								<label for="edit-plusones" class="block text-sm font-medium text-neutral-700 mb-1.5">
-									Additional Guests
+								<label for="edit-dietary" class="block text-sm font-medium text-neutral-700 mb-1.5">
+									Dietary Notes <span class="text-neutral-400 font-normal">(optional)</span>
 								</label>
-								<div class="flex items-center gap-3">
-									<input
-										id="edit-plusones"
-										type="number"
-										min="0"
-										max="10"
-										bind:value={editPlusOnes}
-										class="w-20 rounded-md border border-neutral-300 px-3 py-2.5 text-neutral-900 text-center focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
-									/>
-									<span class="text-sm text-neutral-500">additional guest{editPlusOnes !== 1 ? 's' : ''}</span>
-								</div>
+								<textarea
+									id="edit-dietary"
+									bind:value={editDietary}
+									placeholder="Any allergies or dietary requirements?"
+									rows="2"
+									class="w-full rounded-md border border-neutral-300 px-4 py-2.5 text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors resize-none"
+								></textarea>
 							</div>
+
+							<!-- Plus Ones -->
+							{#if eventData?.childCountEnabled}
+								<PartySizeInput bind:plusOnes={editPlusOnes} bind:childCount={editChildCount} idPrefix="edit" />
+							{:else}
+								<div>
+									<label for="edit-plusones" class="block text-sm font-medium text-neutral-700 mb-1.5">
+										Additional Guests
+									</label>
+									<div class="flex items-center gap-3">
+										<input
+											id="edit-plusones"
+											type="number"
+											min="0"
+											max="10"
+											bind:value={editPlusOnes}
+											class="w-20 rounded-md border border-neutral-300 px-3 py-2.5 text-neutral-900 text-center focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
+										/>
+										<span class="text-sm text-neutral-500">additional guest{editPlusOnes !== 1 ? 's' : ''}</span>
+									</div>
+								</div>
+							{/if}
 						{/if}
 
 						<!-- Custom Questions -->
-						{#if eventQuestions.length > 0}
-							<QuestionRenderer questions={eventQuestions} bind:answers={editAnswers} />
+						{#if partyQuestions.length > 0}
+							<QuestionRenderer questions={partyQuestions} bind:answers={editAnswers} />
 						{/if}
 
 						<!-- Error -->
@@ -571,21 +601,37 @@
 								{statusLabel(attendee.rsvpStatus)}
 							</span>
 						</div>
-						{#if attendee.dietaryNotes}
+						{#if attendee.dietaryNotes && !namesAsked}
 							<div class="flex items-center justify-between">
 								<span class="text-sm text-neutral-500">Dietary Notes</span>
 								<span class="text-sm font-medium text-neutral-900">{attendee.dietaryNotes}</span>
 							</div>
 						{/if}
-						<div class="flex items-center justify-between">
-							{#if eventData?.childCountEnabled && attendee.rsvpStatus !== 'declined'}
-								<span class="text-sm text-neutral-500">Party</span>
-								<span class="text-sm font-medium text-neutral-900">{partyLabel(1 + attendee.plusOnes - attendee.children, attendee.children)}</span>
-							{:else}
-								<span class="text-sm text-neutral-500">Additional Guests</span>
-								<span class="text-sm font-medium text-neutral-900">{attendee.plusOnes}</span>
-							{/if}
-						</div>
+						{#if !namesAsked || attendee.rsvpStatus !== 'declined'}
+							<div class="flex items-center justify-between">
+								{#if (eventData?.childCountEnabled || namesAsked) && attendee.rsvpStatus !== 'declined'}
+									<span class="text-sm text-neutral-500">Party</span>
+									<span class="text-sm font-medium text-neutral-900">{partySize}</span>
+								{:else}
+									<span class="text-sm text-neutral-500">Additional Guests</span>
+									<span class="text-sm font-medium text-neutral-900">{attendee.plusOnes}</span>
+								{/if}
+							</div>
+						{/if}
+						{#if namesAsked && attendee.rsvpStatus !== 'declined'}
+							<ul class="divide-y divide-neutral-100 border-t border-neutral-100">
+								{#each partyNames(attendee) as person, i (person.key)}
+									<li class="py-2.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
+										<span class="font-medium text-neutral-900 break-words min-w-0">
+											{i > 0 && !attendee.people?.[i]?.name ? `Guest ${i + 1}` : person.name}{#if person.child && eventData.childCountEnabled}<span class="font-normal text-neutral-500">, child</span>{/if}
+										</span>
+										{#if person.dietaryNotes}
+											<span class="text-neutral-600 break-words min-w-0">{person.dietaryNotes}</span>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						{/if}
 					</div>
 				{/if}
 			</div>
