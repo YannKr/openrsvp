@@ -99,3 +99,13 @@ Whole numbers for anything larger than 20 px. Draw a flower or a petal once and 
 - Snow, stars or splashes inside the text box.
 - Comparing colourways side by side in one page without giving each copy its own ids: gradients then all show the colours of the first copy.
 - Filters and blend modes: beautiful, but redrawn for the whole picture on every frame of motion.
+
+## Before you commit
+
+In `web/`, with `npx playwright install chromium` done once:
+
+1. Add four sentences a host might type to `tests/guest/design-search.spec.ts`.
+2. `npm run designs` makes the link-preview pictures and the server's list of designs in `internal/designs/`. Commit them too: the server can't draw SVG.
+3. `npm run check:designs` checks files, sizes, forbidden content, ids, the contrast of every colourway on the real drawing, awkward texts in the text box, and look-alikes.
+
+A new font weight goes into both `src/lib/designs/fonts.ts` and `scripts/designs.mjs`.

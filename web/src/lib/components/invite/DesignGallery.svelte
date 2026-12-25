@@ -83,11 +83,13 @@
 		limit = PAGE;
 	});
 
-	const results = $derived(
-		(answer?.ranked ?? catalog.map((design) => ({ design, colorway: design.colorways[0].name, score: 0, shows: [] }))).filter(
-			({ design }) => !occasion || design.occasions.includes(occasion)
-		)
-	);
+	const results = $derived.by(() => {
+		const all = answer?.ranked ?? catalog.map((design) => ({ design, colorway: design.colorways[0].name }));
+		if (!occasion) return all;
+		const chosen = all.filter(({ design }) => design.occasions.includes(occasion));
+		// A design lists what it was made for first.
+		return answer ? chosen : chosen.sort((a, b) => a.design.occasions.indexOf(occasion) - b.design.occasions.indexOf(occasion));
+	});
 
 	const quoted = (words: string[]) =>
 		words.map((w) => `“${w}”`).join(words.length > 2 ? ', ' : ' or ');

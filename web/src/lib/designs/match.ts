@@ -461,10 +461,15 @@ export function createMatcher(catalog: Design[]) {
 			})
 			.sort((a, b) => b.score - a.score);
 
-		const missing = wish.themes.filter((theme) => !theme.weak && !theme.words.some((word) => styles.has(word)) && !catalog.some((design) => shows(design, theme) >= 0.6)).map((theme) => theme.said);
+		// Things to see, not moods or everyday words, decide whether a design fits.
+		const things = wish.themes.filter((theme) => !theme.weak && !theme.words.some((word) => styles.has(word)));
+		const missing = things.filter((theme) => !catalog.some((design) => shows(design, theme) >= 0.6)).map((theme) => theme.said);
 		const top = ranked[0];
 		const fits =
-			!!top && wish.understood && (wish.themes.length ? top.exact > 0 && (missing.length === 0 || top.exact >= missing.length) : !wish.occasions.length || top.suits || top.design.occasions[0] === 'any');
+			!!top &&
+			(things.length
+				? top.exact > 0 && (missing.length === 0 || top.exact >= missing.length)
+				: top.exact > 0 || (wish.occasions.length ? top.suits || top.design.occasions[0] === 'any' : wish.colors.length > 0));
 		return { wish, ranked: ranked.map(({ design, colorway, score, shows }) => ({ design, colorway, score, shows })), fits, missing };
 	}
 
