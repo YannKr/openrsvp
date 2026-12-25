@@ -13,7 +13,7 @@ export const occasions = table<string[]>({
 	'wedding, wed, marriage, getting married, get married, marry, marrying, bride, groom, bridal, bridal shower, nuptial, boda, matrimonio, mariage, hochzeit, bruiloft, huwelijk, trouwen, trouwfeest, nozze, casamento, heiraten, rehearsal dinner, vow renewal, elopement, slub': ['wedding'],
 	'engagement, engaged, engagement party, she said yes, he said yes, fiance, fiancee, betrothal, compromiso, fiancailles, verlobung, verloving, fidanzamento, noivado, proposal': ['engagement'],
 	'anniversary, wedding anniversary, silver wedding, golden wedding, aniversario de bodas, aniversario, anniversaire de mariage, hochzeitstag, jubilaum, jubileum, huwelijksverjaardag, trouwdag, anniversario': ['anniversary'],
-	'quinceanera, quince, quinces, xv, mis quince, quince anos, fifteenth birthday, sweet fifteen, sweet sixteen, sweet 16': ['quinceanera'],
+	'quinceanera, quince, quinces, xv, xv anos, 15 anos, mis quince, quince anos, fifteenth birthday, sweet fifteen, sweet sixteen, sweet 16': ['quinceanera'],
 	'graduation, graduate, grad, grad party, graduating, commencement, diploma, graduacion, remise des diplomes, abschluss, abschlussfeier, abi, abiball, afstuderen, diploma uitreiking, laurea, formatura, phd, degree, senior': ['graduation'],
 	'christmas, xmas, x-mas, noel, navidad, weihnachten, weihnachtsfeier, kerst, kerstfeest, natale, natal, hanukkah, chanukah, diwali, eid, easter, pascua, paques, ostern, pasen, pasqua, thanksgiving, friendsgiving, halloween, holiday, new year, new years eve, nye, nochevieja, silvester, reveillon, oud en nieuw, capodanno, valentine, valentines day, st patrick, fourth of july, 4th of july, independence day, lunar new year, chinese new year, kwanzaa, ramadan, iftar, purim, passover, seder, carnival, mardi gras, festive, advent, winter solstice, santa': ['holiday'],
 	'school, class party, classroom, teacher, pta, pto, back to school, prom, homecoming, school dance, field day, preschool, kindergarten, escuela, ecole, schule, einschulung, schulfest, schoolfeest, scuola, escola, science fair, spelling bee, open house': ['school'],
@@ -89,7 +89,7 @@ export const meanings = table<string>({
 	'musica, musique, musik, muziek, concert, band, dj': 'music',
 	'bailar, baile, danse, danser, tanz, tanzen, dansen, ballo, danca, dancing, disco, dance party': 'dance',
 	'bailarina, ballerine, balletto, ballerina': 'ballet',
-	'futbol, foot, fussball, voetbal, calcio, futebol': 'soccer',
+	'futbol, fussball, voetbal, calcio, futebol': 'soccer',
 	'nieve, neige, schnee, sneeuw, neve, snowy, snowflake, snowman, icy': 'snow',
 	'invierno, hiver, wintertime, inverno': 'winter',
 	'verano, ete, sommer, zomer, verao, summertime, summery': 'summer',
@@ -200,7 +200,7 @@ export const numbers = new Map<string, number>([
 export const things = new Set([
 	...new Set(meanings.values()),
 	...families.flat(),
-	...list(`llama, alpaca, sloth, koala, kangaroo, hedgehog, bee, ladybug, axolotl, ninja, mummy, vampire, zombie, detective, spy, chef, painter, art, craft, lego, slime,
+	...list(`bar mitzvah, bat mitzvah, communion, confirmation, llama, alpaca, sloth, koala, kangaroo, hedgehog, bee, ladybug, axolotl, ninja, mummy, vampire, zombie, detective, spy, chef, painter, art, craft, lego, slime,
 		chocolate, coffee, beer, whiskey, sushi, taco, burger, popcorn, movie, cinema, film, theater, theatre, broadway, opera, karaoke, guitar, piano, violin, drum, jazz, salsa, tango,
 		yoga, spa, makeup, fashion, sewing, knitting, photography, travel, paris, london, tokyo, new york, italy, japan, egypt, greece, rome, surf, sailing, fishing, hunting, kayak, ski, snowboard,
 		motorcycle, monster truck, train, helicopter, hot air balloon, lighthouse, windmill, waterfall, sunset, sunrise, thunderstorm, volcano, anime, manga, wrestling, boxing, archery, fencing, badminton,
@@ -211,4 +211,44 @@ export const things = new Set([
 export const fillers = new Set(
 	list(`a, an, the, of, for, with, and, or, in, on, at, to, my, our, your, his, her, their, its, it, is, are, be, will, we, i, us, you, he, she, they, this, that, some, all, very, really, so, too, but, from, by, as, into, over, up, out, no, not, just, also, please, want, need, like, love, lover, fan, would, looking, something, anything, kind, type, sort, style, theme, themed, color, colour, scheme, tone, look, design, invitation, invite, card, party, partie, parti, celebration, celebrate, celebrating, event, bash, bashes, do, fest, festival, fete, fiesta, feest, feestje, feier, festa, festinha, special, big, small, little, great, fun, funny, cute, nice, lovely, beautiful, cool, awesome, amazing, happy, surprise, year, old, age, turn, turning, turned, turns, day, night, evening, afternoon, morning, week, weekend, month, today, tomorrow, tonight, next, saturday, sunday, monday, tuesday, wednesday, thursday, friday, january, february, march, april, may, june, july, august, september, october, november, december, pm, am, oclock, noon, people, guest, person, after, since, until, before, during, there, here, then, watch, super, friend, family, neighbor, neighbour, colleague, coworker, team, office, work, home, house, place, backyard, park, street, outdoor, indoor, outside, inside, free, food, drink, bring, come, join, having, have, has, get, getting, make, new, best, wife, husband, mom, mum, dad, mother, father, grandma, grandpa, grandmother, grandfather, nana, papa, brother, sister, cousin, aunt, uncle, boss, partner, girlfriend, boyfriend, twin, who, what, when, where, how, about, around, near, lot, lots, plus, full, bit, more, much, many, set, let, go, going, time, long, late, early, every, each, other, own, colorful, colourful, bright, dark, light, pastel color, soft,
 		un, una, unos, el, la, los, las, de, del, para, por, con, y, mi, su, nuestro, nuestra, en, al, que, es, ano, anos, cumple, le, les, des, du, et, pour, avec, mon, ma, mes, sa, son, ses, notre, au, aux, une, an, ans, fete, der, die, das, den, dem, ein, eine, einen, einer, fur, mit, und, mein, meine, meinen, meiner, unser, unsere, im, am, zum, zur, von, wird, jahr, jahre, alt, het, een, van, voor, met, mijn, onze, wordt, jaar, oud, il, lo, gli, per, mio, mia, nostro, nostra, di, del, della, compie, anno, anni, o, os, as, um, uma, do, da, com, meu, minha, seu, sua, faz, nosso, tema, theme, thema, motto, fait`)
+);
+
+/**
+ * Ordinary words that are no typing errors, although they look like one of the
+ * words above: "whole" is no whale.
+ */
+export const ordinary = new Set(
+	`
+	about above across adults after again against almost alone along already also although always among another answer anyone anything apart area aren
+	around arrive asked asking away back bake baked balcony basement basic because become before began begin behind being believe below beside best
+	better between beyond board body both bottom bought bound break breakfast brief bright bring broad buddies build building built busy call called
+	calling calm came cannot care carry case casual catch cause center centre certain chair chance change charge cheap check cheer cheerful choose chosen
+	church classmates clean clear close closed cloth clothes club coming common community company complete corner cost could count couple course cousins
+	cover coworkers create crowd dear decide decor deep delicious didn different dish doesn doing done door double down dozen dream dressed drink drive
+	during each eager early easy eight either else empty enjoy enough entire equal even every everybody everyone everything exact example except excited
+	expect extra face fact fair faith famous fast feel feeling feet fellow felt fence field fifth fill final finally find fine finger finish first five
+	floor follow foot force form former fresh friendly friends front full funny further future gather general gentle gift gifts give given glad glass
+	good grandparents grass great greet ground group grow grown grownups guess guests hair half hall hand handmade hands happen happily hard hasn hate
+	haven head hear heard heavy held hello help here herself high hill hills himself hold holds hole hope hopefully host hosted hosting hotel hour hours
+	however huge hundred hurry idea important include included informal inside instead intimate invite invited inviting itself join joined just keep kept
+	kick kind kinda kitchen knew know known laid-back land large last lately later laugh lead learn least leave left less lesson letter level life lift
+	like line list listen live living local loud loved lovely loves lower luck lucky main many mark mates matter maybe mean meet meeting member mention
+	middle might mile mind mine minute miss moment money mostly move much must myself named names natural near nearby need needs neighbors never nice
+	night nobody noise none normal nothing notice number obsessed often once only onto open order other others otherwise ourselves outside over overall
+	owner page pair parents part party past patio people perfect perhaps person pick picked pictures piece pieces place places plain plan planned
+	planning plans play played playful playing please plenty point possible pretty private probably proper proud public pull push quick quiet quite
+	rather reach read ready real really reason recent relatives relax relaxed remember rest restaurant return right road rooftop room rooms round rule
+	rules said same sandwich save saying seat second seem seen self send sense sent serious serve served seven several shall shape share sharp shirt shop
+	short should shoulder show side sign silly simply since single sister size skin sleep slow small smile snack snacks soft some somebody someone
+	something sometimes somewhere soon sorry sort sound speak special speech spend spent split spot stage stand start started starting starts stay step
+	still stop store straight strange street strong stuff such suggest suit sunny support sure table take taken taking talk tall taste teach teen
+	teenager teens tell terrace than thank thanks that their them themselves then there these thing things think third those though thought thousand
+	three through throw time tiny title together told tons took toward town traditional treat tried trip trouble true trust trying turn twelve twenty
+	type under understand unique until upon upscale used useful using usual usually valley value venue very view visit voice wait walk wall want wanted
+	wants warm wasn watch ways wear wearing welcome well went were what whatever when where whether which while whimsical whole whose wide wild will wish
+	wishes with within without woman women wonder wonderful word words work world worry worth would write wrong year years yesterday young younger your
+	yours yourself
+	`
+		.trim()
+		.split(/\s+/)
 );

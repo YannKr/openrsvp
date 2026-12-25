@@ -33,7 +33,8 @@ func (s *Server) routes() *chi.Mux {
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
-	r.Use(middleware.Compress(5, "text/html", "text/css", "application/javascript", "application/json", "image/svg+xml", "text/plain"))
+	// Go serves .js files as text/javascript.
+	r.Use(middleware.Compress(5, "text/html", "text/css", "text/javascript", "application/javascript", "application/json", "image/svg+xml", "text/plain"))
 	r.Use(zerologMiddleware(s.logger))
 	r.Use(middleware.Recoverer)
 	// Only trust X-Forwarded-For / X-Real-IP when TRUSTED_PROXIES is

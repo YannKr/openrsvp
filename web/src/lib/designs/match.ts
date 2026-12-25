@@ -1,5 +1,5 @@
 import type { Design } from './index.js';
-import { colors, families, fillers, meanings, numbers, occasions, things } from './lexicon.js';
+import { colors, families, fillers, meanings, numbers, occasions, ordinary, things } from './lexicon.js';
 
 // Finds designs for a sentence such as "dinosaur tea party for Maya, turning 5,
 // mint and gold". Plain word lists and a little arithmetic: nothing leaves the
@@ -23,6 +23,8 @@ export interface Wish {
 	names: string[];
 	age?: number;
 	colors: string[];
+	/** The colours as the host wrote them. */
+	colorNames: string[];
 	themes: Theme[];
 	texts: Texts;
 	/** False when the sentence has nothing to go by. */
@@ -58,7 +60,7 @@ function singulars(word: string): string[] {
 		if (/ves$/.test(word)) out.push(word.slice(0, -3) + 'f', word.slice(0, -3) + 'fe');
 		if (/(s|x|z|ch|sh|o|r|n|l)es$/.test(word)) out.push(word.slice(0, -2));
 		if (/[^s]s$/.test(word)) out.push(word.slice(0, -1));
-		if (/en$/.test(word)) out.push(word.slice(0, -2), word.slice(0, -1));
+		if (word.length > 5 && /en$/.test(word)) out.push(word.slice(0, -2), word.slice(0, -1));
 	}
 	return out;
 }
@@ -139,9 +141,9 @@ export function createMatcher(catalog: Design[]) {
 			}
 		}
 	}
-	const known = new Set([...designWords.keys(), ...occasions.keys(), ...meanings.keys(), ...colors.keys(), ...fillers, ...things, ...numbers.keys()]);
+	const known = new Set([...designWords.keys(), ...occasions.keys(), ...meanings.keys(), ...colors.keys(), ...fillers, ...things, ...ordinary, ...numbers.keys()]);
 	// Words to correct typing errors to. Short words are too much alike.
-	const spelled = [...known].filter((word) => word.length > 3 && !word.includes(' '));
+	const spelled = [...known].filter((word) => word.length > 3 && !word.includes(' ') && !ordinary.has(word));
 
 	const isKnown = (word: string) => singulars(word).some((form) => known.has(form));
 
@@ -185,7 +187,7 @@ export function createMatcher(catalog: Design[]) {
 			const [a, b] = [c[1], c[2].replace(/['’]s?$/, '')];
 			if (a.split(/\s+/).every((n) => mayBeName(n, false)) && mayBeName(b, false) && !isKnown(plainText(a)) && !isKnown(plainText(b))) {
 				const rest = sentence.slice(c.index + c[0].length);
-				const age = numberFrom(new RegExp(String.raw`^['’]?s?\s+(${count})\s+(?:wedding\s+)?(?:birthday|anniversary)`, 'iu').exec(rest)?.[1]) ??
+				const age = numberFrom(new RegExp(String.raw`^(?:['’]?s?\s+|\s+(?:are\s+)?turn(?:ing)?\s+)(${count})(?![\p{L}])`, 'iu').exec(rest)?.[1]) ??
 					numberFrom(/(\d{1,3})(?:st|nd|rd|th)\s+(?:wedding\s+)?anniversary/i.exec(sentence)?.[1]);
 				return { names: [a, b], age };
 			}
@@ -193,6 +195,10 @@ export function createMatcher(catalog: Design[]) {
 		// "Maya's 5th birthday", "Maya 5th birthday"
 		if ((m = find(String.raw`${start}(${name}?)(?:['’]s|s)?\s+(${count})\s+(?:birthday|bday|b-day|bdya|birtday|brithday|birthday party|geburtstag|verjaardag)`)) && mayBeName(m[1], true) && numberFrom(m[2])) {
 			return { names: [m[1].replace(/['’]s?$/, '')], age: numberFrom(m[2]) };
+		}
+		// "Maya's 5th", "Quincy's 40th barbecue"
+		if ((m = find(String.raw`(?<![\p{L}])(${name}?)['’]s\s+(\d{1,3}(?:st|nd|rd|th))(?!\s+(?:wedding|anniversary))(?![\p{L}])`)) && mayBeName(m[1], true) && numberFrom(m[2])) {
+			return { names: [m[1]], age: numberFrom(m[2]) };
 		}
 		// "Maya is turning 5", "Maya, turning 5", "Maya wird 5"
 		for (const c of sentence.matchAll(new RegExp(String.raw`(?<![\p{L}])(${name}),?\s+(?:who\s+|qui\s+|die\s+|der\s+|que\s+|che\s+)?${ages}\s+(${count})(?!\s*(?:pm|am|people|guests|kids|uhr|h\b|o'clock))`, 'giu'))) {
@@ -221,7 +227,7 @@ export function createMatcher(catalog: Design[]) {
 				if (!mayBeName(c[1], false) || (!lower && isKnown(plainText(c[1])) && !/^\s*(?:[,.;!?]|$)/.test(after))) continue;
 				// Without a capital, only at the end of its part of the sentence.
 				if (lower && !/^\s*(?:[,.;!?]|$|and\b|who\b|with\b|in\b|turning|at\b|on\b)/.test(after)) continue;
-				names = [capital(c[1])];
+				names = [capital(c[1].replace(/['’]s?$/, ''))];
 				break;
 			}
 		}
@@ -242,7 +248,17 @@ export function createMatcher(catalog: Design[]) {
 		// Names are no wishes: Rose does not ask for roses.
 		let rest = sentence;
 		for (const person of names) rest = rest.replace(new RegExp(String.raw`(?<![\p{L}])${person.replace(/[^\p{L}\p{N}]/gu, '.')}(?:['’]?s)?(?![\p{L}])`, 'giu'), ' | ');
-		const tokens = (plainText(rest).match(/[a-z0-9&]+(?:'[a-z]+)?|\|/g) ?? []).map((t) => corrected(t.replace(/'s?$|'(?=s$)/, '')));
+		// In a sentence of small letters, a capital marks a name and no typing error.
+		const written = rest.split(/\s+/).filter((word) => /\p{L}/u.test(word));
+		const capitals = new Set(
+			written.filter((word) => /^\p{Lu}/u.test(word)).length <= written.length / 2
+				? written.slice(1).filter((word) => /^\p{Lu}\p{Ll}/u.test(word)).map((word) => plainText(word).replace(/[^a-z0-9].*$/, ''))
+				: []
+		);
+		const tokens = (plainText(rest).match(/[a-z0-9&]+(?:'[a-z]+)?|\|/g) ?? []).map((t) => {
+			const word = t.replace(/'.*$/, '');
+			return capitals.has(word) ? word : corrected(word);
+		});
 
 		/** Finds the words of a list in the sentence, long phrases first. */
 		function scan<T>(words: { get(word: string): T | undefined }, taken: boolean[] = []): { at: number; length: number; word: string; value: T }[] {
@@ -298,7 +314,7 @@ export function createMatcher(catalog: Design[]) {
 			}
 		};
 		for (const hit of scan(meanings, taken)) add(hit.at, hit.length, [...new Set([hit.word, hit.value])], hit.word);
-		const usable = { get: (word: string) => (fillers.has(word) || numbers.has(word) || (occasions.has(word) && !things.has(word)) ? undefined : (designWords.get(word) ?? (things.has(word) ? new Set<Design>() : undefined))) };
+		const usable = { get: (word: string) => (fillers.has(word) || ordinary.has(word) || numbers.has(word) || (occasions.has(word) && !things.has(word)) ? undefined : (designWords.get(word) ?? (things.has(word) ? new Set<Design>() : undefined))) };
 		for (const hit of scan(usable, taken)) {
 			// A colour is a thing as well only when it is named as one: "roses".
 			if (colorHits.some((c) => c.at === hit.at) && hit.word === tokens[hit.at] && !/flower|garden/.test(tokens.join(' '))) continue;
@@ -311,6 +327,7 @@ export function createMatcher(catalog: Design[]) {
 			names,
 			age,
 			colors: [...new Set(colorHits.map((hit) => hit.value))],
+			colorNames: colorHits.map((hit) => hit.word),
 			themes,
 			texts: {},
 			understood: found.size + themes.length + colorHits.length > 0
@@ -343,7 +360,7 @@ export function createMatcher(catalog: Design[]) {
 			if (has('wedding')) return { heading: names.length > 1 ? 'Please join us for the wedding of' : heading, title: names.length > 1 ? who : `${own} wedding` };
 			if (has('anniversary')) return { heading: 'You’re invited to celebrate', title: age ? `${who}: ${age} years` : `${own} anniversary` };
 			if (has('engagement')) return { heading: 'You’re invited to an engagement party', title: names.length > 1 ? `${who} are engaged` : `${who} is engaged` };
-			if (has('quinceanera')) return { heading: 'You’re invited', title: `${own} quinceañera` };
+			if (has('quinceanera')) return { heading: 'You’re invited', title: tokens.includes('sweet') ? `${own} sweet ${/\b(15|fifteen)\b/.test(tokens.join(' ')) ? 'fifteen' : 'sixteen'}` : `${own} quinceañera` };
 			if (has('baby-shower')) return { heading: 'You’re invited to a baby shower', title: `Celebrating ${who}` };
 			if (has('graduation')) return { heading: 'You’re invited to celebrate', title: `${own} graduation` };
 			if (has('retirement')) return { heading: 'You’re invited to a farewell party', title: `${who} is retiring` };
@@ -414,7 +431,7 @@ export function createMatcher(catalog: Design[]) {
 					if (forKids && !wish.occasions.includes('kids-birthday')) score -= wish.age && wish.age > 14 ? 1.5 : 0.3;
 					if (wish.occasions.includes('kids-birthday')) score += forKids ? 0.7 : -0.7;
 				}
-				const { name, distance } = closest(design, wish.colors);
+				const { name, distance } = closest(design, wish.colors, wish.colorNames);
 				if (wish.colors.length) score += 0.9 * Math.max(0, 1 - distance / 0.2);
 				return { design, colorway: name, score, shows: shown, exact, suits };
 			})
@@ -457,13 +474,17 @@ function distance(wished: string, given: string): number {
 }
 
 /** The colourway closest to the wished colours. */
-export function closest(design: Design, wished: string[]): { name: string; distance: number } {
+export function closest(design: Design, wished: string[], names: string[] = []): { name: string; distance: number } {
 	let best = { name: design.colorways[0].name, distance: Infinity };
 	if (!wished.length) return best;
 	for (const colors of design.colorways) {
-		const all = [...colors.d, colors.accent, colors.paper];
-		const total = wished.reduce((sum, wish) => sum + Math.min(...all.map((c, i) => distance(wish, c) + i * 0.002)), 0);
-		if (total / wished.length < best.distance - 1e-9) best = { name: colors.name, distance: total / wished.length };
+		// The first colours cover most of the drawing, the last ones are details.
+		const all = [...colors.d.map((c, i) => [c, i * 0.02] as const), [colors.paper, 0.02] as const, [colors.accent, 0.04] as const];
+		const total = wished.reduce((sum, wish) => sum + Math.min(...all.map(([c, minor]) => distance(wish, c) + minor)), 0);
+		// A colourway called "Lagoon pink" is what "pink" asks for.
+		const named = names.filter((name) => plainText(colors.name).split(/\s+/).includes(name)).length;
+		const away = Math.max(0, total / wished.length - (named / wished.length) * 0.08);
+		if (away < best.distance - 1e-9) best = { name: colors.name, distance: away };
 	}
 	return best;
 }

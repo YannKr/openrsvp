@@ -1,5 +1,5 @@
-// The fonts of the illustrated invitations, all under the SIL Open Font
-// License. A page downloads only the ones its text needs.
+// The fonts of the illustrated invitations, all free: Special Elite
+// under the Apache License, the others under the SIL Open Font License. A page downloads only the ones its text needs.
 
 const jakarta = `'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif`;
 const serif = 'ui-serif, Georgia, serif';
@@ -38,15 +38,16 @@ const packages: Partial<Record<FontKey, string>> = {
 	'dm-serif': 'dm-serif-display'
 };
 
+// Only the weights that designs use. scripts/designs.mjs has the same list.
 const files = import.meta.glob<string>(
 	[
-		'/node_modules/@fontsource/{fraunces,playfair-display}/files/*-{latin,latin-ext}-{400,600,800}-normal.woff2',
-		'/node_modules/@fontsource/baloo-2/files/*-{latin,latin-ext}-{500,700,800}-normal.woff2',
-		'/node_modules/@fontsource/fredoka/files/*-{latin,latin-ext}-{400,500,600,700}-normal.woff2',
-		'/node_modules/@fontsource/lobster-two/files/*-latin-{400,700}-normal.woff2',
-		'/node_modules/@fontsource/cormorant/files/*-{latin,latin-ext}-{500,600,700}-normal.woff2',
 		'/node_modules/@fontsource/{bebas-neue,special-elite,dm-serif-display}/files/*-{latin,latin-ext}-400-normal.woff2',
-		'/node_modules/@fontsource/caveat/files/*-{latin,latin-ext}-{500,700}-normal.woff2'
+		'/node_modules/@fontsource/{caveat,lobster-two}/files/*-{latin,latin-ext}-700-normal.woff2',
+		'/node_modules/@fontsource/{baloo-2,cormorant,fredoka}/files/*-{latin,latin-ext}-700-normal.woff2',
+		'/node_modules/@fontsource/{cormorant,fraunces,fredoka,playfair-display}/files/*-{latin,latin-ext}-600-normal.woff2',
+		'/node_modules/@fontsource/baloo-2/files/*-{latin,latin-ext}-800-normal.woff2',
+		'/node_modules/@fontsource/fredoka/files/*-{latin,latin-ext}-500-normal.woff2',
+		'/node_modules/@fontsource/playfair-display/files/*-{latin,latin-ext}-400-normal.woff2'
 	],
 	{ query: '?url&no-inline', import: 'default', eager: true }
 );

@@ -384,7 +384,7 @@
 					<div class="space-y-4">
 						{#if design}
 							<fieldset>
-								<legend class="block text-sm font-medium text-neutral-700">Colours</legend>
+								<legend class="block text-sm font-medium text-neutral-700">Colors</legend>
 								<div class="mt-2 grid grid-cols-2 gap-2">
 									{#each design.colorways as option (option.name)}
 										<button

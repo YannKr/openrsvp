@@ -3,7 +3,7 @@
 // only a browser tells how a drawing and its text really look.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createServer } from 'vite';
-import { descriptions, drawings, fingerprint, fonts, ids, launch, output, paint, read } from './designs.mjs';
+import { descriptions, drawings, fingerprint, fonts, ids, launch, output, paint, read, shipped } from './designs.mjs';
 
 const KB = 1024;
 const occasions = 'birthday, kids-birthday, baby-shower, wedding, engagement, anniversary, quinceanera, graduation, holiday, school, fundraiser, dinner, bbq, housewarming, reunion, pool, games, sports, book-club, retirement, any'.split(', ');
@@ -70,6 +70,7 @@ function checkDescription(id, design, bad) {
 	for (const part of ['heading', 'title', 'details']) {
 		const { font, weight, case: letters, max } = text[part] ?? {};
 		if (!fonts[font]) bad(`${part}: unknown font ${font}`);
+		else if (Math.abs(shipped(font, weight) - weight) > 100) bad(`${part}: ${font} ${weight} is not shipped; add it to designs.mjs and fonts.ts`);
 		if (!(weight >= 100 && weight <= 900) || !['none', 'upper'].includes(letters) || !(max >= 12 && max <= 140)) bad(`${part}: weight, case or max is wrong`);
 	}
 }

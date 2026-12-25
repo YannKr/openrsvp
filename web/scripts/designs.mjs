@@ -34,17 +34,17 @@ export const fingerprint = (id) => {
 		.slice(0, 16);
 };
 
-/** Fonts for link previews: the package, and the weights the web app ships. */
+/** Every font's package, and the weights that src/lib/designs/fonts.ts ships. */
 export const fonts = {
-	fraunces: ['fraunces', [400, 600, 800]],
-	playfair: ['playfair-display', [400, 600, 800]],
-	baloo: ['baloo-2', [500, 700, 800]],
-	fredoka: ['fredoka', [400, 500, 600, 700]],
-	'lobster-two': ['lobster-two', [400, 700]],
-	cormorant: ['cormorant', [500, 600, 700]],
+	fraunces: ['fraunces', [600]],
+	playfair: ['playfair-display', [400, 600]],
+	baloo: ['baloo-2', [700, 800]],
+	fredoka: ['fredoka', [500, 600, 700]],
+	'lobster-two': ['lobster-two', [700]],
+	cormorant: ['cormorant', [600, 700]],
 	bebas: ['bebas-neue', [400]],
 	special: ['special-elite', [400]],
-	caveat: ['caveat', [500, 700]],
+	caveat: ['caveat', [700]],
 	'dm-serif': ['dm-serif-display', [400]],
 	// The app's own fonts. The server has Jakarta, and uses it for Satoshi too,
 	// whose license does not allow another file format.

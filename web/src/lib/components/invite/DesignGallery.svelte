@@ -93,7 +93,7 @@
 		words.map((w) => `“${w}”`).join(words.length > 2 ? ', ' : ' or ');
 	const verdict = $derived.by(() => {
 		if (!answer || occasion === CLASSIC) return '';
-		if (!answer.wish.understood) return 'We found nothing in that to go by. Try the occasion, a theme or a colour, such as “garden wedding, sage green”.';
+		if (!answer.wish.understood) return 'We found nothing in that to go by. Try the occasion, a theme or a color, such as “garden wedding, sage green”.';
 		if (answer.fits && answer.missing.length) return `The best matches come first. No design shows ${quoted(answer.missing)} yet.`;
 		if (answer.fits) return 'The best matches come first.';
 		if (answer.missing.length) return `No design shows ${quoted(answer.missing)} yet. These come closest.`;
