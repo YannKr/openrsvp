@@ -15,6 +15,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		os.Exit(runCommand(os.Args[1:], os.Stdout, os.Stderr))
+	}
+
 	// --- Logger ---
 	logger := zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr}).
 		With().
