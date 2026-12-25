@@ -606,6 +606,7 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 **Also:**
 - The character NUL in a text no longer causes a server error with PostgreSQL. It is taken out
+- Security: a request with extra text after its JSON skipped the clean-up that takes HTML out of texts. It is cleaned like any other now
 
 ### v1.10.0 (2026-12-25)
 
