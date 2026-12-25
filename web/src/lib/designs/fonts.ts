@@ -43,11 +43,11 @@ const files = import.meta.glob<string>(
 	[
 		'/node_modules/@fontsource/{bebas-neue,special-elite,dm-serif-display}/files/*-{latin,latin-ext}-400-normal.woff2',
 		'/node_modules/@fontsource/{caveat,lobster-two}/files/*-{latin,latin-ext}-700-normal.woff2',
-		'/node_modules/@fontsource/{baloo-2,cormorant,fredoka}/files/*-{latin,latin-ext}-700-normal.woff2',
-		'/node_modules/@fontsource/{cormorant,fraunces,fredoka,playfair-display}/files/*-{latin,latin-ext}-600-normal.woff2',
+		'/node_modules/@fontsource/{baloo-2,cormorant,fredoka,playfair-display}/files/*-{latin,latin-ext}-700-normal.woff2',
+		'/node_modules/@fontsource/{cormorant,fraunces,fredoka}/files/*-{latin,latin-ext}-600-normal.woff2',
 		'/node_modules/@fontsource/baloo-2/files/*-{latin,latin-ext}-800-normal.woff2',
-		'/node_modules/@fontsource/fredoka/files/*-{latin,latin-ext}-500-normal.woff2',
-		'/node_modules/@fontsource/playfair-display/files/*-{latin,latin-ext}-400-normal.woff2'
+		'/node_modules/@fontsource/fraunces/files/*-{latin,latin-ext}-{300,900}-normal.woff2',
+		'/node_modules/@fontsource/{fredoka,playfair-display}/files/*-{latin,latin-ext}-500-normal.woff2'
 	],
 	{ query: '?url&no-inline', import: 'default', eager: true }
 );

@@ -36,8 +36,8 @@ export const fingerprint = (id) => {
 
 /** Every font's package, and the weights that src/lib/designs/fonts.ts ships. */
 export const fonts = {
-	fraunces: ['fraunces', [600]],
-	playfair: ['playfair-display', [400, 600]],
+	fraunces: ['fraunces', [300, 600, 900]],
+	playfair: ['playfair-display', [500, 700]],
 	baloo: ['baloo-2', [700, 800]],
 	fredoka: ['fredoka', [500, 600, 700]],
 	'lobster-two': ['lobster-two', [700]],

@@ -85,7 +85,7 @@
 
 	const results = $derived(
 		(answer?.ranked ?? catalog.map((design) => ({ design, colorway: design.colorways[0].name, score: 0, shows: [] }))).filter(
-			({ design }) => !occasion || design.occasions.includes(occasion) || design.occasions.includes('any')
+			({ design }) => !occasion || design.occasions.includes(occasion)
 		)
 	);
 

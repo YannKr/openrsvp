@@ -65,7 +65,7 @@ for (const id of ids()) {
 			const [data, quality] = await picture(svg, colors);
 			writeFileSync(`${output}art/${names[i]}`, data);
 			report.push(`${Math.round(data.length / 1024)} KB at ${Math.round(quality * 100)}`);
-			if (data.length > BUDGET || quality < 0.3) console.warn(`${names[i]}: too much detail for a picture of ${BUDGET / 1024} KB`);
+			if (data.length > BUDGET || quality < 0.08) console.warn(`${names[i]}: too much detail for a picture of ${BUDGET / 1024} KB`);
 		}
 		console.log(`${id}: ${report.join(', ')}`);
 	}

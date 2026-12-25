@@ -92,7 +92,7 @@
     {
       "name": "First frost",
       "d": [
-        "#3A6390",
+        "#325579",
         "#FFFFFF",
         "#E8806A",
         "#FFD978",
@@ -101,7 +101,7 @@
       ],
       "ink": "#FFFFFF",
       "accent": "#FFE08E",
-      "paper": "#3A6390"
+      "paper": "#325579"
     }
   ],
   "text": {

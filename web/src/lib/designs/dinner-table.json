@@ -50,7 +50,7 @@
     {
       "name": "Brick",
       "d": [
-        "#B23A2A",
+        "#A63425",
         "#D9694A",
         "#FBF1DE",
         "#2C6E73",
@@ -59,7 +59,7 @@
       ],
       "ink": "#FFF3DF",
       "accent": "#FFD27A",
-      "paper": "#B23A2A"
+      "paper": "#A63425"
     },
     {
       "name": "Linen and blue",

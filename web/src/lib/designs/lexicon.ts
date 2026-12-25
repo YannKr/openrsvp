@@ -12,7 +12,7 @@ export const occasions = table<string[]>({
 	'baby shower, babyshower, baby sprinkle, sprinkle, gender reveal, mum to be, mom to be, mother to be, expecting, newborn, babyparty, babyborrel, baby, bebe, neonato, christening, baptism, bautizo, bapteme, taufe, doop, battesimo, batizado': ['baby-shower'],
 	'wedding, wed, marriage, getting married, get married, marry, marrying, bride, groom, bridal, bridal shower, nuptial, boda, matrimonio, mariage, hochzeit, bruiloft, huwelijk, trouwen, trouwfeest, nozze, casamento, heiraten, rehearsal dinner, vow renewal, elopement, slub': ['wedding'],
 	'engagement, engaged, engagement party, she said yes, he said yes, fiance, fiancee, betrothal, compromiso, fiancailles, verlobung, verloving, fidanzamento, noivado, proposal': ['engagement'],
-	'anniversary, wedding anniversary, silver wedding, golden wedding, aniversario de bodas, aniversario, anniversaire de mariage, hochzeitstag, jubilaum, jubileum, huwelijksverjaardag, trouwdag, anniversario': ['anniversary'],
+	'anniversary, wedding anniversary, silver wedding, golden wedding, goldene hochzeit, silberhochzeit, bodas de oro, bodas de plata, noces d or, nozze d oro, aniversario de bodas, aniversario, anniversaire de mariage, hochzeitstag, jubilaum, jubileum, huwelijksverjaardag, trouwdag, anniversario': ['anniversary'],
 	'quinceanera, quince, quinces, xv, xv anos, 15 anos, mis quince, quince anos, fifteenth birthday, sweet fifteen, sweet sixteen, sweet 16': ['quinceanera'],
 	'graduation, graduate, grad, grad party, graduating, commencement, diploma, graduacion, remise des diplomes, abschluss, abschlussfeier, abi, abiball, afstuderen, diploma uitreiking, laurea, formatura, phd, degree, senior': ['graduation'],
 	'christmas, xmas, x-mas, noel, navidad, weihnachten, weihnachtsfeier, kerst, kerstfeest, natale, natal, hanukkah, chanukah, diwali, eid, easter, pascua, paques, ostern, pasen, pasqua, thanksgiving, friendsgiving, halloween, holiday, new year, new years eve, nye, nochevieja, silvester, reveillon, oud en nieuw, capodanno, valentine, valentines day, st patrick, fourth of july, 4th of july, independence day, lunar new year, chinese new year, kwanzaa, ramadan, iftar, purim, passover, seder, carnival, mardi gras, festive, advent, winter solstice, santa': ['holiday'],
@@ -115,6 +115,7 @@ export const meanings = table<string>({
 	'swimming, swim party, swimmer, swimming pool, splash, schwimmen, zwemmen, nadar, nager, piscina, piscine': 'swim',
 	'barbecue, barbeque, bbq, bar-b-q, cookout, cook out, grilling, braai, parrillada, barbacoa, asado, grillen, grillfest, grillparty, grigliata, churrasco': 'bbq',
 	'graduate, grad, graduating, commencement, graduacion, abschluss, laurea, formatura': 'graduation',
+	'new years eve, nye, nochevieja, silvester, reveillon, oud en nieuw, capodanno, new year': 'new year',
 	'super bowl, superbowl, tailgate, touchdown, quarterback': 'football',
 	'libro, livre, buch, boek, livro, bookclub, novel': 'book',
 	'bougie, vela, kerze, kaars, candela': 'candle'
@@ -144,6 +145,7 @@ export const families = [
 	'western, cactus, horse, desert, ranch, fiesta',
 	'book, library, reading, moon, coffee, cozy, owl',
 	'art deco, elegant, gold, gala, champagne, star, geometric, black',
+	'new year, champagne, gold, disco, night, star, confetti, gala',
 	'halloween, bat, ghost, moon, autumn, witch, leaf, cat',
 	'autumn, leaf, pumpkin, harvest, thanksgiving, mushroom, forest',
 	'superhero, city, comic, robot, ninja, police, firefighter',
@@ -206,6 +208,9 @@ export const things = new Set([
 		motorcycle, monster truck, train, helicopter, hot air balloon, lighthouse, windmill, waterfall, sunset, sunrise, thunderstorm, volcano, anime, manga, wrestling, boxing, archery, fencing, badminton,
 		ping pong, pickleball, skateboard, roller skate, trampoline, treasure, viking, samurai, gnome, elf, troll, giant, phoenix, griffin, swan, peacock, flamingo, owl, bat, spider, snake, frog, axolotl, dragonfly`)
 ]);
+
+/** Moods, not things: no design has to name them. */
+export const styles = new Set(list('elegant, minimal, retro, boho, simple, modern, magic, classic, cute, cozy, romantic, colorful, sweet, party, food, cooking, black, geometric, comic, city'));
 
 /** Words that say nothing about the look. */
 export const fillers = new Set(

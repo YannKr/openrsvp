@@ -1,5 +1,5 @@
 import type { Design } from './index.js';
-import { colors, families, fillers, meanings, numbers, occasions, ordinary, things } from './lexicon.js';
+import { colors, families, fillers, meanings, numbers, occasions, ordinary, styles, things } from './lexicon.js';
 
 // Finds designs for a sentence such as "dinosaur tea party for Maya, turning 5,
 // mint and gold". Plain word lists and a little arithmetic: nothing leaves the
@@ -16,6 +16,8 @@ interface Theme {
 	/** As the host wrote it, with typing errors corrected. */
 	said: string;
 	at: number;
+	/** An everyday word that says little, such as "drinks" or "family". */
+	weak?: boolean;
 }
 
 export interface Wish {
@@ -141,7 +143,8 @@ export function createMatcher(catalog: Design[]) {
 			}
 		}
 	}
-	const known = new Set([...designWords.keys(), ...occasions.keys(), ...meanings.keys(), ...colors.keys(), ...fillers, ...things, ...ordinary, ...numbers.keys()]);
+	const central = new Map(catalog.map((design) => [design, design.words.map((w) => plainText(w).replace(/[-\s]+/g, ' ')).flatMap(singulars)]));
+	const known = new Set([...designWords.keys(), ...occasions.keys(), ...meanings.keys(), ...colors.keys(), ...fillers, ...things, ...ordinary, ...numbers.keys()].flatMap((words) => [words, ...words.split(/[ -]/)]));
 	// Words to correct typing errors to. Short words are too much alike.
 	const spelled = [...known].filter((word) => word.length > 3 && !word.includes(' ') && !ordinary.has(word));
 
@@ -256,7 +259,8 @@ export function createMatcher(catalog: Design[]) {
 				: []
 		);
 		const tokens = (plainText(rest).match(/[a-z0-9&]+(?:'[a-z]+)?|\|/g) ?? []).map((t) => {
-			const word = t.replace(/'.*$/, '');
+			// "l'école" is a school, and "Maya's" is Maya.
+			const word = t.replace(/^(?:l|d|j|n|m|t|s|c|qu|un|all|dell|nell)'(?=..)/, '').replace(/'.*$/, '');
 			return capitals.has(word) ? word : corrected(word);
 		});
 
@@ -304,21 +308,33 @@ export function createMatcher(catalog: Design[]) {
 		}
 
 		const themes: Theme[] = [];
-		const add = (at: number, length: number, words: string[], said: string) => {
+		const add = (at: number, length: number, words: string[], said: string, weak = false) => {
 			const same = themes.find((t) => t.at < at + length && at < t.at + t.said.split(' ').length);
 			if (same) {
 				same.words = [...new Set([...same.words, ...words])];
+				same.weak = same.weak && weak;
 				if (length > same.said.split(' ').length) [same.at, same.said] = [at, said];
 			} else if (!themes.some((t) => t.words.some((w) => words.includes(w)))) {
-				themes.push({ at, words, said });
+				themes.push({ at, words, said, weak });
 			}
 		};
 		for (const hit of scan(meanings, taken)) add(hit.at, hit.length, [...new Set([hit.word, hit.value])], hit.word);
-		const usable = { get: (word: string) => (fillers.has(word) || ordinary.has(word) || numbers.has(word) || (occasions.has(word) && !things.has(word)) ? undefined : (designWords.get(word) ?? (things.has(word) ? new Set<Design>() : undefined))) };
+		const everyday = (word: string) => fillers.has(word) || ordinary.has(word);
+		const usable = {
+			get: (word: string) => {
+				// Easter is a holiday, but not any holiday will do.
+				const holiday = occasions.get(word)?.includes('holiday') && !['holiday', 'festive'].includes(word);
+				if (numbers.has(word) || (occasions.has(word) && !things.has(word) && !holiday)) return undefined;
+				const designs = designWords.get(word);
+				// Everyday words help only when they point to one or two designs.
+				if (everyday(word)) return word.length > 3 && designs && designs.size <= 2 ? designs : undefined;
+				return designs ?? (things.has(word) || holiday ? new Set<Design>() : undefined);
+			}
+		};
 		for (const hit of scan(usable, taken)) {
 			// A colour is a thing as well only when it is named as one: "roses".
 			if (colorHits.some((c) => c.at === hit.at) && hit.word === tokens[hit.at] && !/flower|garden/.test(tokens.join(' '))) continue;
-			add(hit.at, hit.length, [hit.word], hit.word);
+			add(hit.at, hit.length, [hit.word], hit.word, everyday(hit.word));
 		}
 		themes.sort((a, b) => a.at - b.at);
 
@@ -380,7 +396,12 @@ export function createMatcher(catalog: Design[]) {
 
 	/** How well a design shows a theme: 1 is exactly, below 0.6 only something like it. */
 	function shows(design: Design, theme: Theme): number {
-		if (theme.words.some((word) => designWords.get(word)?.has(design))) return 1;
+		if (theme.words.some((word) => designWords.get(word)?.has(design))) {
+			// The words of a design begin with what matters most in it.
+			const list = central.get(design)!;
+			const at = Math.min(...theme.words.map((word) => list.indexOf(word)).filter((i) => i >= 0), 40);
+			return 1 - at * 0.004;
+		}
 		// "Pool party": the drawing may not name the pool, but it is made for one.
 		// A holiday is not any holiday, though.
 		if (theme.words.some((word) => occasions.get(word)?.some((occasion) => occasion !== 'holiday' && design.occasions.includes(occasion)))) return BY_OCCASION;
@@ -404,7 +425,7 @@ export function createMatcher(catalog: Design[]) {
 		const weight = new Map(
 			wish.themes.map((theme) => {
 				const sharing = catalog.filter((design) => shows(design, theme) >= 0.6).length;
-				return [theme, 1 + Math.log((catalog.length + 1) / (sharing + 1)) / 2];
+				return [theme, (1 + Math.log((catalog.length + 1) / (sharing + 1)) / 2) * (theme.weak ? 0.4 : 1)];
 			})
 		);
 
@@ -425,26 +446,36 @@ export function createMatcher(catalog: Design[]) {
 				const suits = shared > 0;
 				if (wish.occasions.length) {
 					// The exact occasion first, then a design for any, then the others.
-					score += suits ? 0.9 + 0.4 * shared : design.occasions.includes('any') ? 0.4 : -1;
+					// A design lists what it was made for first.
+					const place = Math.min(...wish.occasions.map((occasion) => design.occasions.indexOf(occasion)).filter((i) => i >= 0));
+					score += suits ? 1.2 + 0.4 * shared - 0.15 * Math.min(place, 4) : design.occasions.includes('any') ? 0.2 : -1;
 					// A children's design suits no grown-up.
 					const forKids = design.occasions.includes('kids-birthday');
 					if (forKids && !wish.occasions.includes('kids-birthday')) score -= wish.age && wish.age > 14 ? 1.5 : 0.3;
 					if (wish.occasions.includes('kids-birthday')) score += forKids ? 0.7 : -0.7;
 				}
+				for (const word of milestones(wish.age)) if (designWords.get(word)?.has(design)) score += 0.7;
 				const { name, distance } = closest(design, wish.colors, wish.colorNames);
 				if (wish.colors.length) score += 0.9 * Math.max(0, 1 - distance / 0.2);
 				return { design, colorway: name, score, shows: shown, exact, suits };
 			})
 			.sort((a, b) => b.score - a.score);
 
-		const missing = wish.themes.filter((theme) => !catalog.some((design) => shows(design, theme) >= 0.6)).map((theme) => theme.said);
+		const missing = wish.themes.filter((theme) => !theme.weak && !theme.words.some((word) => styles.has(word)) && !catalog.some((design) => shows(design, theme) >= 0.6)).map((theme) => theme.said);
 		const top = ranked[0];
 		const fits =
-			!!top && wish.understood && (wish.themes.length ? top.exact > 0 && (missing.length === 0 || top.exact >= missing.length) : !wish.occasions.length || top.suits || top.design.occasions.includes('any'));
+			!!top && wish.understood && (wish.themes.length ? top.exact > 0 && (missing.length === 0 || top.exact >= missing.length) : !wish.occasions.length || top.suits || top.design.occasions[0] === 'any');
 		return { wish, ranked: ranked.map(({ design, colorway, score, shows }) => ({ design, colorway, score, shows })), fits, missing };
 	}
 
 	return { match, understand };
+}
+
+/** Some birthdays are bigger than others. */
+function milestones(age = 0): string[] {
+	if (age === 1) return ['first birthday'];
+	if (age === 15 || age === 16) return ['sweet sixteen'];
+	return age >= 30 && age % 10 === 0 ? ['milestone'] : [];
 }
 
 /** A colour in OKLab, where distances are what the eye sees. */
