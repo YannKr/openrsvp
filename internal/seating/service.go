@@ -100,14 +100,6 @@ func (s *Service) Save(ctx context.Context, eventID string, plan Plan, version i
 	return state, nil
 }
 
-// Delete removes the plan of an event.
-func (s *Service) Delete(ctx context.Context, eventID string) error {
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM seating_plans WHERE event_id = ?", eventID); err != nil {
-		return fmt.Errorf("delete seating plan: %w", err)
-	}
-	return nil
-}
-
 func (s *Service) prepare(ctx context.Context, eventID string, plan Plan) (*State, error) {
 	if err := plan.check(); err != nil {
 		return nil, err

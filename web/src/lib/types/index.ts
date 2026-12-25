@@ -100,6 +100,8 @@ export interface Attendee {
 	children: number;
 	/** Missing when only the numbers are known. */
 	people?: Person[];
+	/** The guest's answers by question ID, in the host's list. */
+	answers?: Record<string, string>;
 	createdAt: string;
 	updatedAt: string;
 }

@@ -44,7 +44,6 @@ func (h *Handler) Routes() chi.Router {
 	r.Use(h.authMiddleware)
 	r.Get("/event/{eventId}", h.handle(h.get))
 	r.Put("/event/{eventId}", h.handle(h.save))
-	r.Delete("/event/{eventId}", h.handle(h.delete))
 	r.Post("/event/{eventId}/suggest", h.handle(h.suggest))
 	r.Get("/event/{eventId}/export", h.handle(h.export))
 	return r
@@ -102,14 +101,6 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request, eventID string) e
 	}
 	// The page has the rest already, and a phone saves after each change.
 	writeData(w, map[string]any{"version": state.Version, "issues": state.Issues})
-	return nil
-}
-
-func (h *Handler) delete(w http.ResponseWriter, r *http.Request, eventID string) error {
-	if err := h.service.Delete(r.Context(), eventID); err != nil {
-		return err
-	}
-	writeData(w, map[string]string{"message": "seating plan deleted"})
 	return nil
 }
 

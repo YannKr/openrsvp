@@ -92,7 +92,7 @@ func TestSeatingPlanFollowsTheGuests(t *testing.T) {
 		rr := authedJSON(t, alice.srv.http.Handler, alice.token, http.MethodPut, "/api/v1"+path, map[string]any{"plan": plan, "version": version})
 		assert.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
 	}
-	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
 		rr := authedJSON(t, bob.srv.http.Handler, bob.token, method, "/api/v1"+path, map[string]any{"plan": plan, "version": 1})
 		assert.Equal(t, http.StatusNotFound, rr.Code, method)
 	}
