@@ -11,7 +11,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -127,8 +126,12 @@ func (b *bench) title() string {
 	if b.postgres != "" {
 		db = "PostgreSQL"
 	}
-	if b.old == nil {
-		return fmt.Sprintf("rules only, %s, %s", b.new.name, db)
+	now := b.new.name
+	if now == "." {
+		now = "the working tree"
 	}
-	return fmt.Sprintf("%s against %s, %s", b.old.name, strings.Replace(b.new.name, ".", "the working tree", 1), db)
+	if b.old == nil {
+		return fmt.Sprintf("only the rules in %s, %s", now, db)
+	}
+	return fmt.Sprintf("%s against %s, %s", b.old.name, now, db)
 }

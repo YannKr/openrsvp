@@ -162,7 +162,7 @@ func (b *bench) play(v *version, party *play.Party, keep string) ([]play.Note, e
 
 	c := exec.Command(v.program, "-test.run=^TestReplay$", "-test.timeout=2m")
 	c.Dir = dir
-	c.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TZ=UTC", "GOMAXPROCS=1",
+	c.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TZ=UTC", "GOMAXPROCS=1", "GOGC=400",
 		"REPLAY_PARTY=party.json", "REPLAY_NOTES=notes.json", "ENV=development", "DB_DRIVER=" + driver, "DB_DSN=" + dsn, "UPLOADS_DIR=" + filepath.Join(dir, "uploads"),
 		"BASE_URL=http://localhost:8080", "SMTP_HOST=127.0.0.1", "SMTP_FROM=OpenRSVP <noreply@replay.example>", "ADMIN_EMAILS=ann@hosts.example"}
 	out, err := c.CombinedOutput()

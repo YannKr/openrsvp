@@ -476,6 +476,9 @@ func (w *writer) happening(e *event) {
 		w.as(h, "checks what was sent", "GET /api/v1/notifications/event/"+id+"/stats", nil)
 	case n < 97:
 		w.add(Step{Say: "the server restarts", Server: "restart"})
+		w.add(Step{Who: h.Name, Say: "asks for a sign-in link, and forgets it", Call: "POST /api/v1/auth/magic-link", Body: m{"email": h.Email}})
+		w.now += 25 * minute
+		w.add(Step{Who: "Latecomer", Say: "opens a link that is 25 minutes old", Call: "POST /api/v1/auth/verify", Body: m{"token": "{" + h.Email + ":verify}"}, Refused: true})
 	case n < 98:
 		w.as(h, "tries the webhook", "POST /api/v1/webhooks/{"+e.key+".hook}/test", m{})
 		w.as(h, "removes the co-host", "DELETE /api/v1/events/{A.id}/cohosts/{A.cohost}", nil)
@@ -494,6 +497,11 @@ type m2 = map[string]string
 func (w *writer) series(h *host) {
 	from := w.Start.Add(time.Duration(1+w.r.IntN(40)) * day)
 	rule := pick(w, []string{"weekly", "biweekly", "monthly", "monthly"})
+	if rule == "monthly" && w.chance(0.4) { // Not every month has a day 31.
+		for from.Day() != 31 {
+			from = from.Add(day)
+		}
+	}
 	body := m{"title": "Every time S1", "location": "Here", "timezone": pick(w, zones), "startDate": from.Format("2006-01-02"), "eventTime": "18:30",
 		"recurrenceRule": rule, "durationMinutes": 90}
 	if w.chance(0.5) {
