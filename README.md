@@ -589,7 +589,7 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 **Sealed events (experimental):**
 - For a private party, create a sealed event. The browser locks the place, the description, the guests' names, answers, diets and messages before they leave the device, and the server stores what it has no key to read. The title and the date stay readable
-- The host opens the guest list with a passphrase, on any device. The page suggests a random one and refuses weak ones. A recovery code to print helps when the passphrase is forgotten. If both are lost, nobody can open the list
+- The host opens the guest list with a passphrase, on any device. The page suggests a random one and refuses common ones. A recovery code to print helps when the passphrase is forgotten. If both are lost, nobody can open the list
 - Guests answer without an account and change their answer with their own link
 - This helps against a stolen database or backup. It does not stop an operator who sends altered code. The page and [docs/SEALED.md](docs/SEALED.md) say what a dishonest server can still do. No outside expert has reviewed it yet
 - Sealed events have no email, text messages, reminders, guest limit, waitlist, questions, comments, co-hosts, webhooks, series, seating plan, invitation designs or link previews. They need `https://`

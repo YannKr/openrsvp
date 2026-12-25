@@ -1,6 +1,7 @@
 // The locks of sealed events. docs/SEALED.md explains the design; change both
 // together. Every stored text starts with the version of its format. A new
 // format gets a new version, and the old one stays readable here.
+export { passphraseProblem } from './passphrase.js';
 import { concat, exportPublicKey, importPublicKey, open, publicKeyLength, seal, utf8, type Bytes } from './hpke.js';
 
 export type { Bytes };
@@ -95,7 +96,7 @@ function pad(value: unknown, multiple = 2048): Bytes {
 	return out;
 }
 
-/** An answer is longer than all answers are made. */
+/** An answer does not fit into the one length of all answers. */
 export class TooLongError extends Error {}
 
 /**
@@ -307,18 +308,6 @@ export function suggestPassphrase(): string {
 	return out;
 }
 
-/** Says what is wrong with a passphrase, or nothing. */
-export function passphraseProblem(passphrase: string, title: string): string {
-	const text = passphrase.normalize('NFKC').trim();
-	const words = (s: string) => new Set(s.normalize('NFKC').toLowerCase().match(/\p{L}{3,}/gu) ?? []);
-	const own = words(text);
-	// Everybody can read the title, so its words do not count.
-	for (const word of words(title)) own.delete(word);
-	if (own.size < 4) return 'Please use at least four different words, chosen at random and not from the title.';
-	if (text.length < 16) return 'Please use longer words.';
-	return '';
-}
-
 // --- The links ---
 
 // The event's ID in the path is the hash of its keys, so that a link needs
@@ -372,6 +361,9 @@ export interface Reply {
 	/** When the guest's device sent it. */
 	sentAt: string;
 }
+
+/** The most characters in each field of an answer. */
+export const limits = { name: 200, dietaryNotes: 500, contact: 200, note: 1000 };
 
 /** What a guest's browser holds to answer and to change the answer. */
 export interface GuestKeys extends OwnLink {
@@ -437,7 +429,7 @@ export function openCopy(event: EventKeys, own: OwnLink, seq: number, copy: stri
 		const key = await derive(own.secret, context('copy-key', event.id, own.slot));
 		const data = unpad(await decrypt(key, context('copy', event.id, own.slot, seq), copy));
 		const guest = { event, link: fromBase64(data.link), pair: await importPair(data.key), slot: own.slot, secret: own.secret, seq };
-		return { guest, reply: cleanReply(data.reply) };
+		return { guest, reply: checkReply(data.reply) };
 	});
 }
 
@@ -447,26 +439,30 @@ export function openReply(keys: HostKeys, slot: string, seq: number, text: strin
 		const [enc, sender, ciphertext] = split(text, 3).map(fromBase64);
 		if (sender.length !== publicKeyLength || (await slotOf(keys.id, sender)) !== slot) throw new SealError('This answer is in the wrong place.');
 		const recipient = { privateKey: keys.kemPrivate, publicKey: keys.kem };
-		return cleanReply(unpad(await open(recipient, sender, await channel(keys, keys.link, slot, seq), enc, ciphertext)));
+		return checkReply(unpad(await open(recipient, sender, await channel(keys, keys.link, slot, seq), enc, ciphertext)));
 	});
 }
 
-/** Anybody with the link can send anything as an answer, so nothing is taken for granted. */
-function cleanReply(value: unknown): Reply {
-	const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
-	const raw = (value ?? {}) as Record<string, unknown>;
-	const status = raw.status === 'attending' || raw.status === 'maybe' ? raw.status : 'declined';
-	const people = Array.isArray(raw.people) ? raw.people : [];
+/**
+ * Anybody with the link can send anything as an answer. What has the wrong form
+ * is refused as a whole: nothing is cut or guessed, because the end of a note
+ * can be an allergy.
+ */
+function checkReply(value: unknown): Reply {
+	const damaged = new SealError('This answer has no valid form.', 'damaged');
+	const raw = (value ?? {}) as Reply;
+	const text = (v: unknown) => {
+		if (typeof v !== 'string') throw damaged;
+		return v;
+	};
+	if (!['attending', 'maybe', 'declined'].includes(raw.status) || !Array.isArray(raw.people)) throw damaged;
+	if (raw.status !== 'declined' && raw.people.length === 0) throw damaged;
 	return {
-		name: text(raw.name, 200),
-		status,
-		people: status === 'declined' ? [] : (people.length ? people : [{}]).slice(0, 21).map((p) => ({
-			name: text(p?.name, 200),
-			child: p?.child === true,
-			dietaryNotes: text(p?.dietaryNotes, 500)
-		})),
-		contact: text(raw.contact, 200),
-		note: text(raw.note, 1000),
-		sentAt: text(raw.sentAt, 40)
+		name: text(raw.name),
+		status: raw.status,
+		people: raw.people.map((p) => ({ name: text(p?.name), child: p?.child === true, dietaryNotes: text(p?.dietaryNotes) })),
+		contact: text(raw.contact),
+		note: text(raw.note),
+		sentAt: text(raw.sentAt)
 	};
 }

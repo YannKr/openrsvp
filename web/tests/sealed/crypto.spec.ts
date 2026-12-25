@@ -174,11 +174,12 @@ test.describe('the host', () => {
 	test('cannot use a common passphrase', () => {
 		for (const bad of [
 			'', 'short', 'password1234', 'summer2026!!', 'geburtstag2026', 'aaaaaaaaaaaaaaaa', 'password password password password', 'iloveyou iloveyou 12345678',
-			'the cat and dog', 'violet kettle seven', "Mia's birthday party with friends"
+			'the cat and dog', 'violet kettle seven', 'one two three four', 'happy birthday dear anna', 'qwerty password letmein dragon', 'correct horse battery staple',
+			'Password1234!Password', 'Summer2026!!Summer', 'abcdefghijklmnop1234', 'Qwertyuiop1234567890!', 'ああああああああああああああ', 'violet violet violet violet', "Mia's birthday party with friends"
 		]) {
 			expect(passphraseProblem(bad, "Mia's birthday party"), bad).not.toBe('');
 		}
-		for (const good of ['violet kettle seven stairs', 'Lampe-Wolke-Gabel-Ufer', 'чайник облако вилка берег']) expect(passphraseProblem(good, 'Party'), good).toBe('');
+		for (const good of ['violet kettle under stairs', 'Lampe-Wolke-Gabel-Ufer', 'чайник облако вилка берег', 'x7$Kq9!vR2mZ-4tB&nW8', '私の秘密の合言葉は紫の猫です二十三', 'stone phone wonder ladder']) expect(passphraseProblem(good, 'Party'), good).toBe('');
 		const [a, b] = [suggestPassphrase(), suggestPassphrase()];
 		expect(a).toMatch(/^([bdfghjklmnprstvz][aeiou]){2}(-([bdfghjklmnprstvz][aeiou]){2}){4}$/);
 		expect(a).not.toBe(b);
@@ -214,7 +215,7 @@ test.describe('an answer', () => {
 		if (own.kind !== 'own') throw new Error('wrong link');
 		const again = await openCopy(await readKeys(keys.text, keys.id), own, sent.seq, sent.copy);
 		expect(again.reply).toEqual(reply);
-		const second = await sealReply(again.guest, { ...reply, status: 'declined' });
+		const second = await sealReply(again.guest, { ...reply, status: 'declined', people: [] });
 		expect(second).toMatchObject({ seq: 2, editToken: sent.editToken });
 		expect(await openReply(keys, guest.slot, 2, second.reply)).toMatchObject({ name: 'Zoë', status: 'declined', people: [] });
 	});
@@ -261,13 +262,17 @@ test.describe('an answer', () => {
 		await expect(sealReply(guest, { ...reply, people, note: 'x'.repeat(3000) })).rejects.toThrow(TooLongError);
 	});
 
-	test('with nonsense inside does no harm', async () => {
+	test('is refused as a whole when its form is wrong, and never cut', async () => {
 		const { keys, guest } = await party();
-		const odd = { name: { a: 1 }, status: 'king', people: [null, 5, { name: ['x'] }], contact: 7, note: 'x'.repeat(5000) } as unknown as Reply;
 		const read = async (r: Reply) => openReply(keys, guest.slot, 1, (await sealReply(guest, r)).reply);
-		expect(await read(odd)).toEqual({ name: '', status: 'declined', people: [], contact: '', note: 'x'.repeat(1000), sentAt: '' });
-		expect((await read({ ...odd, status: 'maybe' })).people).toHaveLength(3);
-		expect(await read(null as unknown as Reply)).toMatchObject({ name: '', status: 'declined' });
+		const long = { ...reply, name: 'n'.repeat(900), note: 'x'.repeat(5000) + ' nuts', contact: 'c'.repeat(900) };
+		expect(await read(long)).toEqual(long);
+		for (const odd of [
+			null, 'text', { ...reply, name: { a: 1 } }, { ...reply, status: 'king' }, { ...reply, people: [null] }, { ...reply, people: [] },
+			{ ...reply, people: 5 }, { ...reply, note: undefined }, { ...reply, people: [{ name: 'x', child: false, dietaryNotes: 7 }] }
+		]) {
+			await expect(read(odd as unknown as Reply), JSON.stringify(odd)).rejects.toThrow(SealError);
+		}
 	});
 });
 

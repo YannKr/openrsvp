@@ -31,13 +31,14 @@ The database holds no time for an answer. The request log of the server does hav
 
 Without the host's keys or the link, a server cannot read a locked record, change one, use an old one as a new one, move one to another guest or event, or make one up. Tests do each of these things to a running server (`events.spec.ts` and `hostile.spec.ts` in `web/tests/sealed`).
 
-With unaltered code, no text or address from the server gets into a link, a form that the host signs, or a message on these pages, with two exceptions. While the event is locked, the host sees the title that the server lists. The list of events shows titles and dates from the server. A dishonest server can write something else there.
+With unaltered code, no text or address from the server gets into a link, a form that the host signs, or a message on the pages for sealed events. They have a frame of their own for this reason, without the account's address and the notices of the app. The list of all events and the rest of the app do show text from the server, such as titles, and a dishonest one can write something else there. Never enter the passphrase anywhere but on the page of the event.
 
 Other limits:
 
 - Whoever has the invitation link can read the invitation and answer. The service that carries the link sees it.
-- Whoever has a guest's own link can read and change that answer. The guest's browser remembers the link until the guest removes it there.
-- Somebody with the database can try out passphrases. 600,000 rounds slow this down, but a weak passphrase will not hold. The page makes a random one with 63 bits unless the host wants another. That must have four different words that are not in the title. The page cannot know whether the words were chosen at random.
+- Whoever has a guest's own link can read and change that answer. The guest's browser remembers the link until the guest removes it there, or says that it cannot. Nobody can send a lost link again.
+- When a browser keeps nothing, for example in a private window, it cannot give the warnings above, and a guest who comes back to the invitation counts as a new one.
+- Somebody with the database can try out passphrases. 600,000 rounds slow this down, but a weak passphrase will not hold. The page makes a random one with 63 bits unless the host wants another. That must have four different words of three letters or more, or 12 characters in a script without spaces between words, or 14 mixed characters. Words from the title, about a hundred common words and rows such as `qwerty` or `1234` do not count. This stops the worst choices only: the page cannot know whether the words were chosen at random.
 - A changed passphrase or recovery code does not lock older copies of the database. The old one still opens those.
 - If a host key gets out, all answers of that event can be read, including those of the past. Each event has its own keys.
 - P-256 is not safe against a future quantum computer.
@@ -51,7 +52,7 @@ Everything uses the browser's WebCrypto. The code is in `web/src/lib/sealed/`: `
 
 **Contexts.** Each key and each record is bound to its purpose with a text that starts with `openrsvp-sealed/1/`, followed by the purpose and its parts, joined by `/`. No part can contain a slash. `[details, id]` below stands for `openrsvp-sealed/1/details/<id>`.
 
-**Filling up.** Messages are JSON, filled with spaces: details and vault to a multiple of 2048 bytes, answers and guest copies always to 16,384 bytes, so that a "no" is as long as a party of twenty. A longer answer is refused with a message. The server refuses records of another length.
+**Filling up.** Messages are JSON, filled with spaces: details and vault to a multiple of 2048 bytes, answers and guest copies always to 16,384 bytes, so that a "no" is as long as a party of twenty. The fields have limits, and what is longer is refused with a message before it is sent. Nothing is cut, neither for the guest nor for the host. An answer of the wrong form is reported as one that cannot be opened. The server refuses records of another length.
 
 ### Keys of an event
 
@@ -83,9 +84,9 @@ Browsers do not send what follows the `#`. The host's page makes the link from t
 | `reply` | `1.<ephemeral key>.<guest's public key>.<ciphertext>` | HPKE | see below |
 | `guest_copy` | `1.<nonce>.<ciphertext>` | `HKDF(guest secret, [copy-key, id, place])` | `[copy, id, place, number]` |
 
-**Details** hold a text and an ECDSA signature of the host over `[details-signature, id] ‖ 0 ‖ text`. All guests share the link secret, so without the signature any guest could change the invitation together with the server. The text repeats the title, the dates and the time until deletion, and the pages show those, not the readable ones of the server. It has a revision: the time of signing in milliseconds, or one more than the newest revision that the browser knows. It never comes from the server, and no two versions share one. If the server shows no valid details, or older ones than the host's browser saw, the host gets an empty form and cannot cancel the event with one click. So the host never signs what only the server says.
+**Details** hold a text and an ECDSA signature of the host over `[details-signature, id] ‖ 0 ‖ text`. All guests share the link secret, so without the signature any guest could change the invitation together with the server. The text repeats the title, the dates and the time until deletion, and the pages show those, not the readable ones of the server. It has a revision: the time of signing in milliseconds, or one more than the newest revision that the browser knows. It never comes from the server, and one browser never uses it twice. If the server shows no valid details, or older ones than the host's browser saw, the host gets an empty form. Whether the event is cancelled comes from what the browser saw signed last, or the host has to say it. So the host never signs what only the server says.
 
-**Passphrase.** 600,000 rounds, which OWASP recommends for PBKDF2 with SHA-256. The number is stored, so that a later version can raise it, and fewer rounds are refused. The passphrase is brought into Unicode form NFKC first. The recovery code has 128 random bits, written in Crockford's base 32 with a check of 10 bits. Each of the two opens the vault without the other. They are replaced one at a time, and only if the server still has the lock that the page has read, so an old page cannot bring back an old lock. A passkey as a third way is not there yet.
+**Passphrase.** 600,000 rounds, which OWASP recommends for PBKDF2 with SHA-256. The number is stored, so that a later version can raise it, and fewer rounds are refused. The passphrase is brought into Unicode form NFKC first. The recovery code has 128 random bits, written in Crockford's base 32 with a check of 10 bits. Each of the two opens the vault without the other. They are replaced one at a time, and only if the server still has the lock that the page has read, so an old page cannot bring back an old lock. If the connection breaks meanwhile, the page looks up which lock the server has, and tells the host to keep both secrets until that is known. A passkey as a third way is not there yet.
 
 ### An answer
 
@@ -125,6 +126,7 @@ An event takes at most 1000 answers, because the server cannot tell a real answe
 - `leaks.spec.ts`: a random word in each private field, then a search for it in the database with its write-ahead log, the uploads, the server's log, each request and answer with headers, the mail and the webhooks: plain, in base64, hex, percent encoding and UTF-16. An ordinary event shows that the search finds them all. For a sealed event it must find none.
 - `events.spec.ts`: the whole way through the pages, a second device, the recovery code, and swapped records.
 - `hostile.spec.ts`: a server that cheats with the real page code: its own link, title, dates and error messages, old locks, invitations and answers.
+- `accidents.spec.ts`: an honest server, with broken connections, a way back, two tabs and long messages.
 - `internal/server/sealed_test.go`: who may do what, and what the server refuses.
 
 There is no machine-checked model of the messages. ProVerif is not in the packages of Ubuntu 24.04, where this was made.

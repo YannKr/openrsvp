@@ -1,6 +1,6 @@
 // What sealed events keep in the browser. Nothing here goes to the server.
 import { concat, utf8 } from './hpke.js';
-import { fromBase64, SealError, toBase64, TooLongError, type HostKeys, type OwnLink } from './protocol.js';
+import { SealError, toBase64, TooLongError, type HostKeys } from './protocol.js';
 
 /**
  * Says why this browser cannot lock anything here, or nothing. Browsers offer
@@ -14,7 +14,7 @@ export function unavailable(): string {
 }
 
 const errorTexts: Record<string, string> = {
-	unauthorized: 'You are no longer signed in. Please sign in again.',
+	unauthorized: 'You are no longer signed in. Please sign in again in another tab, then try again here.',
 	not_found: 'This event or answer does not exist on this server. It may have been deleted.',
 	conflict: 'This was changed in another window meanwhile. Please load the page again.',
 	closed: 'This event takes no more answers.',
@@ -27,10 +27,19 @@ const errorTexts: Record<string, string> = {
  * never shown: a dishonest one could use it to ask for the passphrase.
  */
 export function explain(err: unknown, otherwise: string): string {
-	if (err instanceof TooLongError) return 'This answer is too long to send. Please shorten the notes or the message.';
+	if (err instanceof TooLongError) return 'This answer is too long to send as a whole. Please shorten the notes or the message. Nothing was sent.';
 	if (err instanceof SealError) return err.message;
 	const { error } = (err ?? {}) as { error?: unknown };
 	return (typeof error === 'string' && Object.hasOwn(errorTexts, error) && errorTexts[error]) || otherwise;
+}
+
+/**
+ * Whether the server has certainly done nothing. After any other error, such as
+ * a broken connection, it may have done what it was asked to.
+ */
+export function wasRefused(err: unknown): boolean {
+	const { status } = (err ?? {}) as { status?: number };
+	return err instanceof TooLongError || err instanceof SealError || (!!status && status >= 400 && status < 500);
 }
 
 /** The events that the host has opened, until the page is closed or loaded again. */
@@ -60,6 +69,9 @@ export async function lockDigests({ passphraseLock, recoveryLock, vault }: LockT
 /** What the host's browser saw of an event, to notice when the server goes back. */
 export interface HostMemory {
 	details?: Seen;
+	/** Whether the host had cancelled the event then. */
+	cancelled?: boolean;
+	title?: string;
 	/** The digest of each lock and of the vault. */
 	locks?: LockTexts;
 	answers: Record<string, Seen>;
@@ -75,7 +87,7 @@ export interface GuestMemory {
 		secret: string;
 		/** The highest number this guest has used, also if sending failed. */
 		used: number;
-		/** The last answer that the server took. */
+		/** The newest answer that this browser sent or saw. */
 		sent?: Seen;
 	};
 }
@@ -89,11 +101,14 @@ function memory<T>(prefix: string, empty: () => T) {
 				return empty(); // Storage is off. Sealed events work without it.
 			}
 		},
-		update(eventId: string, change: Partial<T>) {
+		/** Returns whether the browser has really kept it. */
+		update(eventId: string, change: Partial<T>): boolean {
+			const text = JSON.stringify({ ...this.get(eventId), ...change });
 			try {
-				localStorage.setItem(prefix + eventId, JSON.stringify({ ...this.get(eventId), ...change }));
+				localStorage.setItem(prefix + eventId, text);
+				return localStorage.getItem(prefix + eventId) === text;
 			} catch {
-				// As above.
+				return false;
 			}
 		}
 	};
@@ -101,8 +116,3 @@ function memory<T>(prefix: string, empty: () => T) {
 
 export const hostMemory = memory<HostMemory>('sealed-host:', () => ({ answers: {}, deleted: {} }));
 export const guestMemory = memory<GuestMemory>('sealed-guest:', () => ({}));
-
-export function rememberedLink(eventId: string): OwnLink | undefined {
-	const { own } = guestMemory.get(eventId);
-	return own && { slot: own.slot, secret: fromBase64(own.secret) };
-}

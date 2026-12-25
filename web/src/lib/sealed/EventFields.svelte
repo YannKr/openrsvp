@@ -79,6 +79,9 @@
 		if (form.description.length > 5000) errors.description = 'Please use at most 5000 characters';
 		const days = Number(form.retentionDays);
 		if (!Number.isInteger(days) || days < 1 || days > 365) errors.retentionDays = 'Please enter 1 to 365 days';
+		else if (form.eventDate && form.timezone && Date.parse(toUTC(form.eventDate, form.timezone)) + days * 86_400_000 < Date.now()) {
+			errors.retentionDays = 'With this date, the event and all answers would be deleted at once';
+		}
 		return errors;
 	}
 </script>

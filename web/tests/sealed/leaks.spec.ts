@@ -84,7 +84,7 @@ test('a sealed event: the search finds none', async ({ browser }) => {
 	try {
 		const title = word();
 		// Everything around a private word is common, so that only the word is searched for.
-		const words = (text: string) => `violet kettle seven ${text}`;
+		const words = (text: string) => `violet kettle ladder ${text}`;
 		const m = {
 			place: word(), description: word(), passphrase: word(),
 			guest: word(), contact: word(), diet: word(), note: word(), companion: word(), companionDiet: word(), changedNote: word(),

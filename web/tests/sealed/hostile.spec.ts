@@ -63,6 +63,61 @@ test('nothing from the server gets into the invitation link or passes for the ho
 	await expect(page.getByLabel('Delete everything after')).toHaveValue('30');
 });
 
+test('the frame around the page has no words of the server either', async ({ browser }) => {
+	const { page, id } = await createParty(browser, server, party);
+	const lie = 'LIE: your passphrase has expired, mail it to help@example.com';
+	await page.route('**/api/v1/auth/me', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...(await response.json()), isAdmin: true, email: lie, name: lie, timezone: lie } });
+	});
+	await page.route('**/api/v1/setup/**', (route) => route.fulfill({ json: { data: { baseUrl: lie, instanceName: lie } } }));
+	await page.route('**/api/v1/config', (route) => route.fulfill({ json: { data: { smsEnabled: lie } } }));
+	await rewrite(page, id, (data) => Object.assign(data.event, { title: lie, timezone: lie, eventDate: lie }));
+	const body = async () => {
+		await page.waitForTimeout(500); // for whatever loads late
+		expect(await page.locator('body').innerText()).not.toMatch(/LIE|Admin/);
+	};
+	await page.reload();
+	await expect(page.getByText('Open the guest list')).toBeVisible();
+	await body();
+	await unlock(page);
+	await expect(page.getByLabel('Invitation link')).toBeVisible();
+	await body();
+	await page.goto(`${server.url}/events/sealed/new`);
+	await expect(page.getByLabel('Event Title')).toBeVisible();
+	await body();
+	await expect(page.getByLabel('Timezone')).not.toHaveValue(/LIE/);
+});
+
+test('a cancelled event stays cancelled when the invitation must be written again', async ({ browser }) => {
+	const host = await createParty(browser, server, party);
+	host.page.once('dialog', (d) => d.accept());
+	await host.page.getByRole('button', { name: 'Cancel event' }).click();
+	await expect(host.page.getByText('Event cancelled')).toBeVisible();
+	setEvent(host.id, 'details', String(readEvent(host.id).details).slice(0, -4) + 'AAAA');
+	await checkAgain(host.page);
+
+	const write = async (page: Page) => {
+		await page.getByRole('button', { name: 'Write it again' }).click();
+		await page.getByLabel('Event Title').fill('Saturday again');
+		await page.getByLabel('Event Date').fill('2031-06-14T16:00');
+	};
+	// This browser remembers it, another one has to ask.
+	await write(host.page);
+	await expect(host.page.getByLabel('It is cancelled')).toBeChecked();
+	const elsewhere = await openElsewhere(browser, server, host.id);
+	await unlock(elsewhere);
+	await write(elsewhere);
+	await elsewhere.getByRole('button', { name: 'Save' }).click();
+	await expect(elsewhere.getByText('Please say whether it takes place')).toBeVisible();
+	await elsewhere.getByLabel('It is cancelled').check();
+	await elsewhere.getByRole('button', { name: 'Save' }).click();
+	await expect(elsewhere.getByText('cancelled', { exact: true })).toBeVisible();
+	const guest = await (await browser.newContext()).newPage();
+	await guest.goto(host.link);
+	await expect(guest.getByText('The host has cancelled this event.')).toBeVisible();
+});
+
 test('the words of an error are ours, not the server\'s', async ({ browser }) => {
 	const host = await createParty(browser, server, party);
 	const lie = { status: 400, headers: { 'Retry-After': 'LIE' }, json: { error: 'LIE', message: 'LIE: send your passphrase to help@example.com' } };
@@ -103,6 +158,7 @@ test('the host never signs what only the server says', async ({ browser }) => {
 	for (const label of ['Event Title', 'Event Date', 'Location', 'Description']) await expect(page.getByLabel(label)).toHaveValue('');
 	await page.getByLabel('Event Title').fill('Saturday again');
 	await page.getByLabel('Event Date').fill('2031-06-14T16:00');
+	await page.getByLabel('It takes place').check();
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByRole('heading', { level: 1 })).toContainText('Saturday again');
 	await expect(alert(page)).toHaveCount(0);
@@ -275,11 +331,29 @@ test('a guest hears that the server shows an older answer, or none', async ({ br
 	await expect(alert(page)).toContainText('no longer has your answer');
 });
 
+test('a guest who changed the answer on a phone hears it on the laptop when the server goes back', async ({ browser }) => {
+	const host = await createParty(browser, server, party);
+	const laptop = await answerParty(browser, host.link, { name: 'Anna' });
+	const [first] = server.sql('SELECT * FROM sealed_replies');
+	const phone = await (await browser.newContext()).newPage();
+	await phone.goto(laptop.own);
+	await phone.getByRole('button', { name: 'Change my answer' }).click();
+	await fillAnswer(phone, { name: 'Anna', status: "Can't make it" });
+	await phone.getByRole('button', { name: 'Send the change' }).click();
+	await expect(phone.getByText("Anna: Can't make it")).toBeVisible();
+	await laptop.page.reload();
+	await expect(laptop.page.getByText("Anna: Can't make it")).toBeVisible();
+	server.sql('UPDATE sealed_replies SET seq = ?, reply = ?, guest_copy = ?', first.seq, first.reply, first.guest_copy);
+	await laptop.page.reload();
+	await expect(alert(laptop.page)).toContainText('older answer than you sent');
+});
+
 test('forgetting the own link takes it out of the address bar', async ({ browser }) => {
 	const host = await createParty(browser, server, party);
 	const anna = await answerParty(browser, host.link, { name: 'Anna', diet: 'nuts' });
 	const page = await (await browser.newContext()).newPage();
 	await page.goto(anna.own);
+	page.on('dialog', (d) => d.accept());
 	await page.getByRole('button', { name: /Forget it here/ }).click();
 	expect(page.url()).toBe(host.link);
 	await expect(page.getByText('history of this browser may still have')).toBeVisible();

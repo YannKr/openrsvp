@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import QRCode from 'qrcode';
@@ -7,30 +7,30 @@
 	import { toast } from '#lib/stores/toast.js';
 	import { copyText } from '#lib/utils/clipboard.js';
 	import { formatDate, formatDateTime } from '#lib/utils/dates.js';
-	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import EventFields, { emptyForm, formErrors, toDetails, toForm, toPublic, type EventForm } from '#lib/sealed/EventFields.svelte';
-	import PassphraseFields from '#lib/sealed/PassphraseFields.svelte';
+	import PassphraseFields, { chosen, isValid, newChoice } from '#lib/sealed/PassphraseFields.svelte';
 	import RecoveryCode from '#lib/sealed/RecoveryCode.svelte';
 	import SealedFacts from '#lib/sealed/SealedFacts.svelte';
+	import SealedShell from '#lib/sealed/SealedShell.svelte';
 	import { openAll, personName, toCSV, totals, type Answer, type GuestList, type StoredReply } from '#lib/sealed/answers.js';
 	import {
 		invitationPath, lockWithNewCode, lockWithPassphrase, openDetails, openWithCode, openWithPassphrase, parseCode, readKeys, sealDetails,
 		SealError, VaultError, type Details, type HostKeys
 	} from '#lib/sealed/protocol.js';
-	import { digest, explain, hostMemory, isOlder, lockDigests, opened, unavailable, type LockTexts } from '#lib/sealed/store.js';
+	import { digest, explain, hostMemory, isOlder, lockDigests, opened, unavailable, wasRefused, type LockTexts } from '#lib/sealed/store.js';
 
-	/**
-	 * What the server has. The title is only its word: it names the event while it
-	 * is locked, and must never reach a link or a form.
-	 */
+	/** What the server has, as far as this page uses it. */
 	interface Stored {
-		event: LockTexts & { title: string; keys: string; details: string; rev: number };
+		event: LockTexts & { keys: string; details: string; rev: number };
 		replies: StoredReply[];
 	}
+
+	type LockName = 'passphraseLock' | 'recoveryLock';
+	const names = { passphraseLock: 'passphrase', recoveryLock: 'recovery code', vault: 'keys' };
 
 	const eventId = page.params.eventId!;
 	const reason = unavailable();
@@ -56,10 +56,15 @@
 	let view = $state<'answers' | 'edit' | 'passphrase' | 'code'>('answers');
 	let form: EventForm | undefined = $state();
 	let errors: Record<string, string> = $state({});
-	let passphrase = $state('');
-	let fields: PassphraseFields | undefined = $state();
+	/** Set when the server does not show the last invitation, and the host has to say it. */
+	let takesPlace: boolean | undefined = $state();
+	let choice = $state(newChoice());
 	let checked = $state(false);
-	let next: { code: string; lock: string } | undefined = $state.raw();
+	let next: { code: string; lock: string; madeAt: Date } | undefined = $state.raw();
+	/** What the server had when the host began a change. It refuses the change if that is no longer so. */
+	let base: Stored['event'] | undefined;
+	/** A new lock that the server may have or not. */
+	let uncertain: { name: LockName; lock: string } | undefined = $state.raw();
 
 	const answers = $derived(list?.answers ?? []);
 	const older = $derived(answers.filter((a) => a.older).length);
@@ -73,6 +78,11 @@
 		const { data } = await api.get<{ data: Stored }>(`/sealed/${eventId}`);
 		await readKeys(data.event.keys, eventId);
 		stored = { event: data.event, replies: Array.isArray(data.replies) ? data.replies.filter((r) => r && typeof r === 'object') : [] };
+		if (uncertain) {
+			const { name, lock } = uncertain;
+			uncertain = undefined;
+			if (stored.event[name] === lock) await rememberLock(name, lock);
+		}
 		const known = opened.get(eventId);
 		if (known) await show(known);
 	}
@@ -98,12 +108,11 @@
 
 		const all = await openAll(host, replies, before);
 		const locks = await lockDigests(event);
-		const names = { passphraseLock: 'passphrase', recoveryLock: 'recovery code', vault: 'keys' };
 		changedLocks = Object.entries(names).flatMap(([lock, name]) => {
 			const known = before.locks?.[lock as keyof LockTexts];
 			return known && known !== locks[lock as keyof LockTexts] ? [name] : [];
 		});
-		hostMemory.update(eventId, { answers: all.seen, locks: before.locks ?? locks, details: details ? seen : before.details });
+		hostMemory.update(eventId, { answers: all.seen, locks: before.locks ?? locks, details: details ? seen : before.details, cancelled: details?.cancelled ?? before.cancelled, title: details?.title ?? before.title });
 
 		list = all;
 		keys = host;
@@ -127,7 +136,7 @@
 			const host = await (useCode ? openWithCode : openWithPassphrase)(known, secret, event[lockName], event.vault);
 			await show(host);
 			// Who needs the code has lost the passphrase.
-			if (useCode) view = 'passphrase';
+			if (useCode) startPassphrase();
 			secret = '';
 		} catch (err) {
 			const before = hostMemory.get(eventId).locks?.[lockName];
@@ -145,18 +154,40 @@
 		}
 	}
 
-	/** Runs a change, says how it went, and shows what the server has then. */
-	async function change(step: () => Promise<unknown>, done: string) {
+	/**
+	 * Runs a change, says how it went, and shows what the server has then. When
+	 * the connection breaks, the server may have made the change all the same, so
+	 * landed looks for it. after notes a change that was made.
+	 */
+	async function change(step: () => Promise<unknown>, done: string, landed: () => boolean = () => false, after: () => Promise<void> = async () => {}) {
 		busy = true;
+		let failed: unknown;
 		try {
-			await step();
-			await load();
+			try {
+				await step();
+				await after();
+			} catch (err) {
+				failed = err;
+			}
+			try {
+				await load();
+			} catch {
+				if (uncertain) return;
+				if (failed && !wasRefused(failed)) toast.error('The server does not answer, so this may or may not have been saved. Press “Check again” before you repeat it.');
+				else toast.error(failed ? explain(failed, 'Not saved. Please try again.') : `${done} But this page could not be loaded again.`);
+				if (!failed) view = 'answers';
+				return;
+			}
+			if (failed) {
+				if (wasRefused(failed) || !landed()) {
+					toast.error(explain(failed, 'Not saved. Please try again.'));
+					return;
+				}
+				await after();
+				await show(keys!);
+			}
 			view = 'answers';
 			toast.success(done);
-			return true;
-		} catch (err) {
-			toast.error(explain(err, 'This did not work. Please try again.'));
-			return false;
 		} finally {
 			busy = false;
 		}
@@ -169,59 +200,127 @@
 	 */
 	const nextRev = () => Math.max(Date.now(), (hostMemory.get(eventId).details?.[0] ?? 0) + 1);
 
-	async function putDetails(changed: Details) {
+	async function putDetails(changed: Details, done: string) {
 		const locked = await sealDetails(keys!, changed);
-		await api.put(`/sealed/${eventId}`, { ...toPublic(changed, locked), was: stored!.event.rev });
-		hostMemory.update(eventId, { details: [changed.rev, await digest(locked)] });
+		const after = async () => {
+			hostMemory.update(eventId, { details: [changed.rev, await digest(locked)], cancelled: changed.cancelled });
+		};
+		await change(() => api.put(`/sealed/${eventId}`, { ...toPublic(changed, locked), was: base!.rev }), done, () => stored!.event.details === locked, after);
 	}
 
 	function edit() {
 		// Only what the host signed may come back into the form.
 		form = details ? toForm(details) : emptyForm();
+		const { cancelled } = details ?? hostMemory.get(eventId);
+		takesPlace = cancelled === undefined ? undefined : !cancelled;
+		base = stored!.event;
 		errors = {};
 		view = 'edit';
 	}
 
-	function saveDetails(e: SubmitEvent) {
+	async function saveDetails(e: SubmitEvent) {
 		e.preventDefault();
 		errors = formErrors(form!);
+		if (takesPlace === undefined) errors.takesPlace = 'Please say whether it takes place';
 		if (Object.keys(errors).length) return;
-		change(() => putDetails(toDetails(form!, nextRev(), details?.cancelled ?? false)), 'Saved. Guests see it when they open their link.');
+		await putDetails(toDetails(form!, nextRev(), !takesPlace), 'Saved. Guests see it when they open their link.');
 	}
 
-	function setCancelled(cancelled: boolean) {
+	async function setCancelled(cancelled: boolean) {
 		const question = cancelled
 			? 'Cancel this event? Guests see it when they open their link. No message goes out, so please tell them yourself.'
 			: 'Open this event again?';
 		if (!confirm(question)) return;
-		change(() => putDetails({ ...details!, rev: nextRev(), cancelled }), cancelled ? 'Event cancelled' : 'Event open again');
+		base = stored!.event;
+		await putDetails({ ...details!, rev: nextRev(), cancelled }, cancelled ? 'Event cancelled.' : 'Event open again.');
 	}
 
-	/** Replaces one lock, if the server still has the one that this page knows. */
-	async function putLock(name: 'passphraseLock' | 'recoveryLock', lock: string) {
-		const body = { lock, was: stored!.event[name] };
-		if (name === 'passphraseLock') await api.put(`/sealed/${eventId}/passphrase-lock`, body);
-		else await api.put(`/sealed/${eventId}/recovery-lock`, body);
+	async function rememberLock(name: LockName, lock: string) {
 		const { locks } = hostMemory.get(eventId);
 		if (locks) hostMemory.update(eventId, { locks: { ...locks, [name]: await digest(lock) } });
+	}
+
+	/** Replaces one lock, if the server still has the one from when the host began. */
+	async function putLock(name: LockName, lock: string, done: string) {
+		const body = { lock, was: base![name] };
+		const step = async () => {
+			try {
+				if (name === 'passphraseLock') await api.put(`/sealed/${eventId}/passphrase-lock`, body);
+				else await api.put(`/sealed/${eventId}/recovery-lock`, body);
+			} catch (err) {
+				// Losing track here can cost the host the only way in, so this stays
+				// on the page until the server has shown which lock it has.
+				if (!wasRefused(err)) uncertain = { name, lock };
+				throw err;
+			}
+		};
+		await change(step, done, () => stored!.event[name] === lock, () => rememberLock(name, lock));
+	}
+
+	async function checkAgain() {
+		busy = true;
+		await load().then(
+			() => toast.success('Loaded again.'),
+			(err) => toast.error(explain(err, 'This page could not be loaded again. Please try again later.'))
+		);
+		busy = false;
+	}
+
+	/** Asks the server which of two locks it has. */
+	async function findOut() {
+		const { name, lock } = uncertain!;
+		busy = true;
+		try {
+			await load();
+			if (stored!.event[name] === lock) {
+				view = 'answers';
+				toast.success(`The new ${names[name]} was saved. The old one no longer opens this event.`);
+			} else toast.error(`The new ${names[name]} was not saved. The old one still works.`);
+		} catch {
+			toast.error('The server still does not answer. Please keep both and try again later.');
+		} finally {
+			busy = false;
+		}
+	}
+
+	function startPassphrase() {
+		choice = newChoice();
+		checked = false;
+		base = stored!.event;
+		view = 'passphrase';
 	}
 
 	async function savePassphrase(e: SubmitEvent) {
 		e.preventDefault();
 		checked = true;
-		if (!fields?.valid()) return;
-		if (await change(async () => putLock('passphraseLock', await lockWithPassphrase(keys!, passphrase)), 'Passphrase changed')) checked = false;
+		if (!isValid(choice, details?.title ?? '')) return;
+		busy = true;
+		await putLock('passphraseLock', await lockWithPassphrase(keys!, chosen(choice)), 'Passphrase changed.');
 	}
 
 	async function newCode() {
-		next = await lockWithNewCode(keys!);
+		next = { ...(await lockWithNewCode(keys!)), madeAt: new Date() };
+		base = stored!.event;
 		view = 'code';
 	}
 
+	function keepOld(name: LockName) {
+		view = 'answers';
+		toast.success(`Nothing was changed. Your old ${names[name]} still works, and the new one opens nothing.`);
+	}
+
+	beforeNavigate(({ cancel, willUnload }) => {
+		if (view !== 'passphrase' && view !== 'code') return;
+		const question = uncertain
+			? `The new ${names[uncertain.name]} may or may not have been saved. Keep the old one and the new one. Leave this page?`
+			: 'The new passphrase or code is not saved, and would open nothing. Leave all the same?';
+		if (willUnload || !confirm(question)) cancel();
+	});
+
 	async function removeAnswers(slots: string[], question: string) {
 		if (!confirm(`${question} This cannot be undone.`)) return;
-		await change(async () => {
-			await api.post(`/sealed/${eventId}/delete-replies`, { slots });
+		const gone = () => !stored!.replies.some((r) => slots.includes(r.slot));
+		await change(() => api.post(`/sealed/${eventId}/delete-replies`, { slots }), 'Deleted.', gone, async () => {
 			const { answers: seen, deleted } = hostMemory.get(eventId);
 			for (const slot of slots) {
 				const seq = Math.max(seen[slot]?.[0] ?? 0, deleted[slot] ?? 0);
@@ -229,7 +328,7 @@
 				delete seen[slot];
 			}
 			hostMemory.update(eventId, { answers: seen, deleted });
-		}, 'Deleted');
+		});
 	}
 
 	/** From now on, compares with what the server shows at the moment. */
@@ -249,7 +348,7 @@
 			toast.success('Event deleted');
 			await goto('/events');
 		} catch (err) {
-			toast.error(explain(err, 'The event could not be deleted. Please try again.'));
+			toast.error(explain(err, 'The server did not answer. Look in your list whether the event is gone, or try again.'));
 			busy = false;
 		}
 	}
@@ -288,7 +387,7 @@
 	<title>Sealed Event -- OpenRSVP</title>
 </svelte:head>
 
-<AppShell>
+<SealedShell>
 	<div class="mx-auto max-w-3xl space-y-6">
 		<div>
 			<a href="/events" class="text-sm text-primary hover:text-primary-hover">&larr; Back to events</a>
@@ -300,8 +399,8 @@
 				</h1>
 				{#if details}
 					<p class="mt-1 text-sm text-neutral-600">{formatDateTime(details.eventDate, details.timezone)}</p>
-				{:else if !keys}
-					<p class="mt-1 break-words text-sm text-neutral-600">Listed as “{stored.event.title}”</p>
+				{:else if hostMemory.get(eventId).title}
+					<p class="mt-1 break-words text-sm text-neutral-600">“{hostMemory.get(eventId).title}” when this browser last opened it</p>
 				{/if}
 			{/if}
 		</div>
@@ -333,13 +432,31 @@
 				<p>Lost both the passphrase and the recovery code? Then the guest list stays closed, but you can delete the event.</p>
 				<Button variant="outline" size="sm" disabled={busy} onclick={removeEvent}>Delete event</Button>
 			</div>
-		{:else if view === 'edit' && form}
+		{:else}
+		{#if uncertain}
+			<div class="rounded-lg bg-warning-light p-5 text-sm text-neutral-900" role="alert">
+				<p>
+					The server does not answer. The new {names[uncertain.name]} may or may not have been saved. Keep the old one and the new one until you
+					know.
+				</p>
+				<Button class="mt-3" variant="outline" size="sm" loading={busy} onclick={findOut}>Find out</Button>
+			</div>
+		{/if}
+		{#if view === 'edit' && form}
 			<form onsubmit={saveDetails} class="{card} space-y-6" novalidate>
 				<h2 class={heading}>{details ? 'Edit the event' : 'Write the invitation again'}</h2>
 				{#if !details}
 					<p class="text-sm text-neutral-600">The form is empty, because what this server shows is not the last invitation that you wrote.</p>
 				{/if}
 				<EventFields bind:form {errors} />
+				{#if !details}
+					<fieldset class="space-y-2 text-sm text-neutral-700">
+						<legend class="mb-2 font-medium">Does the event take place?</legend>
+						<label class="flex items-center gap-2"><input type="radio" name="takesPlace" value={true} bind:group={takesPlace} /> It takes place</label>
+						<label class="flex items-center gap-2"><input type="radio" name="takesPlace" value={false} bind:group={takesPlace} /> It is cancelled</label>
+						{#if errors.takesPlace}<p class="text-error">{errors.takesPlace}</p>{/if}
+					</fieldset>
+				{/if}
 				<p class="text-sm text-neutral-600">Sealed events send no messages. If the place or the time changes, please tell your guests yourself.</p>
 				<div class="flex justify-between border-t border-neutral-200 pt-6">
 					<Button variant="outline" onclick={() => (view = 'answers')}>Back</Button>
@@ -354,21 +471,22 @@
 						The recovery code stays the same. The old passphrase still opens copies of the database that somebody made before.
 					</p>
 				</div>
-				<PassphraseFields bind:this={fields} bind:passphrase title={details?.title ?? ''} {checked} />
+				<PassphraseFields bind:choice title={details?.title ?? ''} {checked} />
 				<div class="flex justify-between border-t border-neutral-200 pt-6">
-					<Button variant="outline" onclick={() => (view = 'answers')}>Not now</Button>
-					<Button type="submit" loading={busy}>Save</Button>
+					<Button variant="outline" disabled={!!uncertain} onclick={() => keepOld('passphraseLock')}>Not now</Button>
+					<Button type="submit" disabled={!!uncertain} loading={busy}>Save</Button>
 				</div>
 			</form>
 		{:else if view === 'code' && next}
 			<div class={card}>
 				<RecoveryCode
 					code={next.code}
+					madeAt={next.madeAt}
 					title={details?.title ?? ''}
 					confirmLabel="Use this code"
-					{busy}
-					onconfirm={() => change(() => putLock('recoveryLock', next!.lock), 'The new code works. The old one still opens copies of the database that somebody made before.')}
-					oncancel={() => (view = 'answers')}
+					busy={busy || !!uncertain}
+					onconfirm={() => putLock('recoveryLock', next!.lock, 'The new code works. The old one still opens copies of the database that somebody made before.')}
+					oncancel={uncertain ? undefined : () => keepOld('recoveryLock')}
 				/>
 			</div>
 		{:else}
@@ -448,7 +566,7 @@
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<h2 class={heading}>Guest list</h2>
 					<div class="flex flex-wrap gap-2">
-						<Button variant="outline" size="sm" loading={busy} onclick={() => change(async () => {}, 'Loaded again')}>Check again</Button>
+						<Button variant="outline" size="sm" loading={busy} onclick={checkAgain}>Check again</Button>
 						{#if answers.length}<Button variant="outline" size="sm" onclick={download}>Download CSV</Button>{/if}
 					</div>
 				</div>
@@ -521,7 +639,7 @@
 					{#if details && deletedAt}The server is to delete the event and all answers on {formatDate(deletedAt, details.timezone)}.{/if}
 				</p>
 				<div class="mt-4 flex flex-wrap gap-3">
-					<Button variant="outline" size="sm" onclick={() => (view = 'passphrase')}>Change passphrase</Button>
+					<Button variant="outline" size="sm" onclick={startPassphrase}>Change passphrase</Button>
 					<Button variant="outline" size="sm" onclick={newCode}>New recovery code</Button>
 					<Button variant="outline" size="sm" onclick={lock}>Lock this page</Button>
 					{#if details}
@@ -537,5 +655,6 @@
 				</details>
 			</section>
 		{/if}
+		{/if}
 	</div>
-</AppShell>
+</SealedShell>

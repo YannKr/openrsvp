@@ -14,7 +14,7 @@
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import {
-		fromBase64, invitationPath, newGuest, openCopy, openDetails, ownPath, parseFragment, readKeys, sealReply, SealError, toBase64,
+		fromBase64, invitationPath, limits, newGuest, openCopy, openDetails, ownPath, parseFragment, readKeys, sealReply, SealError, toBase64,
 		type Details, type EventKeys, type GuestKeys, type OwnLink, type Reply
 	} from '#lib/sealed/protocol.js';
 	import { digest, explain, guestMemory, isOlder, unavailable } from '#lib/sealed/store.js';
@@ -44,6 +44,10 @@
 	let contact = $state('');
 	let note = $state('');
 	let sentAt = $state('');
+	/** What is too long, for the field below the message and for the people. */
+	let errors = $state({ contact: '', note: '', people: '' });
+	/** An answer that this browser or this guest gave meanwhile somewhere else. */
+	let rival: { guest: GuestKeys; reply: Reply; same: boolean } | undefined = $state.raw();
 
 	const ownUrl = $derived(guest ? window.location.origin + ownPath(eventId, guest) : '');
 
@@ -116,7 +120,9 @@
 
 			invitation = link;
 			guest = mine ? { ...mine.guest, seq: Math.max(mine.guest.seq, same?.used ?? 0) } : await newGuest(event, link);
-			remembered = !!mine && !!same;
+			// Remembers an answer that this guest sent from another device, too.
+			if (mine && same && !older.answer) guestMemory.update(eventId, { own: { ...same, used: guest.seq, sent: mine.seen } });
+			remembered = !!mine && guestMemory.get(eventId).own?.slot === guest.slot;
 			editing = !mine;
 			fill(mine?.reply);
 			details = opened;
@@ -144,32 +150,53 @@
 		// Another guest's link that is opened here does not replace the one of
 		// the guest who uses this browser.
 		const known = guestMemory.get(eventId).own;
-		remembered = !known?.sent || known.slot === guest.slot;
+		const mine = !known?.sent || known.slot === guest.slot;
 		const own = { slot: guest.slot, secret: toBase64(guest.secret), used: locked.seq, sent: known?.slot === guest.slot ? known.sent : undefined };
-		if (remembered) guestMemory.update(eventId, { own });
+		if (mine) guestMemory.update(eventId, { own });
 		await api.put(`${path}/replies/${guest.slot}`, locked);
-		if (remembered) guestMemory.update(eventId, { own: { ...own, sent: [locked.seq, await digest(locked.copy)] } });
+		remembered = mine && guestMemory.update(eventId, { own: { ...own, sent: [locked.seq, await digest(locked.copy)] } });
 	}
 
-	async function submit(e: SubmitEvent) {
-		e.preventDefault();
-		nameError = name.trim() ? '' : 'Please enter your name';
-		if (nameError || !guest) return;
-		busy = true;
+	/** Looks for an answer that another tab of this browser has sent since this page was loaded. */
+	async function findRival() {
+		const known = guestMemory.get(eventId).own;
+		if (!known || known.slot === guest!.slot) return undefined;
+		const other = await loadOwn(guest!.event, { slot: known.slot, secret: fromBase64(known.secret) });
+		return other && { guest: { ...other.guest, seq: Math.max(other.guest.seq, known.used) }, reply: other.reply, same: false };
+	}
+
+	const tooLong = (text: string, max: number) => (text.length > max ? `Please use at most ${max} characters. This has ${text.length}.` : '');
+
+	/** Sends the answer. asAnother: the host's list shall have it beside the one from the other tab. */
+	async function submit(asAnother = false) {
+		nameError = name.trim() ? tooLong(name.trim(), limits.name) : 'Please enter your name';
 		const people = status === 'declined' ? [] : partyPayload(members, false).people.map(({ name, child, dietaryNotes: diet }, i) => ({
 			name, child, dietaryNotes: i === 0 ? dietaryNotes.trim() : diet
 		}));
+		const long = people.findIndex((p) => p.name.length > limits.name || p.dietaryNotes.length > limits.dietaryNotes);
+		errors = {
+			contact: tooLong(contact.trim(), limits.contact),
+			note: note.trim().length > limits.note ? 'Please shorten the message, so that nothing of it gets lost.' : '',
+			people: long < 0 ? '' : `Please shorten what you wrote for ${long === 0 ? 'the first person' : people[long].name.slice(0, 40) || `guest ${long + 1}`}: a name can have at most ${limits.name} characters, a diet note at most ${limits.dietaryNotes}.`
+		};
+		if (nameError || errors.contact || errors.note || errors.people || !guest) {
+			toast.error('Please check the marked fields. Nothing was sent yet.');
+			return;
+		}
+		busy = true;
 		const reply: Reply = { name: name.trim(), status, people, contact: contact.trim(), note: note.trim(), sentAt: new Date().toISOString() };
 		try {
+			// Two tabs with an empty form would make two guests of one.
+			rival = guest.seq === 0 && !asAnother ? await findRival() : undefined;
+			if (rival) return;
 			try {
 				await send(reply);
 			} catch (err) {
 				if ((err as { status?: number }).status !== 409) throw err;
-				// Another tab was faster. What the guest sends last counts.
 				const newest = await loadOwn(guest.event, guest);
 				if (!newest) throw err;
-				guest = { ...newest.guest, seq: Math.max(newest.guest.seq, guest.seq) };
-				await send(reply);
+				rival = { guest: { ...newest.guest, seq: Math.max(newest.guest.seq, guest.seq) }, reply: newest.reply, same: true };
+				return;
 			}
 			older = { ...older, answer: false, gone: false };
 			sentAt = reply.sentAt;
@@ -177,14 +204,21 @@
 			sent = true;
 			window.scrollTo(0, 0);
 		} catch (err) {
-			toast.error(explain(err, 'Your answer could not be sent. Please try again.'));
+			toast.error(explain(err, 'No answer from the server, so your answer may or may not have arrived. Please send it again: it counts only once.'));
 		} finally {
 			busy = false;
 		}
 	}
 
+	function replaceRival() {
+		guest = rival!.guest;
+		rival = undefined;
+		return submit();
+	}
+
 	/** Lets somebody else answer on the same device. */
 	async function another() {
+		if (!confirm(`Have you kept the link of ${name || 'this guest'}? Without it, nobody can change this answer any more.`)) return;
 		if (remembered) guestMemory.update(eventId, { own: undefined });
 		await replaceState(invitationPath(eventId, invitation!), {});
 		guest = await newGuest(guest!.event, invitation!);
@@ -266,11 +300,16 @@
 				<div class="mt-5 border-t border-neutral-200 pt-4">
 					<h3 class="text-sm font-semibold text-neutral-900">Keep your own link</h3>
 					<p class="mt-1 text-sm text-neutral-600">
-						It is the only way to change your answer on another device, and nobody can send it to you again. Do not pass it on: who has
+						It is the only way to change your answer on another device or when this browser forgets it, and nobody can send it to you again. Do not pass it on: who has
 						it can read and change your answer.
 					</p>
 					<textarea readonly rows="3" aria-label="Your own link" value={ownUrl} class="mt-3 block w-full resize-none break-all rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 font-mono text-xs text-neutral-700"></textarea>
 					<Button class="mt-3" onclick={copyOwn}>Copy My Link</Button>
+					{#if !remembered}
+						<p class="mt-3 rounded-md bg-warning-light px-4 py-3 text-sm text-neutral-900">
+							This browser does not remember your link. Copy it now, or you cannot change your answer later.
+						</p>
+					{/if}
 				</div>
 				{#if !closed}
 					<div class="mt-5 border-t border-neutral-200 pt-4 text-sm text-neutral-600">
@@ -284,7 +323,7 @@
 				{closedByHost(details) ? 'This event takes no more answers.' : 'This server says that the event takes no more answers.'} Please contact the host.
 			</section>
 		{:else}
-			<form onsubmit={submit} class="{card} space-y-5" novalidate>
+			<form onsubmit={(e) => { e.preventDefault(); submit(); }} class="{card} space-y-5" novalidate>
 				<h2 class="font-display text-lg font-semibold text-neutral-900">Will you come?</h2>
 				<Input label="Your Name" name="name" bind:value={name} error={nameError} required />
 				<fieldset>
@@ -303,10 +342,25 @@
 					</div>
 				</fieldset>
 				{#if status !== 'declined'}
-					<PartyEditor bind:members guestName={name} bind:dietaryNotes countChildren idPrefix="sealed" />
+					<PartyEditor bind:members guestName={name} bind:dietaryNotes countChildren idPrefix="sealed" limited={false} />
+					{#if errors.people}<p class="text-sm text-error">{errors.people}</p>{/if}
 				{/if}
-				<Input label="How the host can reach you (optional)" name="contact" bind:value={contact} helper="For example a phone number. This event sends no email." />
-				<Textarea label="Message to the host (optional)" name="note" bind:value={note} rows={3} />
+				<Input label="How the host can reach you (optional)" name="contact" bind:value={contact} error={errors.contact} helper="For example a phone number. This event sends no email." />
+				<Textarea label="Message to the host (optional)" name="note" bind:value={note} rows={3} error={errors.note} />
+				<p class="!mt-1 text-xs {note.length > limits.note ? 'text-error' : 'text-neutral-500'}">{note.length} of {limits.note} characters</p>
+				{#if rival}
+					<div class="rounded-md bg-warning-light px-4 py-3 text-sm text-neutral-900" role="alert">
+						<p>
+							{#if rival.same}Your answer was changed in another tab or on another device:{:else}This browser has already sent an answer for {rival.reply.name}:{/if}
+							“{options.find((o) => o.value === rival!.reply.status)!.label}”, {formatDateTime(rival.reply.sentAt)}.
+						</p>
+						<div class="mt-3 flex flex-wrap gap-2">
+							<Button variant="outline" size="sm" loading={busy} onclick={replaceRival}>Replace it</Button>
+							{#if rival.same}<Button variant="outline" size="sm" onclick={() => window.location.reload()}>Show it</Button>
+							{:else}<Button variant="outline" size="sm" loading={busy} onclick={() => { rival = undefined; submit(true); }}>Send as another guest</Button>{/if}
+						</div>
+					</div>
+				{/if}
 				<Button type="submit" size="lg" class="w-full" loading={busy}>{sentAt ? 'Send the change' : 'Send my answer'}</Button>
 			</form>
 		{/if}

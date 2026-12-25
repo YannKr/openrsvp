@@ -6,14 +6,17 @@
 
 	interface Props {
 		code: string;
+		/** When it was made, to tell several sheets apart. */
+		madeAt: Date;
 		title: string;
 		confirmLabel: string;
 		busy: boolean;
 		onconfirm: () => void;
-		oncancel: () => void;
+		/** Without it, there is no way back. */
+		oncancel?: () => void;
 	}
 
-	let { code, title, confirmLabel, busy, onconfirm, oncancel }: Props = $props();
+	let { code, madeAt, title, confirmLabel, busy, onconfirm, oncancel }: Props = $props();
 
 	let typed = $state('');
 	let wrong = $state(false);
@@ -42,7 +45,8 @@
 		</p>
 		<p class="mt-3 text-sm text-neutral-600">
 			If you forget the passphrase, this code opens the guest list. Whoever finds it can open the list too, if they can also
-			sign in to your account or get at the server's database. Made on {new Date().toLocaleDateString()} at {window.location.host}.
+			sign in to your account or get at the server's database. Made on {madeAt.toLocaleString()} for {window.location.host}. A newer code replaces
+			this one.
 		</p>
 	</div>
 	<div class="flex flex-wrap gap-3">
@@ -59,7 +63,7 @@
 			required
 		/>
 		<div class="flex items-center justify-between border-t border-neutral-200 pt-6">
-			<Button variant="outline" onclick={oncancel}>Back</Button>
+			{#if oncancel}<Button variant="outline" onclick={oncancel}>Back</Button>{:else}<span></span>{/if}
 			<Button type="submit" loading={busy}>{confirmLabel}</Button>
 		</div>
 	</form>

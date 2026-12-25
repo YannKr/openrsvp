@@ -256,6 +256,7 @@ test('an answer survives a lost connection and a second tab', async ({ browser }
 	for (const [i, tab] of tabs.entries()) {
 		await fillAnswer(tab, { name: `Hal ${i}` });
 		await tab.getByRole('button', { name: 'Send the change' }).click();
+		if (i === 1) await tab.getByRole('button', { name: 'Replace it' }).click();
 		await expect(tab.getByText('Your answer is on its way')).toBeVisible();
 	}
 	await host.page.getByRole('button', { name: 'Check again' }).click();
@@ -264,6 +265,7 @@ test('an answer survives a lost connection and a second tab', async ({ browser }
 
 	// Somebody else answers on the same device.
 	await tabs[0].reload();
+	tabs[0].once('dialog', (d) => d.accept());
 	await tabs[0].getByRole('button', { name: /answer for somebody else/ }).click();
 	await expect(tabs[0].getByLabel('Your Name')).toHaveValue('');
 	await fillAnswer(tabs[0], { name: 'Ida' });
