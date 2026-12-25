@@ -1,0 +1,142 @@
+{
+  "id": "moving-box",
+  "name": "House in a box",
+  "occasions": [
+    "housewarming",
+    "reunion",
+    "dinner",
+    "any"
+  ],
+  "words": [
+    "housewarming",
+    "new home",
+    "house",
+    "moving",
+    "moved",
+    "box",
+    "apartment",
+    "flat",
+    "first home",
+    "cat",
+    "plant",
+    "lamp",
+    "guitar",
+    "open house",
+    "neighbor",
+    "roommate",
+    "key",
+    "unpack",
+    "address",
+    "party",
+    "casa",
+    "mudanza",
+    "inauguración",
+    "vecino",
+    "crémaillère",
+    "maison",
+    "déménagement",
+    "appartement",
+    "einweihung",
+    "einzug",
+    "umzug",
+    "wohnung",
+    "haus"
+  ],
+  "look": "A moving box opens and a whole home comes out in the shape of a house: a lamp, a clock, a guitar, a plant and a cat with its paws on the edge.",
+  "colorways": [
+    {
+      "name": "Fresh paint",
+      "d": [
+        "#BFE1DA",
+        "#F9BE4A",
+        "#E9BF8E",
+        "#EA5F4B",
+        "#2F8468",
+        "#1D2B4A"
+      ],
+      "ink": "#1D2B4A",
+      "accent": "#A62F1E",
+      "paper": "#E9BF8E"
+    },
+    {
+      "name": "Terracotta",
+      "d": [
+        "#F7DCCB",
+        "#7DB5AB",
+        "#F3EADB",
+        "#D9603B",
+        "#3D6B4F",
+        "#3A1F2B"
+      ],
+      "ink": "#3A1F2B",
+      "accent": "#B5431F",
+      "paper": "#F3EADB"
+    },
+    {
+      "name": "Lilac morning",
+      "d": [
+        "#DCD6F1",
+        "#FF9C86",
+        "#F6D98F",
+        "#6C5BB5",
+        "#2C8C80",
+        "#2A1E4F"
+      ],
+      "ink": "#2A1E4F",
+      "accent": "#5A48A6",
+      "paper": "#F6D98F"
+    },
+    {
+      "name": "Blue door",
+      "d": [
+        "#F6E3B4",
+        "#5C9ED0",
+        "#F4C7B4",
+        "#E2523F",
+        "#2B7A57",
+        "#14284A"
+      ],
+      "ink": "#14284A",
+      "accent": "#A82A1E",
+      "paper": "#F4C7B4"
+    }
+  ],
+  "text": {
+    "box": [
+      80,
+      418,
+      340,
+      226
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "upper",
+      "max": 14.5,
+      "spacing": 0.08
+    },
+    "title": {
+      "font": "caveat",
+      "weight": 700,
+      "case": "none",
+      "max": 62
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 16.5
+    }
+  },
+  "wide": {
+    "box": [
+      656,
+      116,
+      440,
+      424
+    ],
+    "align": "center"
+  }
+}
