@@ -1,3 +1,16 @@
+# For trying OpenRSVP and for development, on this computer only:
+#   http://localhost:8091  OpenRSVP
+#   http://localhost:8025  Mailpit, which catches every email. Sign-in links are here.
+# The settings under "environment" win over .env, so SMTP settings in .env have
+# no effect on this stack. To run a real site, use the compose file in the
+# self-hosting guide of the README.
+#
+# This file used to need an external network "openrsvp-net". If your reverse
+# proxy uses that network, add this to a docker-compose.override.yml:
+#   networks:
+#     default:
+#       name: openrsvp-net
+#       external: true
 services:
   openrsvp:
     build: .
@@ -19,33 +32,26 @@ services:
       - NOTIFICATION_EMAIL_PROVIDER=smtp
       - SMTP_HOST=mailpit
       - SMTP_PORT=1025
+      # Mailpit takes no login. One from .env would make every send fail.
+      - SMTP_USERNAME=
+      - SMTP_PASSWORD=
       - SMTP_FROM=noreply@openrsvp.local
       - BASE_URL=http://localhost:8091
       - FEEDBACK_EMAIL=feedback@openrsvp.local
     depends_on:
       - mailpit
-    networks:
-      - openrsvp-net
     restart: unless-stopped
 
   # Development mail catcher. SMTP_HOST above names this service, so the stack
   # cannot send mail without it. Magic link is the only way to sign in, so a
   # missing mail catcher stops all logins.
-  # The API still answers with the generic anti-enumeration message when a send
-  # fails, so the failure is only visible in the container log.
   mailpit:
     image: axllent/mailpit:latest
     ports:
       # Web UI on the loopback interface only. SMTP on 1025 stays on the
       # compose network and gets no host port.
       - "127.0.0.1:8025:8025"
-    networks:
-      - openrsvp-net
     restart: unless-stopped
 
 volumes:
   openrsvp-data:
-
-networks:
-  openrsvp-net:
-    external: true
