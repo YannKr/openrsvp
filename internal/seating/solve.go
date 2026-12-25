@@ -429,9 +429,13 @@ func (p *problem) solve(ctx context.Context, home []int, much effort) ([]int, Sc
 	whole := p.pieces(start, home != nil)
 	for round := 0; round < much.rounds && ctx.Err() == nil; round++ {
 		pieces := whole
-		if round%2 == 1 && bestScore.Splits > 0 {
+		if round%2 == 1 && bestScore.Apart > 0 {
+			// Perhaps two people can only be kept apart when one leaves the party.
+			pieces = p.cutOut(whole, best, rng)
+		}
+		if round%4 > 1 && bestScore.Splits > 0 {
 			// Some party has to be cut. Try others than those that were left over.
-			pieces = cutAny(whole, rng)
+			pieces = cutAny(pieces, rng)
 		}
 		if at, s := p.search(ctx, pieces, home, much.steps, rng); s.compare(bestScore) < 0 {
 			best, bestScore = at, s
@@ -564,16 +568,18 @@ func (p *problem) exchange(ctx context.Context, at, home []int) {
 	}
 }
 
-// cut divides one piece that has no place although there are seats for some of
-// its people. It returns nil when there is none.
+// cut divides one piece that has no place although there are free seats. It
+// returns nil when there is none.
 func (p *problem) cut(pieces []piece, e *engine, rng *rand.Rand) []piece {
 	most := map[bool]int{} // the most free seats at one table, by children's table
+	free := false
 	for t, table := range p.tables {
 		most[table.Children] = max(most[table.Children], table.Seats-int(e.count[t]))
+		free = free || int(e.count[t]) < table.Seats
 	}
 	var waiting []int
 	for u, piece := range pieces {
-		if int(e.at[u]) == len(p.tables) && len(piece.people) > 1 && (most[false] > 0 || piece.little && most[true] > 0) {
+		if int(e.at[u]) == len(p.tables) && len(piece.people) > 1 && free {
 			waiting = append(waiting, u)
 		}
 	}
@@ -587,11 +593,37 @@ func (p *problem) cut(pieces []piece, e *engine, rng *rand.Rand) []piece {
 	if whole.little {
 		seats = max(seats, most[true])
 	}
-	seats = min(seats, len(whole.people)-1)
+	// A seat that is free only at the children's table can become one for a
+	// grown-up when a child moves there.
+	seats = min(max(seats, 1), len(whole.people)-1)
 	if rng.IntN(3) == 0 {
 		seats = 1 + rng.IntN(seats)
 	}
 	return cutAt(pieces, chosen, seats)
+}
+
+// cutOut takes one of each two people who are together in at but should be apart
+// out of the party.
+func (p *problem) cutOut(pieces []piece, at []int, rng *rand.Rand) []piece {
+	for _, pair := range p.apart {
+		if at[pair[0]] == nowhere || at[pair[0]] != at[pair[1]] {
+			continue
+		}
+		who := pair[rng.IntN(2)]
+		for u, piece := range pieces {
+			i := slices.Index(piece.people, who)
+			if i < 0 || piece.fixed || len(piece.people) == 1 {
+				continue
+			}
+			people := slices.Clone(piece.people)
+			people[0], people[i] = people[i], people[0]
+			pieces = slices.Clone(pieces)
+			pieces[u].people = people
+			pieces = cutAt(pieces, u, 1)
+			break
+		}
+	}
+	return pieces
 }
 
 // cutAny divides one piece at random.

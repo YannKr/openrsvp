@@ -122,6 +122,25 @@ func TestPlanSaysWhatItCouldNotMeet(t *testing.T) {
 	}
 }
 
+// Two people who can only be apart when a party is divided.
+func TestKeepingApartMayDivideAParty(t *testing.T) {
+	guests := slices.Concat(party("a", "Anna", "Ben", "Carl"), party("b", "Dora", "Eva", "Finn"))
+	plan := &Plan{
+		Tables: []Table{table("1", 5), table("2", 1)},
+		Rules:  []Rule{{ID: "x", Kind: RuleApart, People: []string{"Anna", "Dora"}}},
+	}
+	for _, repair := range []bool{false, true} {
+		s := suggest(t, plan, guests, repair)
+		assert.Equal(t, []string{IssueSplit}, kinds(s.Issues), "repair: %v", repair)
+		assert.NotEqual(t, s.Places["Anna"].Table, s.Places["Dora"].Table)
+		assert.Len(t, s.Places, 6)
+		plan.Places = map[string]Place{}
+		for _, g := range guests[:5] {
+			plan.Places[g.ID] = Place{Table: "1"}
+		}
+	}
+}
+
 func TestRepairMovesFewAndNeverTheFixed(t *testing.T) {
 	guests := slices.Concat(party("a", "Anna", "Ben"), party("b", "Carl"), party("c", "Dora"), party("d", "Eva", "Finn"))
 	plan := &Plan{
