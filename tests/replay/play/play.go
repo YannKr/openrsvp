@@ -83,7 +83,7 @@ func (p *player) note(what string, lines []string) {
 // for half a minute around each possible reminder and the last seconds. Its jobs
 // run at every start, and the one for reminders every 30 seconds.
 func (p *player) passTime(t time.Time) {
-	if time.Until(t) < 4*minute {
+	if time.Until(t) < 20*minute {
 		time.Sleep(time.Until(t))
 		synctest.Wait()
 		p.collectMail()

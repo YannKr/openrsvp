@@ -488,8 +488,8 @@ func (w *writer) happening(e *event) {
 	case n < 97:
 		w.add(Step{Say: "the server restarts", Server: "restart"})
 		w.add(Step{Who: h.Name, Say: "asks for a sign-in link, and forgets it", Call: "POST /api/v1/auth/magic-link", Body: m{"email": h.Email}})
-		w.now += 25 * minute
-		w.add(Step{Who: "Latecomer", Say: "opens a link that is 25 minutes old", Call: "POST /api/v1/auth/verify", Body: m{"token": "{" + h.Email + ":verify}"}, Refused: true})
+		w.now += 16 * minute
+		w.add(Step{Who: "Latecomer", Say: "opens a link that is 16 minutes old", Call: "POST /api/v1/auth/verify", Body: m{"token": "{" + h.Email + ":verify}"}, Refused: true})
 	case n < 98:
 		w.as(h, "tries the webhook", "POST /api/v1/webhooks/{"+e.key+".hook}/test", m{})
 		w.as(h, "removes the co-host", "DELETE /api/v1/events/{A.id}/cohosts/{A.cohost}", nil)

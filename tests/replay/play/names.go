@@ -28,7 +28,7 @@ var (
 	// tokens, which are replaced only when their name is known.
 	anID   = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b(whsec_)?[0-9a-f]{16,}\b|\(ref: [0-9A-Za-z-]+\)|\b[0-9A-Za-z]{8,}\b`)
 	random = regexp.MustCompile(`^((whsec_)?[0-9a-f]{16,}|[0-9a-f]{8}-[0-9a-f-]{27})$`)
-	number = regexp.MustCompile(`^[0-9]+$`)
+	clock  = regexp.MustCompile(`^[0-9]{19}$`) // nanoseconds, the same in every run
 	aTime  = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(Z|\+00:00)?|\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d \+0000`)
 )
 
@@ -53,7 +53,7 @@ func (n *names) in(text string) string {
 		if strings.HasPrefix(id, "(ref: ") {
 			return "(ref: ‹id›)"
 		}
-		if random.MatchString(id) && !number.MatchString(id) {
+		if random.MatchString(id) && !clock.MatchString(id) {
 			return "‹id›"
 		}
 		return id
