@@ -107,6 +107,8 @@ make build
 
 ### 🗄️ Database & Migrations
 
+`make replay` plays a few hundred invented parties against the last release and your version, and shows every difference that people would notice, for example before you merge a dependency update. See [tests/replay](tests/replay/README.md).
+
 The full test suite runs against both SQLite and PostgreSQL in CI. Migrations live in per-dialect directories, `internal/database/migrations/sqlite` and `internal/database/migrations/postgres`, because some schema changes (for example CHECK-constraint edits) differ between the two engines. When you add a migration, add it to both directories. Each one runs in a single transaction together with its version number, so it must not contain `BEGIN`, `COMMIT`, or a statement that cannot run inside a transaction.
 
 ### 📁 Project Structure

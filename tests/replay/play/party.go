@@ -232,8 +232,8 @@ func (w *writer) create(key string, h *host) *event {
 		w.as(h, "adds a question", "POST /api/v1/events/{"+key+".id}/questions",
 			m{"label": fmt.Sprintf("What will you eat, %d?", i), "type": q.kind, "options": q.options, "required": q.required}, fmt.Sprintf("%s.q%d", key, i), "data.id")
 	}
-	w.add(Step{Say: "somebody guesses the link of the draft", Call: "GET /api/v1/rsvp/public/{" + key + ".share}", Refused: true})
-	w.add(Step{Say: "an app builds a link preview of the draft", Call: "GET /i/{" + key + ".share}", Refused: true})
+	w.add(Step{Say: "guesses the link of the draft", Call: "GET /api/v1/rsvp/public/{" + key + ".share}", Refused: true})
+	w.add(Step{Say: "pastes the link of the draft into a chat", Call: "GET /i/{" + key + ".share}", Refused: true})
 	w.publish(e)
 	return e
 }
@@ -245,7 +245,6 @@ func (w *writer) expectReminders(e *event) {
 
 func (w *writer) publish(e *event) {
 	w.as(e.host, "publishes party "+e.key, e.url("POST", "/publish"), m{})
-	e.open = true
 }
 
 func (e *event) url(method, rest string) string {
