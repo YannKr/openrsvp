@@ -179,7 +179,7 @@ test.describe('the designer', () => {
 
 	test('it fits a phone', async ({ page }) => {
 		await asHost(page, '/events/e1/invite', { templateId, heading: 'Hi', customData: '{}' });
-		await design(page).waitFor();
+		await page.locator('.thumb').first().waitFor();
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 		await page.getByRole('button', { name: /See the preview/ }).click();
 		await expect(page.locator('.invite-card')).toBeInViewport();
