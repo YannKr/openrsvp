@@ -1,0 +1,146 @@
+{
+  "id": "pencil-ferris-wheel",
+  "name": "Pencil Ferris wheel",
+  "occasions": [
+    "school",
+    "fundraiser",
+    "kids-birthday",
+    "birthday",
+    "any"
+  ],
+  "words": [
+    "school fair",
+    "carnival",
+    "fair",
+    "fete",
+    "ferris wheel",
+    "fun",
+    "festival",
+    "ticket",
+    "pta",
+    "parent",
+    "teacher",
+    "class",
+    "bake sale",
+    "raffle",
+    "fundraiser",
+    "community",
+    "spring",
+    "balloon",
+    "tent",
+    "circus",
+    "pencil",
+    "back to school",
+    "ride",
+    "game",
+    "kermés",
+    "feria",
+    "escuela",
+    "kermesse",
+    "fête de l'école",
+    "école",
+    "schulfest",
+    "jahrmarkt",
+    "riesenrad",
+    "schule",
+    "elementary",
+    "family"
+  ],
+  "look": "A Ferris wheel built from pencils and rulers carries children, a teacher, a cake, a goldfish and a cardboard robot above a big paper ticket.",
+  "colorways": [
+    {
+      "name": "Field day",
+      "d": [
+        "#2A2142",
+        "#A9DBD6",
+        "#E54B3C",
+        "#FBC03D",
+        "#2A8F8C",
+        "#FFF6E0"
+      ],
+      "ink": "#2A2142",
+      "accent": "#C93628",
+      "paper": "#FFF6E0"
+    },
+    {
+      "name": "Autumn fair",
+      "d": [
+        "#3A1F1E",
+        "#F4CF8E",
+        "#C8452C",
+        "#E9973A",
+        "#5F7A45",
+        "#FFF4DC"
+      ],
+      "ink": "#3A1F1E",
+      "accent": "#B33A22",
+      "paper": "#FFF4DC"
+    },
+    {
+      "name": "Candy stripe",
+      "d": [
+        "#2C2360",
+        "#FFC7D3",
+        "#E9447F",
+        "#FFD35A",
+        "#5B7FE0",
+        "#FFF9F3"
+      ],
+      "ink": "#2C2360",
+      "accent": "#CF2B69",
+      "paper": "#FFF9F3"
+    },
+    {
+      "name": "Lights on",
+      "d": [
+        "#1A1B3F",
+        "#4B5AA8",
+        "#F0573F",
+        "#FFC64A",
+        "#2F7F9B",
+        "#FFF3DA"
+      ],
+      "ink": "#1A1B3F",
+      "accent": "#C43A26",
+      "paper": "#FFF3DA"
+    }
+  ],
+  "text": {
+    "box": [
+      62,
+      494,
+      376,
+      170
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "bebas",
+      "weight": 400,
+      "case": "upper",
+      "max": 22,
+      "spacing": 0.12
+    },
+    "title": {
+      "font": "bebas",
+      "weight": 400,
+      "case": "upper",
+      "max": 54
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 15
+    }
+  },
+  "wide": {
+    "box": [
+      96,
+      132,
+      436,
+      388
+    ],
+    "align": "center"
+  }
+}
