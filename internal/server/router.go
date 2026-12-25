@@ -210,8 +210,10 @@ func (s *Server) mountStaticFiles(r *chi.Mux) {
 				info, statErr := f.Stat()
 				_ = f.Close()
 				if statErr == nil && !info.IsDir() {
-					// Vite-hashed assets are safe to cache forever.
-					if strings.HasPrefix(r.URL.Path, "/_app/immutable/") {
+					// Vite-hashed assets are safe to cache forever, and so
+					// are drawings asked for with the app's version.
+					if strings.HasPrefix(r.URL.Path, "/_app/immutable/") ||
+						strings.HasPrefix(r.URL.Path, "/designs/") && r.URL.Query().Get("v") != "" {
 						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 					} else {
 						w.Header().Set("Cache-Control", "no-cache")
