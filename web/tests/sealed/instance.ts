@@ -143,8 +143,16 @@ export class Instance {
 		return readFileSync(join(this.dir, 'server.log'), 'utf8');
 	}
 
-	/** Signs in with a link from the log and returns the session. */
-	async signIn(email: string): Promise<string> {
+	private readonly sessions = new Map<string, Promise<string>>();
+
+	/** Returns the session of an organizer, who signs in the first time. */
+	signIn(email: string): Promise<string> {
+		if (!this.sessions.has(email)) this.sessions.set(email, this.openSession(email));
+		return this.sessions.get(email)!;
+	}
+
+	/** Signs in with a link from the log. */
+	private async openSession(email: string): Promise<string> {
 		const headers = { 'Content-Type': 'application/json' };
 		await fetch(`${this.url}/api/v1/auth/magic-link`, { method: 'POST', headers, body: JSON.stringify({ email }) });
 		const token = await this.until(() => {
@@ -173,12 +181,12 @@ export class Instance {
 		return (text ? (JSON.parse(text).data ?? JSON.parse(text)) : undefined) as T;
 	}
 
-	/** Runs a query on the database file, as somebody with access to the server could. */
-	sql(query: string, ...params: (string | number)[]): Record<string, unknown>[] {
+	/** Runs a statement on the database file, as somebody with access to the server could. */
+	sql(query: string, ...params: (string | number)[]): Record<string, string | number>[] {
 		const db = new DatabaseSync(join(this.dir, 'openrsvp.db'));
 		try {
 			db.exec('PRAGMA busy_timeout = 5000');
-			return db.prepare(query).all(...params) as Record<string, unknown>[];
+			return db.prepare(query).all(...params) as Record<string, string | number>[];
 		} finally {
 			db.close();
 		}

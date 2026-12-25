@@ -12,8 +12,21 @@
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import { onMount } from 'svelte';
 
+	interface SealedItem {
+		id: string;
+		title: string;
+		eventDate: string;
+		timezone: string;
+		cancelled: boolean;
+		replies: number;
+	}
+	let sealed: SealedItem[] = $state([]);
+
 	onMount(async () => {
 		$eventsLoading = true;
+		api.get<{ data: SealedItem[] }>('/sealed').then((result) => (sealed = result.data)).catch(() => {
+			toast.error('Failed to load your sealed events');
+		});
 		try {
 			const result = await api.get<{ data: Event[] }>('/events');
 			$events = result.data;
@@ -53,7 +66,7 @@
 		<div class="flex items-center justify-center py-16">
 			<Spinner size="lg" class="text-primary" />
 		</div>
-	{:else if $events.length === 0}
+	{:else if $events.length === 0 && !sealed.length}
 		<!-- Empty state -->
 		<Card>
 			<div class="text-center py-12">
@@ -140,6 +153,24 @@
 							</span>
 							<span class="font-mono text-neutral-400">{event.shareToken}</span>
 						</div>
+					</Card>
+				</a>
+			{/each}
+		</div>
+	{/if}
+
+	{#if sealed.length}
+		<h2 class="mt-10 mb-4 text-lg font-semibold font-display text-neutral-900">Sealed events</h2>
+		<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+			{#each sealed as event (event.id)}
+				<a href="/events/sealed/{event.id}" class="block group">
+					<Card class="group-hover:shadow-md">
+						<div class="flex items-start justify-between gap-2">
+							<h3 class="min-w-0 truncate text-lg font-semibold font-display text-neutral-900 group-hover:text-primary transition-colors">{event.title}</h3>
+							<Badge variant={event.cancelled ? 'error' : 'info'}>{event.cancelled ? 'cancelled' : 'sealed'}</Badge>
+						</div>
+						<p class="mt-1 text-sm text-neutral-600">{formatDateTime(event.eventDate, event.timezone)}</p>
+						<p class="mt-4 text-xs text-neutral-500">{event.replies} locked {event.replies === 1 ? 'answer' : 'answers'}</p>
 					</Card>
 				</a>
 			{/each}

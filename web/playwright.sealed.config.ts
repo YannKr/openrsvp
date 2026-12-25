@@ -9,5 +9,7 @@ export default defineConfig({
 	workers: process.env.CI ? 1 : 2,
 	timeout: 60_000,
 	forbidOnly: !!process.env.CI,
-	reporter: 'list'
+	reporter: 'list',
+	// Name a browser that is installed already in CHROMIUM_PATH.
+	use: { launchOptions: { executablePath: process.env.CHROMIUM_PATH } }
 });
