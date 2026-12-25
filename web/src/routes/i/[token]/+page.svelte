@@ -182,6 +182,10 @@
 
 	// When at capacity, default to 'maybe' instead of 'attending'
 	const attendingDisabled = $derived(eventData?.atCapacity === true && !eventData?.waitlistEnabled);
+	$effect(() => {
+		// Do not leave a full event's closed option selected.
+		if (attendingDisabled && !submitted && rsvpStatus === 'attending') rsvpStatus = 'maybe';
+	});
 
 	// Waitlist mode: at capacity but waitlist is enabled
 	const showWaitlist = $derived(eventData?.atCapacity === true && eventData?.waitlistEnabled === true);

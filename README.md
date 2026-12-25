@@ -531,6 +531,40 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 ## 📝 Changelog
 
+### v1.8.7 (unreleased)
+
+**First start and sign-in:**
+- `docker compose up` failed on a new machine, because the compose file needed a network that nothing created. It now works, also with PostgreSQL
+- The sign-in page asked people to check their email even when no email was sent (#16). It now says that the email failed, and the log names the setting to change, also at startup
+- New command `openrsvp test-email <address>` sends a test email and says what went wrong. New command `openrsvp signin-link <address>` prints a sign-in link, for a server without working email. In Docker, run them with `docker exec`
+- After a sign-in, a late answer to an earlier request could sign the person out again (#5)
+- With `ENV=production`, browsers do not keep a sign-in over `http://`. The site now says so and does not use up the link
+- `BASE_URL` may end with a slash
+
+**Guests:**
+- Organizers can add guests by hand or from a pasted list, without a CSV file (#13)
+- A guest import checks every row on the server, and reports a repeated phone number as a duplicate
+- Guests are matched by email in any letter case. An invited `Ana@example.com` was able to reply a second time as `ana@example.com`
+
+**Invitation page:**
+- Guests now see the description of the event. Before, no page showed it
+- Every invitation card is readable in the light and the dark theme, with any colors or photo (#6). The other parts of the guest pages are too
+- Organizers can turn off the emojis and decorations of a card (#6)
+- When an event is full, the closed answer is no longer selected
+- The event page fits on a phone
+
+**Data safety:**
+- An upgrade that was interrupted or failed was skipped at the next start, and tables were missing without an error. Each migration now commits together with its version. A skipped one runs at the next start if that is safe. If not, the server changes nothing, stops and says what to do
+- Changing or deleting an event was able to delete an image that a copy of the event still showed
+- Deleted events were never erased. They are now, with their files, after the retention period of the event
+- Expired sessions and sign-in links are erased every hour. Deleting an account also deletes its images
+
+**Upgrade notes:**
+- **Make a backup first.** v1.8.6 does not start with a database that this version has used
+- The first start erases events that were deleted long ago, as the retention setting promises
+- `docker-compose.yml` no longer uses the external network `openrsvp-net`. If your reverse proxy reaches OpenRSVP through that network, add the override that is described at the top of the file
+- An unknown command-line argument now stops the program
+
 ### v1.8.6 (2026-12-25)
 
 **Security:**
@@ -554,7 +588,7 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 - An invitation link in a messaging app showed the slogan of OpenRSVP. It now shows the name, date and place of the event with a picture of its card. Personal `/r/` links show nothing about the guest. Links to unknown events answer `404`, and invitations ask search engines not to list them
 
 **Upgrade notes:**
-- Migration 32 adds the `notification_outbox` table. If you go back to v1.8.5, messages that still wait there are not sent
+- Migration 32 adds the `notification_outbox` table. v1.8.5 does not start with a database that v1.8.6 has used. To go back, restore the backup you made before the upgrade
 - New setting `NOTIFICATION_WORKERS` (default `5`)
 
 **Tests:**
