@@ -40,6 +40,16 @@ func (s *Scheduler) Register(job Job) {
 	s.jobs = append(s.jobs, job)
 }
 
+// RunNow executes one iteration of a registered job, outside its interval.
+func (s *Scheduler) RunNow(ctx context.Context, name string) error {
+	for _, job := range s.jobs {
+		if job.Name() == name {
+			return job.Run(ctx)
+		}
+	}
+	return fmt.Errorf("no job named %s", name)
+}
+
 // Start launches all registered jobs in background goroutines. Each job
 // runs immediately once and then on its configured interval. When the
 // context is cancelled, jobs finish their current iteration and stop.

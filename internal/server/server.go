@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -928,20 +926,18 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		})
 	}
 
-	// Clean up uploaded files when events are deleted by retention policy.
-	cleanupJob.SetOnDeleteEvent(func(eventID string) {
-		entries, err := os.ReadDir(uploadsDir)
-		if err != nil {
-			return
+	// Uploaded files go with the event or the account.
+	cleanupJob.SetOnDeleteEvent(func(ctx context.Context, eventID string) {
+		images, err := inviteService.Images(ctx, []string{eventID})
+		if err == nil {
+			err = inviteService.RemoveImages(images)
 		}
-		prefix := eventID + "_"
-		for _, entry := range entries {
-			if !entry.IsDir() && strings.HasPrefix(entry.Name(), prefix) {
-				_ = os.Remove(filepath.Join(uploadsDir, entry.Name()))
-				logger.Debug().Str("file", entry.Name()).Msg("cleaned up uploaded file for deleted event")
-			}
+		if err != nil {
+			logger.Error().Err(err).Str("event_id", eventID).Msg("failed to remove the uploaded images of an expired event")
 		}
 	})
+	authService.SetEventImages(inviteService)
+	cleanupJob.SetExpireLogins(authService.DeleteExpired)
 
 	sched.Register(reminderJob)
 	sched.Register(cleanupJob)
