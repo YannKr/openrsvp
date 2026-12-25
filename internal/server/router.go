@@ -24,7 +24,7 @@ func (s *Server) routes() *chi.Mux {
 
 	// --- Middleware ---
 	// Set baseline security headers on every response.
-	r.Use(security.SecurityHeadersMiddleware())
+	r.Use(security.SecurityHeadersMiddleware(s.cfg.AllowHTTP))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{s.cfg.BaseURL},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},

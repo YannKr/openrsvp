@@ -17,6 +17,8 @@ type Settings struct {
 	AllowSignups    bool   `json:"allowSignups"`
 	SupportEmail    string `json:"supportEmail"`
 	Configured      bool   `json:"configured"`
+	// BaseURL comes from the environment and cannot be saved here.
+	BaseURL string `json:"baseUrl,omitempty"`
 }
 
 // PublicConfig is the non-sensitive subset exposed to the SPA for unauthenticated

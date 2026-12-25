@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	_ "github.com/mattn/go-sqlite3"
 
@@ -26,7 +29,7 @@ func newSQLite(cfg *config.Config) (DB, error) {
 
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("sqlite ping: %w", err)
+		return nil, fmt.Errorf("sqlite ping: %w%s", err, writeHint(cfg.DBDSN))
 	}
 
 	// Verify pragmas took effect.
@@ -41,6 +44,27 @@ func newSQLite(cfg *config.Config) (DB, error) {
 	}
 
 	return &sqliteDB{db: db}, nil
+}
+
+// writeHint tells how to fix a data folder that this user may not write to. A
+// folder that Docker or an app store creates often belongs to root.
+func writeHint(dsn string) string {
+	path := strings.TrimPrefix(dsn, "file:")
+	dir := filepath.Dir(path)
+	probe, err := os.CreateTemp(dir, ".write-test-*")
+	if err == nil {
+		_ = probe.Close()
+		_ = os.Remove(probe.Name())
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err == nil {
+			_ = f.Close()
+		}
+		if err == nil || os.IsNotExist(err) {
+			return "" // something else is wrong
+		}
+	}
+	return fmt.Sprintf(". OpenRSVP runs as user %d and cannot write to %s. Give the folder on your server that is mounted there to this user: chown -R %d:%d <folder>",
+		os.Getuid(), dir, os.Getuid(), os.Getgid())
 }
 
 func (s *sqliteDB) Dialect() string     { return "sqlite" }

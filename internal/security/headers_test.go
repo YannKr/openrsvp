@@ -9,7 +9,7 @@ import (
 )
 
 func TestSecurityHeadersMiddleware_BaselineSet(t *testing.T) {
-	h := SecurityHeadersMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := SecurityHeadersMiddleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -24,7 +24,7 @@ func TestSecurityHeadersMiddleware_BaselineSet(t *testing.T) {
 }
 
 func TestSecurityHeadersMiddleware_HSTSOnlyOverHTTPS(t *testing.T) {
-	h := SecurityHeadersMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := SecurityHeadersMiddleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
