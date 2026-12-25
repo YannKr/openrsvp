@@ -60,7 +60,7 @@ func NewTestDB(t testing.TB) database.DB {
 }
 
 // NewEmptyTestDB is NewTestDB without the migrations.
-func NewEmptyTestDB(t *testing.T) database.DB {
+func NewEmptyTestDB(t testing.TB) database.DB {
 	t.Helper()
 
 	if url := os.Getenv("TEST_DATABASE_URL"); url != "" {
