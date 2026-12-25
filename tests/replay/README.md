@@ -4,7 +4,7 @@ Shows what an update changes for people, or that it changes nothing.
 
     make replay
 
-This invents 300 parties, plays each one against the last release and against your working tree, and compares every API answer, email, calendar file, CSV export and link preview, and the database rows at the end. It needs Go, a C compiler and git, and takes about a minute on 4 cores.
+This invents 300 parties, plays each one against the last release and against your working tree, and compares every API answer, email, calendar file, CSV export and link preview, and the database rows at the end. It needs Go, a C compiler and git, and takes one to two minutes on 4 cores.
 
 - **"no other difference"**: go ahead.
 - **A difference you did not expect**: the report shows the smallest party that has it, step by step, and the command to play that party again.
@@ -14,7 +14,7 @@ Some rules hold in every version: nobody gets a message twice, no guest sees con
 
 | Command | Use |
 |---|---|
-| `make replay-night` | 3,000 parties with other numbers each day |
+| `make replay-night` | 3,000 parties with other numbers each day, 15 to 25 minutes |
 | `go run ./tests/replay -old v1.8.5 -new v1.8.6` | Any two versions: tags, commits or directories |
 | `go run ./tests/replay -party .replay/difference-1.json` | One party again |
 | `go run ./tests/replay -alone` | Only the rules, without an old version |
