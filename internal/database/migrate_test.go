@@ -151,19 +151,23 @@ func TestRunMigrationsAfterSkippedMigration(t *testing.T) {
 
 	repaired := map[int]bool{}
 	for _, m := range files[:len(files)-1] {
-		db := migrated(t, latest, false, m.version)
-		if db == nil {
-			continue // No server could have got this far.
-		}
-		before := dump(t, db)
-		if err := database.RunMigrations(db); err != nil {
-			assert.Contains(t, err.Error(), fmt.Sprintf("%06d_", m.version))
-			assert.Contains(t, err.Error(), "backup")
-			assert.Equal(t, before, dump(t, db), "a refused start must change nothing")
-			continue
-		}
-		assertComplete(t, want, db)
-		repaired[m.version] = true
+		// A subtest closes its database at the end. All of them together would
+		// need more connections than PostgreSQL allows.
+		t.Run(fmt.Sprint(m.version), func(t *testing.T) {
+			db := migrated(t, latest, false, m.version)
+			if db == nil {
+				return // No server could have got this far.
+			}
+			before := dump(t, db)
+			if err := database.RunMigrations(db); err != nil {
+				assert.Contains(t, err.Error(), fmt.Sprintf("%06d_", m.version))
+				assert.Contains(t, err.Error(), "backup")
+				assert.Equal(t, before, dump(t, db), "a refused start must change nothing")
+				return
+			}
+			assertComplete(t, want, db)
+			repaired[m.version] = true
+		})
 	}
 	for _, version := range []int{20, 24, 25, 27, 28, 30, 31} {
 		assert.True(t, repaired[version], "migration %d only adds things, so it can be repaired", version)
