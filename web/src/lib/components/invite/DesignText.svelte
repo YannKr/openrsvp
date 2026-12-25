@@ -25,6 +25,15 @@
 	const [x, y, width, height] = $derived(box ?? text.box);
 	const once = $derived(heading.trim() && heading.trim() !== title.trim() ? heading : '');
 
+	// Lines break where a person would: after the weekday, before the time, and
+	// after the commas of an address.
+	const bindDate = (s: string) => s.replace(/^([^,]+, )(.*?)( at )(.*)$/, (_, weekday, day, at, clock) => weekday + day.replaceAll(' ', '\u00a0') + ' at\u00a0' + clock.replaceAll(' ', '\u00a0'));
+	const bindPlace = (s: string) =>
+		s
+			.split(', ')
+			.map((part) => (part.length <= 22 ? part.replaceAll(' ', '\u00a0') : part.replace(/\b(\d{1,5}) (?=\p{L})/gu, '$1\u00a0')))
+			.join(', ');
+
 	interface Part {
 		role: 'heading' | 'title' | 'details';
 		words: string;
@@ -35,8 +44,8 @@
 			[
 				{ role: 'heading', words: once, style: text.heading },
 				{ role: 'title', words: title || heading, style: text.title },
-				{ role: 'details', words: date, style: text.details },
-				{ role: 'details', words: place, style: text.details }
+				{ role: 'details', words: bindDate(date), style: text.details },
+				{ role: 'details', words: bindPlace(place), style: text.details }
 			] as Part[]
 		).filter((part) => part.words.trim())
 	);

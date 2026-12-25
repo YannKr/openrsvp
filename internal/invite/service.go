@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
+
+	"github.com/yannkr/openrsvp/internal/designs"
 )
 
 // colorPattern matches a CSS color in #RGB, #RRGGBB, or #RRGGBBAA form.
@@ -100,7 +104,7 @@ func sanitizeBackgroundURL(raw string) string {
 	return s
 }
 
-// builtInTemplates holds the default set of invite card templates.
+// builtInTemplates holds the invite card templates without an illustration.
 var builtInTemplates = []*Template{
 	{ID: "balloon-party", Name: "Balloon Party", Description: "Colorful balloons and festive decorations for a fun celebration."},
 	{ID: "confetti", Name: "Confetti", Description: "Bright confetti bursts for a joyful and lively event."},
@@ -125,10 +129,19 @@ func NewService(store *Store, uploadsDir string) *Service {
 	return &Service{store: store, uploadsDir: uploadsDir}
 }
 
-// ListTemplates returns all available built-in templates.
+// ListTemplates returns all available built-in templates: the ten without an
+// illustration, then the illustrated designs.
 func (s *Service) ListTemplates() []*Template {
-	return builtInTemplates
+	return allTemplates()
 }
+
+var allTemplates = sync.OnceValue(func() []*Template {
+	list := slices.Clone(builtInTemplates)
+	for _, d := range designs.All() {
+		list = append(list, &Template{ID: d.ID, Name: d.Name, Description: d.Look})
+	}
+	return list
+})
 
 // GetByEventID retrieves the invite card for a given event.
 func (s *Service) GetByEventID(ctx context.Context, eventID string) (*InviteCard, error) {
@@ -148,15 +161,7 @@ func (s *Service) Save(ctx context.Context, eventID string, req SaveInviteReques
 		req.TemplateID = "balloon-party"
 	}
 
-	// Validate the template ID.
-	valid := false
-	for _, t := range builtInTemplates {
-		if t.ID == req.TemplateID {
-			valid = true
-			break
-		}
-	}
-	if !valid {
+	if !slices.ContainsFunc(s.ListTemplates(), func(t *Template) bool { return t.ID == req.TemplateID }) {
 		return nil, fmt.Errorf("invalid templateId: %s", req.TemplateID)
 	}
 

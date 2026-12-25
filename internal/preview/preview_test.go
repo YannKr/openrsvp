@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yannkr/openrsvp/internal/auth"
+	"github.com/yannkr/openrsvp/internal/designs"
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/invite"
 	"github.com/yannkr/openrsvp/internal/rsvp"
@@ -343,7 +344,7 @@ func TestTemplatesAndAwkwardText(t *testing.T) {
 	t.Parallel()
 	require.Len(t, themes, 10)
 	for _, tpl := range invite.NewService(nil, "").ListTemplates() {
-		assert.Contains(t, themes, tpl.ID)
+		assert.True(t, themes[tpl.ID].background != nil || designs.Find(tpl.ID) != nil, tpl.ID)
 	}
 	texts := [][2]string{
 		{"You're Invited!", "Mia's 6th Birthday"},
