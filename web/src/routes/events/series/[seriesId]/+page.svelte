@@ -7,7 +7,7 @@
 	import { currentUser } from '#lib/stores/auth.js';
 	import { formatDateTime, isInPast } from '#lib/utils/dates.js';
 	import { getTimezoneOptions, getTimezoneLabel } from '#lib/utils/timezones.js';
-	import type { EventSeries, Event, EmailReplies } from '#lib/types/index.js';
+	import type { EventSeries, Event } from '#lib/types/index.js';
 	import EmailRepliesSetting from '#lib/components/EmailRepliesSetting.svelte';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -42,8 +42,7 @@
 	let editShowGuestList = $state(false);
 	let editChildCountEnabled = $state(false);
 	let editNamedGuestsEnabled = $state(false);
-	let editEmailReplies: EmailReplies = $state('off');
-	let editReplyQuestion = $state(false);
+	let editEmailReplies = $state(false);
 	let editRsvpDeadlineOffsetHours = $state('');
 	let editMaxCapacity = $state('');
 	let editErrors: Record<string, string> = $state({});
@@ -113,8 +112,7 @@
 		editShowGuestList = series.showGuestList;
 		editChildCountEnabled = series.childCountEnabled;
 		editNamedGuestsEnabled = series.namedGuestsEnabled;
-		editEmailReplies = series.emailReplies ?? 'off';
-		editReplyQuestion = series.replyQuestion ?? false;
+		editEmailReplies = series.emailReplies ?? false;
 		editRsvpDeadlineOffsetHours = series.rsvpDeadlineOffsetHours != null ? String(series.rsvpDeadlineOffsetHours) : '';
 		editMaxCapacity = series.maxCapacity != null ? String(series.maxCapacity) : '';
 		editErrors = {};
@@ -157,8 +155,7 @@
 				showGuestList: editShowGuestList,
 				childCountEnabled: editChildCountEnabled,
 				namedGuestsEnabled: editNamedGuestsEnabled,
-				emailReplies: editEmailReplies,
-				replyQuestion: editReplyQuestion
+				emailReplies: editEmailReplies
 			};
 			if (editDurationMinutes) body.durationMinutes = parseInt(editDurationMinutes);
 			if (editRsvpDeadlineOffsetHours) body.rsvpDeadlineOffsetHours = parseInt(editRsvpDeadlineOffsetHours);
@@ -326,7 +323,7 @@
 						</div>
 					</label>
 
-					<EmailRepliesSetting bind:mode={editEmailReplies} bind:question={editReplyQuestion} />
+					<EmailRepliesSetting bind:on={editEmailReplies} />
 
 					<fieldset class="pt-2">
 						<legend class="text-sm font-medium text-neutral-700 mb-3">Guest Visibility</legend>

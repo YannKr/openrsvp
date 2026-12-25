@@ -8,9 +8,6 @@ export interface Organizer {
 	updatedAt: string;
 }
 
-/** What happens when a guest answers an email in their own words. */
-export type EmailReplies = 'off' | 'ask' | 'auto';
-
 export interface Event {
 	id: string;
 	organizerId: string;
@@ -26,8 +23,7 @@ export interface Event {
 	showGuestList: boolean;
 	childCountEnabled: boolean;
 	namedGuestsEnabled: boolean;
-	emailReplies: EmailReplies;
-	replyQuestion: boolean;
+	emailReplies: boolean;
 	status: 'draft' | 'published' | 'cancelled' | 'archived';
 	shareToken: string;
 	rsvpDeadline?: string;
@@ -60,8 +56,7 @@ export interface EventSeries {
 	showGuestList: boolean;
 	childCountEnabled: boolean;
 	namedGuestsEnabled: boolean;
-	emailReplies: EmailReplies;
-	replyQuestion: boolean;
+	emailReplies: boolean;
 	rsvpDeadlineOffsetHours?: number;
 	maxCapacity?: number;
 	createdAt: string;
@@ -111,45 +106,44 @@ export interface Attendee {
 	updatedAt: string;
 }
 
+export interface ReplyMail {
+	/** Only when the guest changed it. */
+	subject?: string;
+	text: string;
+	quoted?: string;
+	/** Only when it is not the address on the guest list. */
+	sender?: string;
+	sentAt: string;
+}
+
 /** What one guest wrote by email and the host has not dealt with. */
 export interface OpenReply {
 	id: string;
 	attendee: Attendee;
 	/** Oldest first. */
-	mails: { text: string; quoted?: string; sender?: string; receivedAt: string }[];
+	mails: ReplyMail[];
 	reasons: string[];
-	problem?: string;
-	asked?: 'coming' | 'count';
-	health: boolean;
-	/** Empty when it is not clear whether the guest comes. */
-	status: string;
+	/** The suggestion is whole and nothing asks for a closer look. */
+	clear: boolean;
 	/** Where the language model runs that read it, if one did. */
 	model?: string;
+	/** Null when nothing is suggested. What the guest does not say is null or empty. */
 	suggestion: {
 		rsvpStatus: string;
-		plusOnes: number;
-		children: number;
+		plusOnes: number | null;
+		children: number | null;
 		people?: Person[];
 		dietaryNotes: string;
 		answers?: Record<string, string>;
-	};
+	} | null;
 }
 
 export interface RepliesOverview {
 	enabled: boolean;
-	model: string;
 	keepDays: number;
 	mailbox: { checkedAt?: string; failing: boolean };
 	open: OpenReply[];
-	done: {
-		id: string;
-		attendeeId: string;
-		name: string;
-		status: 'settled' | 'accepted' | 'dismissed';
-		entered?: string;
-		text?: string;
-		receivedAt: string;
-	}[];
+	done: { id: string; name: string; status: string; entered?: string; mail: ReplyMail; doneAt: string }[];
 }
 
 export interface Message {
@@ -412,6 +406,14 @@ export interface InstanceStats {
 		opened: number;
 		bounced: number;
 		complained: number;
+	};
+	/** What hosts did with the suggestions for answers by email. */
+	suggestions: {
+		unchanged: number;
+		completed: number;
+		corrected: number;
+		dismissed: number;
+		empty: number;
 	};
 }
 

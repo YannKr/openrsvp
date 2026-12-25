@@ -7,7 +7,7 @@
 	import { smsEnabled, loadAppConfig } from '#lib/stores/config.js';
 	import { toISOLocal, datetimeLocalToUTC } from '#lib/utils/dates.js';
 	import { getTimezoneOptions, getTimezoneLabel } from '#lib/utils/timezones.js';
-	import type { Event, EmailReplies } from '#lib/types/index.js';
+	import type { Event } from '#lib/types/index.js';
 	import EmailRepliesSetting from '#lib/components/EmailRepliesSetting.svelte';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -39,8 +39,7 @@
 	let showGuestList = $state(false);
 	let childCountEnabled = $state(false);
 	let namedGuestsEnabled = $state(false);
-	let emailReplies: EmailReplies = $state('off');
-	let replyQuestion = $state(false);
+	let emailReplies = $state(false);
 	let rsvpDeadline = $state('');
 	let maxCapacity = $state('');
 	let waitlistEnabled = $state(false);
@@ -123,7 +122,6 @@
 				childCountEnabled,
 				namedGuestsEnabled,
 				emailReplies,
-				replyQuestion,
 				retentionDays: parseInt(retentionDays)
 			};
 			if (endDate) body.endDate = datetimeLocalToUTC(endDate, timezone);
@@ -272,7 +270,7 @@
 						</div>
 					</label>
 
-					<EmailRepliesSetting bind:mode={emailReplies} bind:question={replyQuestion} />
+					<EmailRepliesSetting bind:on={emailReplies} />
 
 					<fieldset class="pt-2">
 						<legend class="text-sm font-medium text-neutral-700 mb-3">Guest Visibility</legend>

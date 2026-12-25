@@ -105,7 +105,7 @@
 		return () => document.removeEventListener('click', handleClickOutside);
 	});
 
-	const showReplies = $derived.by(() => !!replies && ((replies.enabled && event?.emailReplies !== 'off') || replies.open.length + replies.done.length > 0));
+	const showReplies = $derived.by(() => !!replies && ((replies.enabled && event?.emailReplies) || replies.open.length + replies.done.length > 0));
 
 	async function loadReplies() {
 		const result = await api.get<{ data: RepliesOverview }>(`/replies/event/${eventId}`).catch(() => null);
@@ -117,14 +117,15 @@
 		await tick();
 	}
 
-	async function repliesChanged() {
-		const [attendeeResult, statsResult] = await Promise.all([
-			api.get<{ data: Attendee[] }>(`/rsvp/event/${eventId}`).catch(() => null),
-			api.get<{ data: RSVPStats }>(`/rsvp/event/${eventId}/stats`).catch(() => null),
-			loadReplies()
-		]);
-		if (attendeeResult) attendees = attendeeResult.data;
-		if (statsResult) stats = statsResult.data;
+	// A host accepts many answers in a row, so the totals are loaded after the last.
+	let statsTimer: ReturnType<typeof setTimeout> | undefined;
+	function answerEntered(attendee: Attendee) {
+		attendees = attendees.map((a) => (a.id === attendee.id ? attendee : a));
+		clearTimeout(statsTimer);
+		statsTimer = setTimeout(async () => {
+			const result = await api.get<{ data: RSVPStats }>(`/rsvp/event/${eventId}/stats`).catch(() => null);
+			if (result) stats = result.data;
+		}, 1500);
 	}
 
 	// Follow the emails while some are still waiting to be sent.
@@ -755,7 +756,7 @@
 		{/if}
 
 		{#if replies && showReplies}
-			<EmailReplies {event} overview={replies} questions={eventQuestions} onchange={repliesChanged} />
+			<EmailReplies {event} bind:overview={replies} questions={eventQuestions} onentered={answerEntered} onreload={loadReplies} />
 		{/if}
 
 		<!-- Reminder management -->
