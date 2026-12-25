@@ -124,6 +124,7 @@ func (s *Server) routes() *chi.Mux {
 
 		api.Mount("/invite", s.inviteHandler.Routes())
 		api.Mount("/seating", s.seatingHandler.Routes())
+		api.Mount("/sealed", s.sealedHandler.Routes())
 
 		// Serve uploaded files (public, for shared invite pages).
 		uploadsPrefix := "/uploads/"
@@ -219,6 +220,7 @@ func (s *Server) mountStaticFiles(r *chi.Mux) {
 
 		// Invitation links get the event's name and card in that page's <head>.
 		s.mountPreviews(r, fallbackHTML)
+		mountSealedPage(r, fallbackHTML)
 
 		r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 			// Try to serve the actual file first.

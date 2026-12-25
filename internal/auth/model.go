@@ -85,4 +85,6 @@ type ExportDocument struct {
 	SeatingPlans    []map[string]any `json:"seatingPlans"`
 	InviteCards     []map[string]any `json:"inviteCards"`
 	NotificationLog []map[string]any `json:"notificationLog"`
+	SealedEvents    []map[string]any `json:"sealedEvents"`
+	SealedReplies   []map[string]any `json:"sealedReplies"`
 }
