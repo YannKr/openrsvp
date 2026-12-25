@@ -8,7 +8,7 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 - 🔐 **Passwordless Auth** — Magic link sign-in, no passwords to manage
 - 📋 **Easy RSVPs** — Guests respond with one click, no account needed. Track dietary needs and plus-ones, with separate totals for adults and children if you need them. For seated dinners and weddings, guests can name each person they bring, with a diet or allergy note and the meal
 - 📬 **Notifications** — Pluggable email (SMTP, SendGrid, SES) and SMS (Twilio, Vonage, SNS) providers
-- 💌 **Answers by Email** — Guests can answer an invitation in their own words. You accept a filled-in answer, or let clear ones be entered at once. Off until you set up a mailbox
+- 💌 **Answers by Email** — Guests can answer an invitation in their own words. You see a filled-in answer next to them, and accept or correct it. Off until you set up a mailbox
 - 💬 **Messaging** — Two-way communication between organizers and attendees
 - ⏰ **Scheduled Reminders** — Automatic event reminders to guests
 - 📝 **Guestbook** — Attendees can leave comments on event pages, delete their own, with organizer moderation
@@ -209,23 +209,23 @@ Guests can answer an invitation in their own words, such as "Yes, there will be 
 | `IMAP_HOST`, `IMAP_USERNAME`, `IMAP_PASSWORD` | _(empty)_ | The mailbox where the answers arrive. Gmail, iCloud and others need an app password. Microsoft 365 and Outlook.com do not work, because they no longer allow passwords for IMAP |
 | `IMAP_PORT` | `993` | `993` uses TLS from the start, `143` switches to it. There is no way without TLS |
 | `IMAP_FOLDER` | `INBOX` | The folder to read |
-| `IMAP_DELETE` | `false` | `true` deletes an answer from the mailbox once it is stored. With `false` it stays there until you delete it, also when the guest or the event is deleted on the site |
+| `IMAP_DELETE` | `false` | `true` deletes an answer from the mailbox once it is stored whole. With `false` it stays there until you delete it, also when the guest or the event is deleted on the site |
 | `REPLY_CHECK_EVERY` | `1m` | Pause between two looks into the mailbox |
 | `REPLY_KEEP_DAYS` | `14` | How long the words of a guest are kept after the answer was dealt with. An answer that waits for the host stays until then, at the longest as long as the event |
 
 Test the mailbox with `docker exec openrsvp openrsvp test-mailbox`. A mailbox of its own is best. In a shared one, other mail is recognized by its headers and left alone; the server never marks anything as read.
 
-**What happens to an answer.** It belongs to the guest whose secret address it was sent to, whoever the sender claims to be. A reader fills in the RSVP form, and rules that the reader cannot change decide:
+**What happens to an answer.** It belongs to the guest whose secret address it was sent to, whoever the sender claims to be. The host sees the guest's own words next to a filled-in RSVP form, and accepts it with one click, corrects it or closes it. **Nothing is entered without the host.**
 
-- The host chooses for each event: check every answer, or let clear ones be entered. Entering uses the same checks as the RSVP page, and the guest always gets a confirmation at the address on the guest list, with a link to change it
-- Only a plain yes, no or maybe and the number of people are ever entered without the host. Names, wishes, questions, a mail from another address, attachments (never opened) and whatever else is not clear wait for the host, with every word of the guest
-- Whatever may be about an allergy, a food that somebody cannot have, an illness or a medicine always waits for the host. A diet note is always the guest's own sentence
-- If the host allows it, a guest is asked back, once, when it is only unclear whether they come or how many
-- Automatic replies and bounces get no answer, and a guest gets at most 5 automatic emails a day
+- What the guest does not plainly say stays empty, such as how many "we" are. The host fills it in
+- Only answers to an invitation or a reminder get a suggestion. "No, thanks" to any other email is shown as a message
+- The page says so when a suggestion would turn an earlier answer around or change the number of people, when the RSVP was changed after the email was sent, when the email came from another address, and when a part of it is missing or was not opened. The whole email is then in the mailbox, also with `IMAP_DELETE=true`
+- Answers that seem to mention an allergy, an illness or a medicine are marked and come first. The mark is a help and can be missing: read what the guests wrote. A diet note is always the guest's own sentence
+- A guest gets one short note that the host has the message, and a confirmation with a link once the host has entered an answer. Automatic replies and bounces get nothing
 
-**Who reads.** The built-in reader works without any other service. It knows phrases in English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Swedish and Turkish, and takes an answer for clear only when it knows every word in it. On 150 made-up answers that were kept apart while it was written, it entered 43%, none of them wrongly, and left the rest to the host. The first version of its word list missed 2 of the 30 that mention an allergy or illness; both went to the host anyway, for other reasons. Made-up answers show bugs. They say little about real guests.
+**Who fills in the form.** The built-in reader works without any other service. It knows phrases in English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Swedish and Turkish, and prefers no suggestion to a wrong one. That shows: of 150 made-up answers in free wording, written after the reader, it filled in 13, 12 of them right, and one yes as a no. It left 137 empty, and 5 of 20 allergies and illnesses had no mark. Answers that say one plain thing, such as "Yes, there will be 3 of us", do much better. Made-up answers show bugs and say little about real guests, so the server counts how often hosts accept a suggestion unchanged or correct it. The admin page shows the counts. They hold no text.
 
-You can add a language model, on your own server or elsewhere. It understands more, and costs what you pay for it:
+You can add a language model, on your own server or elsewhere. It may understand more, and costs what you pay for it:
 
 | Variable | Description |
 |----------|-------------|
@@ -234,7 +234,7 @@ You can add a language model, on your own server or elsewhere. It understands mo
 | `REPLY_MODEL_NAME` | The name of the model |
 | `REPLY_MODEL_KEY` | The API key, if there is one |
 
-The model gets the words of one answer, the name of that guest, the names in the party and your questions, and nothing about other guests. Each email tells the guest that a model reads the answer and where it runs. A model that a guest was not told about does not read their answer. The rules above apply to it as well. If it fails, the built-in reader takes over. **It was only tested against a fake server, so try it with your model before you rely on it.**
+The model gets the words of one answer to an invitation or a reminder, the name of that guest, the names in the party and your questions, and nothing about other guests. Each invitation tells the guest that a model reads the answer and where it runs. A model that a guest was not told about does not read their answer. What it says is a suggestion like any other, and a number counts only if it stands in the answer. If the model fails, the built-in reader takes over. **It was only tested against a fake server, so try it with your model before you rely on it.**
 
 ### 📱 SMS Providers (Optional)
 
@@ -371,7 +371,7 @@ An RSVP is a party of 1 + `plusOnes` people, of whom `children` are children. Wh
 | POST | `/api/v1/replies/event/:eventId/:replyId/accept` | Enter an answer. The body is the suggestion, changed or not |
 | POST | `/api/v1/replies/event/:eventId/:replyId/dismiss` | Close an answer and enter nothing |
 
-An event has `emailReplies` (`off`, `ask` or `auto`) and `replyQuestion` (ask back once).
+An event has `emailReplies` (`true` or `false`). In a suggestion, `plusOnes` and `children` are `null` when the guest does not say them; to accept it, send numbers.
 
 ### 🔗 Webhooks
 
@@ -584,7 +584,7 @@ docker compose exec postgres pg_dump -U openrsvp openrsvp > backup.sql
 
 ### ⚠️ Known limitations
 
-**Answers by email can be faked by somebody who knows the secret address of a guest.** The address stands in the emails to that guest, so it gets around when the guest forwards one or answers to all. Such a person can also fake the sender. They can then change whether that one guest comes and how many, but see nothing. The guest gets an email about each change, with a link to correct it. The link in the emails to the RSVP page allows as much.
+**Answers by email can be faked by somebody who knows the secret address of a guest.** The address stands in the emails to that guest, so it gets around when the guest forwards one or answers to all. Such a person can also fake the sender. They can then put a false answer in front of the host, but see nothing. If the host accepts it, the guest gets an email with a link to correct it.
 
 **Inbound delivery webhooks are unauthenticated.** The SendGrid/SES delivery webhooks record bounces and complaints but do not yet verify provider signatures. Restrict access at the reverse proxy if you expose them. Signature verification is a tracked follow-up.
 
@@ -619,11 +619,12 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 - A required question with checkboxes now needs at least one choice. Guests who cannot come need not answer required questions, and guests who replied before a question was there can still change to "Can't make it"
 
 **Answers by email:**
-- Guests can answer an invitation, reminder or message in their own words, such as "Yes, there will be 3 of us". The host sees what they wrote next to a filled-in answer to accept or change. This is off until the owner sets up a mailbox (`REPLY_ADDRESS` and `IMAP_*`) and the host turns it on for an event
-- Hosts can let clear answers be entered at once. The guest always gets a confirmation with a link to change it. Names, questions, and everything that may be about an allergy, an illness or a medicine always wait for the host, in the guest's own words
-- Hosts can let the site ask a guest back, once, whether they come or how many
-- The built-in reader knows ten languages and sends nothing to anyone. The owner can add a language model, also a local one. Each email then tells the guests so
+- Guests can answer an invitation or a reminder in their own words, such as "Yes, there will be 3 of us". The host sees what they wrote next to a filled-in answer, and accepts it with one click, corrects it or closes it. Nothing is entered without the host. This is off until the owner sets up a mailbox (`REPLY_ADDRESS` and `IMAP_*`) and the host turns it on for an event
+- What a guest does not plainly say stays empty. Answers that seem to mention an allergy, an illness or a medicine come first. The page warns before an answer turns a yes into a no or changes the number of people
+- Clear answers can be accepted one after another, also on a phone. The guest gets a confirmation with a link to change it
+- The built-in reader knows ten languages and sends nothing to anyone. The owner can add a language model, also a local one. Each invitation then tells the guests so
 - The words of a guest are erased 14 days after the answer was dealt with, and with the guest, the event or the account. The account export includes them
+- The admin page shows how often hosts accept a suggestion unchanged. Only counts are kept
 - New command `openrsvp test-mailbox`
 
 **First start without email:**

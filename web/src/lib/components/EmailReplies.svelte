@@ -52,7 +52,7 @@
 
 	const intro: Record<Tab, string> = {
 		clear: 'These say one plain thing. Accept them one after another.',
-		look: 'Something is missing here, or needs a closer look.',
+		look: 'Something is missing, or needs a closer look. An allergy is not always marked, so read the guest’s words.',
 		messages: 'These answer something else than an invitation or a reminder. They change nothing by themselves.',
 		done: ''
 	};

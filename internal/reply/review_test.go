@@ -69,3 +69,16 @@ func TestDoubtLeavesTheAnswerEmpty(t *testing.T) {
 		assert.False(t, r.Clear, text)
 	}
 }
+
+// "No" is not always a refusal.
+func TestANoThatMeansYesIsNoRefusal(t *testing.T) {
+	for _, text := range []string{
+		"No way I'd miss that!", "No, of course I'm coming!", "No worries, we'll be there", "Klar komme ich, war doch nie die Frage",
+		"Nein, das lasse ich mir nicht entgehen!", "Ich komme nicht allein, sondern zu dritt", "Doch, wir kommen!", "Non mais bien sûr que je viens !",
+		"No me lo pierdo, somos dos", "No, no puedo faltar, ahí estaré", "Ma certo, come no!", "Nee joh, natuurlijk kom ik",
+		"Nie ma mowy, żebym to przegapił!", "Nej men vad kul, klart vi kommer", "Hayır demem mümkün mü, geliyorum", "My wife can't come but I will",
+		"I can't. Wait to see you!", "Me and the kids, yes. My husband is away.", "No problem",
+	} {
+		assert.NotEqual(t, "declined", readText(t, text).Status, text)
+	}
+}

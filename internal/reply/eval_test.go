@@ -200,6 +200,14 @@ func TestBuiltinOnMadeUpReplies(t *testing.T) {
 	}
 }
 
+// Totals for replies that the reader was not written with. There are no checks:
+// a reader that is changed until this looks good is measured no more.
+func TestBuiltinOnFreshReplies(t *testing.T) {
+	cases := loadMadeUp(t, "fresh.txt")
+	require.Len(t, cases, 150)
+	t.Log(evaluate(t, cases, nil))
+}
+
 func TestLexicon(t *testing.T) {
 	assert.Equal(t, []string{"de", "en", "es", "fr", "it", "nl", "pl", "pt", "sv", "tr"}, Languages())
 	assert.ElementsMatch(t, []string{"b", "c", "a b", "a c"}, trimAll(expand("[a] (b|c)")))
