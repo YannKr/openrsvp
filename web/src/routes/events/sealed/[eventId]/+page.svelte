@@ -377,10 +377,10 @@
 					<div class="min-w-0 flex-1 space-y-3">
 						<textarea
 							readonly
-							rows="3"
+							rows="4"
 							aria-label="Invitation link"
 							value={link}
-							class="block w-full resize-none rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 font-mono text-sm text-neutral-700 break-all"
+							class="block w-full resize-none rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 font-mono text-xs text-neutral-700 break-all"
 						></textarea>
 						<Button onclick={() => copy(link, 'Link')}>Copy Link</Button>
 					</div>

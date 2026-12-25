@@ -127,6 +127,7 @@ openrsvp/
 │   ├── webhook/                   # Webhook endpoints + SSRF-safe dispatcher
 │   ├── notification/              # Email/SMS provider interface + implementations
 │   ├── scheduler/                 # Background jobs (reminders, cleanup)
+│   ├── sealed/                    # Events the server cannot read (docs/SEALED.md)
 │   ├── seating/                   # Seating plans and the planner
 │   ├── security/                  # Rate limiting, honeypot, CSRF, sanitization
 │   ├── stats/                     # Instance admin statistics (aggregate-only)
@@ -301,6 +302,19 @@ All for the hosts of the event.
 | GET | `/api/v1/seating/event/:eventId/export` | One row per person as CSV, table by table |
 
 The planner runs on the server and needs no other service. It keeps this order: everybody gets a place, people to keep apart sit apart, no party is divided, who needs a place that is easy to reach gets one, and then the other wishes. It never moves somebody whom the host placed by hand.
+
+### 🔒 Sealed Events
+
+The private parts are locked in the browser. [docs/SEALED.md](docs/SEALED.md) describes the formats.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET, POST | `/api/v1/sealed` | List or create your sealed events |
+| GET, PUT, DELETE | `/api/v1/sealed/:eventId` | Read with all locked answers, change, or delete. `rev` counts the changes, and `409` means that somebody else saved in between |
+| PUT | `/api/v1/sealed/:eventId/locks` | Replace the passphrase and recovery locks |
+| DELETE | `/api/v1/sealed/:eventId/replies/:slot` | Delete an answer |
+| GET | `/api/v1/sealed/public/:shareToken` | Locked invitation (public) |
+| GET, PUT | `/api/v1/sealed/public/:shareToken/replies/:slot` | A guest's own copy, and a new or changed answer (public) |
 
 ### 🎨 Invite Cards
 
@@ -582,6 +596,13 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 - Set up tables for a wedding or dinner and drag people to them, with the mouse, by keyboard or on a phone. Ask for an automatic plan that keeps parties together, respects who should sit together or apart, and says which wishes it could not meet
 - When guests cancel or join, it suggests the fewest moves and leaves what you placed by hand. Everything can be undone
 - Print or download the seating chart, a list by name, place cards and a sheet for the caterer with the diet notes and answers at each table
+
+**Sealed events (experimental):**
+- For a private party, create a sealed event. The browser locks the place, the description, the guests' names, answers, diets and messages before they leave the device, and the server stores what it has no key to read. The title and the date stay readable
+- The host opens the guest list with a passphrase, on any device. A recovery code to print helps when the passphrase is forgotten. If both are lost, nobody can open the list
+- Guests answer without an account and change their answer with their own link
+- This helps against a stolen database or backup. It does not stop an operator who sends altered code. The page and [docs/SEALED.md](docs/SEALED.md) say what a dishonest server can still do. No outside expert has reviewed it yet
+- Sealed events have no email, text messages, reminders, guest limit, waitlist, questions, comments, co-hosts, webhooks, series, seating plan, invitation designs or link previews. They need `https://`
 
 **Guests:**
 - Guests can clear their diet note

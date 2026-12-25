@@ -3,8 +3,9 @@ import { Instance } from './instance.js';
 import { answerParty, createParty, fillAnswer, openElsewhere, passphrase } from './pages.js';
 
 let server: Instance;
-test.beforeAll(async () => void (server = await Instance.start()));
-test.afterAll(async () => {
+// One for each test, because the server limits the requests from one address.
+test.beforeEach(async () => void (server = await Instance.start()));
+test.afterEach(async () => {
 	await server?.stop();
 	server?.remove();
 });

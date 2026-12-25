@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-// Tests of sealed events with the real server: each spec starts its own, on a
+// Tests of sealed events with the real server: the tests start their own, on a
 // database of its own. Build the binary first with `make build`, or name another
 // one in OPENRSVP_BIN. The tests of the locks alone (crypto.spec.ts) need none.
 export default defineConfig({
