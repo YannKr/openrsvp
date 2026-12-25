@@ -1,0 +1,147 @@
+{
+  "id": "midnight-cat",
+  "name": "Midnight cat",
+  "occasions": [
+    "holiday",
+    "kids-birthday",
+    "birthday",
+    "school",
+    "any"
+  ],
+  "words": [
+    "halloween",
+    "spooky",
+    "cat",
+    "black cat",
+    "kitten",
+    "trick or treat",
+    "costume",
+    "haunted house",
+    "witch",
+    "ghost",
+    "pumpkin",
+    "jack-o-lantern",
+    "bat",
+    "moon",
+    "october",
+    "fall",
+    "autumn",
+    "night",
+    "scary",
+    "boo",
+    "candy",
+    "monster",
+    "masquerade",
+    "dress up",
+    "brujas",
+    "disfraces",
+    "noche de brujas",
+    "gato negro",
+    "fantasma",
+    "déguisement",
+    "chat noir",
+    "citrouille",
+    "sorcière",
+    "kostüm",
+    "gruselparty",
+    "schwarze katze",
+    "kürbis",
+    "hexe"
+  ],
+  "look": "Children in costumes parade past a haunted house, not noticing that the hill they walk on is a giant black cat watching them.",
+  "colorways": [
+    {
+      "name": "Pumpkin moon",
+      "d": [
+        "#1C1524",
+        "#E8702A",
+        "#FBD98A",
+        "#B9D45A",
+        "#F8EAD0",
+        "#7A3B6B"
+      ],
+      "ink": "#F8EAD0",
+      "accent": "#F79A4B",
+      "paper": "#1C1524"
+    },
+    {
+      "name": "Witching teal",
+      "d": [
+        "#12222B",
+        "#3A9A94",
+        "#FCE6B4",
+        "#F7A23B",
+        "#F4F0DD",
+        "#235E6B"
+      ],
+      "ink": "#F4F0DD",
+      "accent": "#F7A94A",
+      "paper": "#12222B"
+    },
+    {
+      "name": "Violet hour",
+      "d": [
+        "#21163A",
+        "#9A7BD0",
+        "#FFD9C2",
+        "#F6C445",
+        "#FBF1FF",
+        "#55378C"
+      ],
+      "ink": "#FBF1FF",
+      "accent": "#F6C445",
+      "paper": "#21163A"
+    },
+    {
+      "name": "Old paper",
+      "d": [
+        "#201A1C",
+        "#EAD9B5",
+        "#E8702A",
+        "#8FBF6A",
+        "#FFF6E2",
+        "#B9502C"
+      ],
+      "ink": "#FFF6E2",
+      "accent": "#F08A45",
+      "paper": "#201A1C"
+    }
+  ],
+  "text": {
+    "box": [
+      50,
+      474,
+      400,
+      206
+    ],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "special",
+      "weight": 400,
+      "case": "none",
+      "max": 21
+    },
+    "title": {
+      "font": "fraunces",
+      "weight": 900,
+      "case": "none",
+      "max": 50
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 16
+    }
+  },
+  "wide": {
+    "box": [
+      44,
+      258,
+      570,
+      352
+    ],
+    "align": "center"
+  }
+}
