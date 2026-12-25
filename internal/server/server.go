@@ -24,6 +24,7 @@ import (
 	"github.com/yannkr/openrsvp/internal/message"
 	"github.com/yannkr/openrsvp/internal/notification"
 	"github.com/yannkr/openrsvp/internal/notification/templates"
+	"github.com/yannkr/openrsvp/internal/preview"
 	"github.com/yannkr/openrsvp/internal/question"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 	"github.com/yannkr/openrsvp/internal/scheduler"
@@ -58,6 +59,7 @@ type Server struct {
 	scheduler             *scheduler.Scheduler
 	securityMw            *security.Middleware
 	uploadsDir            string
+	previewHandler        *preview.Handler
 }
 
 // commentEventStoreAdapter adapts event.Service to comment.EventStore.
@@ -966,6 +968,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		scheduler:             sched,
 		securityMw:            secMw,
 		uploadsDir:            uploadsDir,
+		previewHandler:        preview.NewHandler(eventStore, rsvpStore, inviteStore, cfg.BaseURL, uploadsDir, logger),
 	}
 
 	router := s.routes()

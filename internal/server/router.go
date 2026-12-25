@@ -196,6 +196,9 @@ func (s *Server) mountStaticFiles(r *chi.Mux) {
 		// (like the landing page) aren't overwritten by the SPA shell.
 		fallbackHTML, _ := fs.ReadFile(staticFS, "200.html")
 
+		// Invitation links get the event's name and card in that page's <head>.
+		s.mountPreviews(r, fallbackHTML)
+
 		r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 			// Try to serve the actual file first.
 			path := r.URL.Path[1:] // strip leading /
