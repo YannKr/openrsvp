@@ -18,6 +18,8 @@ export async function createParty(browser: Browser, server: Instance, fields: { 
 	const page = await context.newPage();
 	await page.goto(`${server.url}/events/new`);
 	await page.getByRole('link', { name: 'Create a sealed event' }).click();
+	// The page before has fields with the same names.
+	await expect(page.getByRole('heading', { name: 'Create a Sealed Event' })).toBeVisible();
 	await page.getByLabel('Event Title').fill(fields.title);
 	await page.getByLabel('Event Date').fill('2031-06-14T15:00');
 	await page.getByLabel('Location').fill(fields.place);
