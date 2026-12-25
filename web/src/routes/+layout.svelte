@@ -8,7 +8,8 @@
 	onMount(async () => {
 		try {
 			const user = await api.get<import('#lib/types/index.js').Organizer>('/auth/me');
-			$currentUser = user;
+			// The verify page may have signed someone in meanwhile. Its answer is newer.
+			if (!$currentUser) $currentUser = user;
 
 			// Auto-save browser timezone to profile if not set yet.
 			if (!user.timezone) {
@@ -20,7 +21,8 @@
 				}
 			}
 		} catch {
-			$currentUser = null;
+			// Not signed in. Leave currentUser alone: this request started before the
+			// one of the verify page, and its 401 can arrive after that one succeeded.
 		} finally {
 			$isLoading = false;
 		}

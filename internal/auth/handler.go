@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -72,18 +73,41 @@ func (h *Handler) handleMagicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Always return a generic message to avoid leaking whether an email exists.
-	if err := h.service.RequestMagicLink(r.Context(), req.Email); err != nil {
-		if err == ErrInvalidEmail {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid email address"})
-			return
-		}
-		h.logger.Error().Err(err).Str("email", req.Email).Msg("failed to request magic link")
+	// None of these answers says whether the address has an account: with
+	// signups open every address gets an email, and with signups closed the
+	// service gives the same answer for every address.
+	switch err := h.service.RequestMagicLink(r.Context(), req.Email); {
+	case err == nil:
+	case errors.Is(err, ErrInvalidEmail):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid email address"})
+		return
+	case errors.Is(err, ErrEmailNotSent):
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error":   "email_not_sent",
+			"message": "We could not send the sign-in email. The problem is on this site, not with your address. Please tell the person who runs it.",
+		})
+		return
+	case errors.Is(err, ErrEmailRefused):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+			"error":   "email_refused",
+			"message": "The mail server refused to send to this address. Check it for a typo. If it is right, please tell the person who runs this site.",
+		})
+		return
+	default:
+		ref := errcode.Ref()
+		h.logger.Error().Err(err).Str("error_code", ref).Str("email", req.Email).Msg("failed to request magic link")
+		writeJSON(w, http.StatusInternalServerError, map[string]string{
+			"error":   "internal_error",
+			"message": "Something went wrong on this site, and no sign-in email was sent (ref: " + ref + ").",
+		})
+		return
 	}
 
-	writeJSON(w, http.StatusOK, MagicLinkResponse{
-		Message: "If an account exists for this email, a magic link has been sent. Please check your inbox.",
-	})
+	message := "We sent you a sign-in link. Click the link in the email to sign in."
+	if !h.service.AllowSignups() {
+		message = "If an account exists for this email, we sent it a sign-in link. If nothing arrives, ask the person who runs this site whether you have an account."
+	}
+	writeJSON(w, http.StatusOK, MagicLinkResponse{Message: message})
 }
 
 // handleVerify handles POST /api/v1/auth/verify.
@@ -91,6 +115,23 @@ func (h *Handler) handleVerify(w http.ResponseWriter, r *http.Request) {
 	var req VerifyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	// The browser would drop the Secure session cookie on this page. Say so
+	// before the link is used up, instead of a sign-in that does not last. The
+	// browser fills in Origin, so this holds behind any proxy.
+	if origin := r.Header.Get("Origin"); h.cfg.SecureCookies() && config.IsPlainHTTP(origin) {
+		h.logger.Error().Str("page", origin).Str("base_url", h.cfg.BaseURL).
+			Msg("sign-in refused: the page was opened over http://, and with ENV=production browsers keep the sign-in only over https://. " +
+				"Open the site at its https:// address and set BASE_URL to that. " +
+				"For a test on your own network, ENV=development works without TLS, but writes sign-in links to the log")
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "insecure_connection",
+			"message": "This page was opened over http://, but signing in to this site only works over https://. " +
+				"Your link is still good: open it again with https:// at the start. " +
+				"If that does not work, the person who runs this site finds the reason in the server log.",
+		})
 		return
 	}
 
@@ -117,7 +158,7 @@ func (h *Handler) handleVerify(w http.ResponseWriter, r *http.Request) {
 	// lifetime so the browser-side cookie does not outlive the database
 	// record (otherwise the cookie sits around looking valid while every
 	// authenticated request 401s).
-	secure := !h.cfg.IsDevelopment()
+	secure := h.cfg.SecureCookies()
 	http.SetCookie(w, &http.Cookie{
 		Name:     "session",
 		Value:    resp.Token,
@@ -169,7 +210,7 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   !h.cfg.IsDevelopment(),
+		Secure:   h.cfg.SecureCookies(),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -267,7 +308,7 @@ func (h *Handler) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   !h.cfg.IsDevelopment(),
+		Secure:   h.cfg.SecureCookies(),
 		SameSite: http.SameSiteLaxMode,
 	})
 

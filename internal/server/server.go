@@ -21,6 +21,7 @@ import (
 	"github.com/yannkr/openrsvp/internal/invite"
 	"github.com/yannkr/openrsvp/internal/message"
 	"github.com/yannkr/openrsvp/internal/notification"
+	"github.com/yannkr/openrsvp/internal/notification/email"
 	"github.com/yannkr/openrsvp/internal/notification/templates"
 	"github.com/yannkr/openrsvp/internal/preview"
 	"github.com/yannkr/openrsvp/internal/question"
@@ -51,6 +52,7 @@ type Server struct {
 	webhookHandler        *webhook.Handler
 	notifHandler          *notification.Handler
 	notifService          *notification.Service
+	checkEmail            func(context.Context) error // nil without an email provider
 	statsHandler          *stats.Handler
 	suppressionHandler    *suppression.Handler
 	instanceConfigHandler *instanceconfig.Handler
@@ -267,20 +269,42 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	}
 
 	// Wire email sending into auth service (breaks circular dep via function).
-	if notifRegistry.Has(notification.ChannelEmail) {
-		authService.SetEmailSender(func(ctx context.Context, to, subject, htmlBody, plainBody string) error {
-			provider, err := notifRegistry.Get(notification.ChannelEmail)
-			if err != nil {
-				return err
-			}
-			_, sendErr := provider.Send(ctx, &notification.Message{
-				To:      to,
-				Subject: subject,
-				Body:    htmlBody,
-				Plain:   plainBody,
-			})
-			return sendErr
+	// Without a provider both functions fail, and the sign-in page says so.
+	emailProvider := func() (notification.Provider, error) {
+		if provider, err := notifRegistry.Get(notification.ChannelEmail); err == nil {
+			return provider, nil
+		}
+		return email.FromConfig(cfg) // for its error
+	}
+	authService.SetEmailSender(func(ctx context.Context, to, subject, htmlBody, plainBody string) error {
+		provider, err := emailProvider()
+		if err != nil {
+			return err
+		}
+		_, err = provider.Send(ctx, &notification.Message{
+			To:      to,
+			Subject: subject,
+			Body:    htmlBody,
+			Plain:   plainBody,
 		})
+		return explained(cfg, err)
+	})
+	checkEmail := func(ctx context.Context) error {
+		provider, err := emailProvider()
+		if err != nil {
+			return err
+		}
+		return explained(cfg, provider.HealthCheck(ctx))
+	}
+	authService.SetEmailCheck(checkEmail)
+
+	if !cfg.ValidBaseURL() {
+		logger.Error().Str("base_url", cfg.BaseURL).Msg("links in emails do not work: set BASE_URL to the full address of the site, such as https://rsvp.example.com")
+	}
+	if cfg.InsecureBaseURL() {
+		logger.Error().Str("base_url", cfg.BaseURL).Msg("nobody can stay signed in: BASE_URL starts with http://, and with ENV=production browsers keep the sign-in only over https://. " +
+			"Put the site behind a proxy with TLS and set BASE_URL to its https:// address. " +
+			"For a test on your own network, ENV=development works without TLS, but writes sign-in links to the log")
 	}
 
 	// Wire email sending into RSVP service (for RSVP lookup magic links).
@@ -1003,6 +1027,12 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		logger.Warn().Msg("ALLOW_SIGNUPS is false and ADMIN_EMAILS is empty: only existing organizers can sign in, and a new instance has none")
 	}
 
+	// A missing provider is in the log already.
+	startupCheck := checkEmail
+	if !notifRegistry.Has(notification.ChannelEmail) {
+		startupCheck = nil
+	}
+
 	s := &Server{
 		cfg:                   cfg,
 		db:                    db,
@@ -1020,6 +1050,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		webhookHandler:        webhookHandler,
 		notifHandler:          notifHandler,
 		notifService:          notifService,
+		checkEmail:            startupCheck,
 		statsHandler:          statsHandler,
 		suppressionHandler:    suppressionHandler,
 		instanceConfigHandler: instanceConfigHandler,
@@ -1049,6 +1080,10 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 func (s *Server) Start(ctx context.Context) error {
 	// Start sending queued messages, including any left from the last run.
 	s.notifService.Start()
+
+	if s.checkEmail != nil {
+		go s.reportEmail(ctx, emailCheckPauses)
+	}
 
 	// Start background scheduler.
 	s.scheduler.Start(ctx)
@@ -1100,6 +1135,43 @@ func (s *Server) Start(ctx context.Context) error {
 
 	s.logger.Info().Msg("server stopped gracefully")
 	return nil
+}
+
+// emailCheckPauses are the waits before each repeat of the startup check. In a
+// compose stack the mail server may start after OpenRSVP.
+var emailCheckPauses = []time.Duration{5 * time.Second, 20 * time.Second}
+
+// reportEmail checks the email settings once at startup and logs the result, so
+// that the operator hears about a mistake before the first person signs in.
+func (s *Server) reportEmail(ctx context.Context, pauses []time.Duration) {
+	err := s.checkEmail(ctx)
+	for _, pause := range pauses {
+		if err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pause):
+		}
+		err = s.checkEmail(ctx)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		s.logger.Error().Err(err).Msg(emailBroken)
+		return
+	}
+	s.logger.Info().Msg("email check passed: the mail server accepts our connection")
+}
+
+// explained puts the reason in plain words in front of a send error.
+func explained(cfg *config.Config, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s Technical detail: %w", email.Explain(cfg, err), err)
 }
 
 // lastUseful is the time after which an invitation no longer makes sense: the

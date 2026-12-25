@@ -53,7 +53,8 @@ class ApiClient {
 				message: response.statusText,
 				status: response.status
 			}));
-			throw error;
+			// The server's JSON does not repeat the status, and callers ask for it.
+			throw { ...error, status: response.status };
 		}
 
 		if (response.status === 204) {

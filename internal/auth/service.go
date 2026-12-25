@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
 
 	"github.com/yannkr/openrsvp/internal/config"
+	"github.com/yannkr/openrsvp/internal/notification"
 	"github.com/yannkr/openrsvp/internal/notification/templates"
 )
 
@@ -21,10 +24,25 @@ var (
 	ErrInvalidEmail    = errors.New("invalid email address")
 	ErrInvalidToken    = errors.New("invalid or expired token")
 	ErrSessionNotFound = errors.New("session not found")
+	// ErrEmailNotSent means that sending does not work at the moment.
+	ErrEmailNotSent = errors.New("sign-in email not sent")
+	// ErrEmailRefused means that the mail server refused this one email.
+	ErrEmailRefused = errors.New("sign-in email refused")
 )
 
-// EmailSender is a function that sends an email. This avoids a direct
-// dependency on the notification package from the auth package.
+const (
+	// emailWait is how long a sign-in request waits for the mail server. The
+	// HTTP server cuts off an answer after 30 seconds.
+	emailWait = 20 * time.Second
+	// emailCheckTTL is how long emailWorks trusts its last answer.
+	emailCheckTTL = time.Minute
+)
+
+// withoutEmail tells the operator how to sign in while email does not work.
+const withoutEmail = "To sign in without email, run: openrsvp signin-link you@example.com"
+
+// EmailSender is a function that sends an email. The server supplies it, so the
+// auth package does not depend on the choice of the email provider.
 type EmailSender func(ctx context.Context, to, subject, htmlBody, plainBody string) error
 
 // EventImages finds and deletes uploaded files. This avoids a dependency on the
@@ -45,6 +63,11 @@ type Service struct {
 	// allowSignups is the signup setting in effect. It starts from the config
 	// and the setup wizard changes it while the server runs.
 	allowSignups atomic.Bool
+
+	checkEmail     func(ctx context.Context) error
+	emailMu        sync.Mutex // guards the last answer of checkEmail
+	emailCheckedAt time.Time
+	emailErr       error
 }
 
 // NewService creates a new auth Service.
@@ -80,9 +103,20 @@ func (s *Service) SetEventImages(images EventImages) {
 	s.images = images
 }
 
+// SetEmailCheck sets the function that reports whether email can be sent at
+// all, without sending any.
+func (s *Service) SetEmailCheck(fn func(ctx context.Context) error) {
+	s.checkEmail = fn
+}
+
 // RequestMagicLink validates the email, finds or creates the organizer,
-// generates a magic link token, and stores its hash in the database.
-// In development mode the raw token is logged to the console.
+// generates a magic link token, stores its hash in the database and sends the
+// link. In development mode the raw token is logged to the console.
+//
+// It returns ErrEmailNotSent or ErrEmailRefused if the link did not go out.
+// With signups closed, an unknown address gets no email, and the difference
+// must not show. Then the answer comes from a check of the mail server that is
+// the same for every address, and it does not wait for the email itself.
 func (s *Service) RequestMagicLink(ctx context.Context, email string) error {
 	// Validate email format.
 	if _, err := mail.ParseAddress(email); err != nil {
@@ -95,11 +129,11 @@ func (s *Service) RequestMagicLink(ctx context.Context, email string) error {
 		return fmt.Errorf("find organizer: %w", err)
 	}
 
+	open := s.allowSignups.Load()
 	if organizer == nil {
 		// With signups closed, only admin emails can create an account.
-		// Return the same success so the caller cannot tell the cases apart.
-		if !s.allowSignups.Load() && !s.cfg.IsAdminEmail(email) {
-			return nil
+		if !open && !s.cfg.IsAdminEmail(email) {
+			return s.emailWorks(ctx)
 		}
 		organizer, err = s.store.CreateOrganizer(ctx, email)
 		if err != nil {
@@ -107,49 +141,127 @@ func (s *Service) RequestMagicLink(ctx context.Context, email string) error {
 		}
 	}
 
-	// Generate 32-byte random token.
-	rawToken := make([]byte, 32)
-	if _, err := rand.Read(rawToken); err != nil {
-		return fmt.Errorf("generate token: %w", err)
+	tokenHex, err := s.newMagicLink(ctx, organizer.ID)
+	if err != nil {
+		return err
 	}
-
-	// SHA-256 hash the token for storage.
-	tokenHex := hex.EncodeToString(rawToken)
-	tokenHash := hashToken(tokenHex)
-
-	expiresAt := time.Now().UTC().Add(s.cfg.MagicLinkExpiry)
-
-	if err := s.store.CreateMagicLink(ctx, tokenHash, organizer.ID, expiresAt); err != nil {
-		return fmt.Errorf("store magic link: %w", err)
-	}
-
-	verifyURL := fmt.Sprintf("%s/auth/verify?token=%s", s.cfg.BaseURL, tokenHex)
 
 	// In development mode, always log the token for easy testing.
 	if s.cfg.IsDevelopment() {
 		s.logger.Info().
 			Str("email", email).
 			Str("token", tokenHex).
-			Str("verify_url", verifyURL).
+			Str("verify_url", s.verifyURL(tokenHex)).
 			Msg("magic link generated (development mode)")
 	}
 
-	// Send the magic link email if an email sender is configured.
-	if s.sendEmail != nil {
-		expiryMinutes := int(s.cfg.MagicLinkExpiry.Minutes())
-		htmlBody, plainBody, err := templates.RenderMagicLink(s.cfg.BaseURL, tokenHex, expiryMinutes)
-		if err != nil {
-			s.logger.Error().Err(err).Msg("failed to render magic link email template")
-			return nil
-		}
+	// The email goes out even if the person closes the page meanwhile.
+	sent := make(chan error, 1)
+	go func() { sent <- s.sendMagicLink(context.WithoutCancel(ctx), email, tokenHex) }()
 
-		if err := s.sendEmail(ctx, email, "Sign in to OpenRSVP", htmlBody, plainBody); err != nil {
-			s.logger.Error().Err(err).Str("email", email).Msg("failed to send magic link email")
-			// Don't return error to caller — we don't want to leak whether the email was valid
+	if !open {
+		return s.emailWorks(ctx)
+	}
+	select {
+	case err := <-sent:
+		return err
+	case <-time.After(emailWait):
+		return ErrEmailNotSent
+	}
+}
+
+// CreateSignInLink returns a sign-in link without sending it, for the operator
+// on the command line. It creates the organizer if there is none, whatever the
+// signup setting says, and reports that in created.
+func (s *Service) CreateSignInLink(ctx context.Context, email string) (link string, created bool, err error) {
+	addr, err := mail.ParseAddress(strings.TrimSpace(email))
+	if err != nil {
+		return "", false, ErrInvalidEmail
+	}
+	email = strings.ToLower(addr.Address)
+
+	organizer, err := s.store.FindOrganizerByEmail(ctx, email)
+	if err != nil {
+		return "", false, fmt.Errorf("find organizer: %w", err)
+	}
+	if organizer == nil {
+		if organizer, err = s.store.CreateOrganizer(ctx, email); err != nil {
+			return "", false, fmt.Errorf("create organizer: %w", err)
 		}
+		created = true
+	}
+	tokenHex, err := s.newMagicLink(ctx, organizer.ID)
+	if err != nil {
+		return "", created, err
+	}
+	return s.verifyURL(tokenHex), created, nil
+}
+
+// newMagicLink stores a new sign-in token for the organizer and returns it.
+func (s *Service) newMagicLink(ctx context.Context, organizerID string) (string, error) {
+	// Generate 32-byte random token.
+	rawToken := make([]byte, 32)
+	if _, err := rand.Read(rawToken); err != nil {
+		return "", fmt.Errorf("generate token: %w", err)
 	}
 
+	// SHA-256 hash the token for storage.
+	tokenHex := hex.EncodeToString(rawToken)
+	expiresAt := time.Now().UTC().Add(s.cfg.MagicLinkExpiry)
+	if err := s.store.CreateMagicLink(ctx, hashToken(tokenHex), organizerID, expiresAt); err != nil {
+		return "", fmt.Errorf("store magic link: %w", err)
+	}
+	return tokenHex, nil
+}
+
+func (s *Service) verifyURL(tokenHex string) string {
+	return fmt.Sprintf("%s/auth/verify?token=%s", s.cfg.BaseURL, tokenHex)
+}
+
+// sendMagicLink sends the link and logs a failure. The log never gets the link:
+// whoever reads the log could sign in with it.
+func (s *Service) sendMagicLink(ctx context.Context, email, tokenHex string) error {
+	if s.sendEmail == nil {
+		s.logger.Error().Str("email", email).Msg("sign-in email not sent: no email provider")
+		return ErrEmailNotSent
+	}
+	expiryMinutes := int(s.cfg.MagicLinkExpiry.Minutes())
+	htmlBody, plainBody, err := templates.RenderMagicLink(s.cfg.BaseURL, tokenHex, expiryMinutes)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("failed to render magic link email template")
+		return ErrEmailNotSent
+	}
+	if err := s.sendEmail(ctx, email, "Sign in to OpenRSVP", htmlBody, plainBody); err != nil {
+		// Never put the address into the command: anyone can type one that the
+		// operator's shell would run.
+		s.logger.Error().Err(err).Str("email", email).Msg("sign-in email not sent. " + withoutEmail)
+		if notification.IsPermanent(err) {
+			return ErrEmailRefused
+		}
+		return ErrEmailNotSent
+	}
 	return nil
+}
+
+// emailWorks returns ErrEmailNotSent if the mail server does not take our
+// messages at the moment. It keeps the answer for a minute, because anyone can
+// ask and mail servers block clients that sign in too often.
+func (s *Service) emailWorks(ctx context.Context) error {
+	s.emailMu.Lock()
+	defer s.emailMu.Unlock()
+	if s.emailCheckedAt.IsZero() || time.Since(s.emailCheckedAt) > emailCheckTTL {
+		s.emailErr = ErrEmailNotSent
+		if s.checkEmail != nil {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), emailWait)
+			defer cancel()
+			if s.emailErr = s.checkEmail(ctx); s.emailErr != nil {
+				s.logger.Error().Err(s.emailErr).Msg("sign-in emails cannot be sent. " + withoutEmail)
+				s.emailErr = ErrEmailNotSent
+			}
+		}
+		s.emailCheckedAt = time.Now()
+	}
+	return s.emailErr
 }
 
 // VerifyMagicLink verifies a raw magic link token, marks it as used, creates a

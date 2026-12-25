@@ -21,19 +21,35 @@ type SendGridProvider struct {
 	from    string
 	client  *http.Client
 	baseURL string
+	// scopesURL answers which permissions the API key has.
+	scopesURL string
+}
+
+// sendGridError is an answer of the SendGrid API that is not a success.
+type sendGridError struct {
+	status int
+	body   string
+}
+
+func (e *sendGridError) Error() string {
+	return fmt.Sprintf("sendgrid api error (status %d): %s", e.status, e.body)
 }
 
 // sendGridDefaultURL is the production SendGrid v3 send endpoint.
 const sendGridDefaultURL = "https://api.sendgrid.com/v3/mail/send"
 
+// sendGridScopesURL lists the permissions of the API key that asks.
+const sendGridScopesURL = "https://api.sendgrid.com/v3/scopes"
+
 // NewSendGridProvider creates a new SendGridProvider with the given API key and
 // sender address.
 func NewSendGridProvider(apiKey, from string) *SendGridProvider {
 	return &SendGridProvider{
-		apiKey:  apiKey,
-		from:    from,
-		client:  &http.Client{Timeout: 30 * time.Second},
-		baseURL: sendGridDefaultURL,
+		apiKey:    apiKey,
+		from:      from,
+		client:    &http.Client{Timeout: 30 * time.Second},
+		baseURL:   sendGridDefaultURL,
+		scopesURL: sendGridScopesURL,
 	}
 }
 
@@ -175,7 +191,7 @@ func (p *SendGridProvider) Send(ctx context.Context, msg *notification.Message) 
 	// SendGrid returns 202 Accepted on success.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		err := fmt.Errorf("sendgrid api error (status %d): %s", resp.StatusCode, string(respBody))
+		err := &sendGridError{status: resp.StatusCode, body: string(respBody)}
 		switch code := resp.StatusCode; {
 		case code == http.StatusUnauthorized, code == http.StatusForbidden, code == http.StatusTooManyRequests:
 			// About our account, not about this message.
@@ -202,9 +218,9 @@ func (p *SendGridProvider) SendBatch(ctx context.Context, msgs []*notification.M
 	return results, errs
 }
 
-// HealthCheck validates the API key format. A valid SendGrid API key starts
-// with "SG." and has a reasonable length.
-func (p *SendGridProvider) HealthCheck(_ context.Context) error {
+// HealthCheck validates the API key format and asks SendGrid whether it accepts
+// the key. A valid key starts with "SG." and has a reasonable length.
+func (p *SendGridProvider) HealthCheck(ctx context.Context) error {
 	if p.apiKey == "" {
 		return fmt.Errorf("sendgrid health check: api key is empty")
 	}
@@ -213,6 +229,22 @@ func (p *SendGridProvider) HealthCheck(_ context.Context) error {
 	}
 	if len(p.apiKey) < 20 {
 		return fmt.Errorf("sendgrid health check: api key appears too short")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.scopesURL, nil)
+	if err != nil {
+		return fmt.Errorf("sendgrid health check: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("sendgrid health check: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// Only this answer is about the key. Any other says nothing about sending.
+	if resp.StatusCode == http.StatusUnauthorized {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("sendgrid health check: %w", &sendGridError{status: resp.StatusCode, body: string(body)})
 	}
 	return nil
 }
