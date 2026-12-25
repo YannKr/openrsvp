@@ -149,3 +149,13 @@ func TestAccountDeletionWhileSending(t *testing.T) {
 		require.NoError(t, auth.NewStore(e.db).DeleteOrganizerCascade(context.Background(), e.orgID))
 	}
 }
+
+func TestNewRSVPTellsHostAndGuestTheLocalTime(t *testing.T) {
+	e := setupDelivery(t, time.Date(2035, 2, 10, 22, 0, 0, 0, time.UTC))
+	e.call(t, http.MethodPost, "/api/v1/rsvp/public/"+e.ev.ShareToken, map[string]any{
+		"name": "Ana", "email": "ana@example.com", "rsvpStatus": "attending", "contactMethod": "email",
+	})
+	for _, m := range e.mail.waitFor(t, 2) {
+		assert.Contains(t, m, "February 10, 2035 at 2:00 PM PST")
+	}
+}

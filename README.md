@@ -465,6 +465,8 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 - Emails showed the event time in UTC. They now use the time zone of the event and name it (#26). Thanks to Troy Anderson for the fix (#27)
 - Cancelled events still sent reminders. Now they do not, and invitations that still wait are dropped. If you reopen an event, cancellation emails that still wait are dropped too, but some guests may already have one. Reopening an event does not add a second set of reminders
 - The reminders 1 week and 3 days before an event now move with its date
+- The email about a new RSVP shows the date and time of the event
+- A stalled request no longer delays the stop of the server for up to 30 seconds
 - The event page shows how many emails are waiting, and lists the addresses that failed with the reason
 - The SMTP port 465 did not work and a mail server that did not answer blocked the request. Port 465 now uses TLS from the start, and every step has a time limit. `SMTP_FROM` accepts a name, such as `Party <party@example.com>`
 - Emails now have a `Message-ID` and a `List-Unsubscribe` header

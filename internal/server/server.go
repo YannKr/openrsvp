@@ -398,7 +398,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			dashboardURL := cfg.BaseURL + "/events/" + eventID
 
 			htmlBody, plainBody, err := templates.RenderOrganizerRSVPNotification(
-				ev.Title, attendee.Name, attendee.RSVPStatus,
+				ev.Title, eventDate, attendee.Name, attendee.RSVPStatus,
 				guestEmail, guestPhone, attendee.PlusOnes, dashboardURL,
 			)
 			if err != nil {
@@ -1090,13 +1090,14 @@ func (s *Server) Start(ctx context.Context) error {
 		defer close(sent)
 		s.notifService.Stop(7 * time.Second)
 	}()
-	defer func() { <-sent }()
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 
 	if err := s.http.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("server shutdown: %w", err)
+		// A stalled upload must not hold up the stop.
+		s.logger.Warn().Err(err).Msg("closing connections that did not finish in time")
+		_ = s.http.Close()
 	}
 
 	<-sent
