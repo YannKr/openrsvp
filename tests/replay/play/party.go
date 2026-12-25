@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 )
@@ -63,7 +64,7 @@ var titles = []string{"Summer party", "Tom & Jerry's \"Big\" Night", "Fête d'é
 var places = []string{"", "12 Garden Lane, back door; ring twice", "Café Zoë, 2. OG", "Room 7\nsecond floor", "https://meet.example/x?a=1&b=2"}
 
 var guestNames = []string{"Tom Baker", "Zoë Müller", "O'Brien, Pat", "=cmd|'/c calc'!A0", "小明", "Mia-Sophie", "<b>Bob</b>",
-	"Ada Lovelace", "Dr. Who", "Li Na", "José Peña", "Anna", "Max", "Ruth Q. Long", "Sam", "Eve", "Kim", "Noor", "Omar", "Ivy"}
+	"Ada Lovelace", "Dr. Who", "Li Na", "José Peña", "Anna", "Max", "Ruth Q. Long", "Sam", "Yves", "Kim", "Noor", "Omar", "Ivy"}
 
 var said = []string{"Can I bring a cake?", "Sorry, running late & bringing 2 friends", "Party moved to the garden.\n\nBring a coat.",
 	"<script>alert(1)</script> hello", "你好 👋", "See you there, \"really\"!"}
@@ -82,16 +83,15 @@ type host struct {
 }
 
 type event struct {
-	key, title  string
-	host        *host
-	date        time.Time
-	open        bool // accepts answers, as far as the generator knows
-	guests      []Person
-	invited     map[string]bool // got their link by email
-	questions   []question
-	keptDays    int
-	reminders   int
-	doneLooking bool
+	key, title string
+	host       *host
+	date       time.Time
+	open       bool // accepts answers, as far as the generator knows
+	guests     []Person
+	invited    map[string]bool // got their link by email
+	questions  []question
+	keptDays   int
+	reminders  int
 }
 
 type question struct {
@@ -166,7 +166,7 @@ func New(seed int64) *Party {
 		p := Person{Name: name, Email: fmt.Sprintf("guest%02d@%s.example", i, pick(w, []string{"mail", "Post", "web"})), Phone: fmt.Sprintf("+1415555%04d", 100+i)}
 		w.People = append(w.People, p)
 	}
-	w.Texts = append(append(append([]string{}, titles...), places[1:]...), said...)
+	w.Texts = slices.Concat(titles, places[1:], said, []string{"5  3, ok", "Bob", "Mallory", "Late Guest", "Typed In", "Again", "Renamed", "Every time"})
 
 	w.as(ann, "fills in her profile", "PATCH /api/v1/auth/me", m{"name": "Ann O'Host", "timezone": "Europe/Berlin"})
 	a := w.create("A", ann)
@@ -257,14 +257,21 @@ func (w *writer) design(e *event) {
 
 // fill invites people and lets others answer the public link.
 func (w *writer) fill(e *event, share float64) {
+	people := w.People[3:]
+	if e.key == "B" && w.chance(0.04) { // A crowd, all invited at once.
+		share, people = 1, slices.Clone(people)
+		for i := range 130 {
+			people = append(people, Person{fmt.Sprintf("Crowd %d", i), fmt.Sprintf("crowd%d@mail.example", i), ""})
+		}
+	}
 	var rows []m
 	var file bytes.Buffer
 	file.WriteString("Name,Email,Phone,Dietary Notes,Plus Ones\n")
-	for _, g := range w.People[3:] {
+	for _, g := range people {
 		if !w.chance(share) {
 			continue
 		}
-		if w.chance(0.45) {
+		if w.chance(0.45) || g.Phone == "" {
 			row := m{"name": g.Name, "email": g.Email, "phone": "", "dietaryNotes": "", "plusOnes": w.r.IntN(3)}
 			if w.chance(0.1) {
 				row["email"], row["phone"] = "", g.Phone
@@ -279,7 +286,7 @@ func (w *writer) fill(e *event, share float64) {
 	if len(rows) == 0 {
 		return
 	}
-	if w.chance(0.3) { // The same people twice, spelled differently.
+	if w.chance(0.15) { // The same people twice, spelled differently.
 		again := m{"name": "Again", "email": strings.ToUpper(rows[0]["email"].(string)), "phone": "", "dietaryNotes": "", "plusOnes": 0}
 		rows = append(rows, again)
 		fmt.Fprintf(&file, "Again,%v,,,0\nNobody,not an address,,,x\n", again["email"])
@@ -290,7 +297,7 @@ func (w *writer) fill(e *event, share float64) {
 	w.as(e.host, "adds the guests in the file", "POST "+at, m{"rows": rows, "sendInvitations": w.chance(0.85)})
 	if w.chance(0.4) {
 		w.as(e.host, "types in one more guest", "POST "+at, m{"source": "manual", "sendInvitations": true,
-			"rows": []m{{"name": "Typed In", "email": pick(w, []string{"typed@mail.example", "typed@mail.example", ""}), "phone": pick(w, []string{"", "0123"}), "plusOnes": 1}}})
+			"rows": []m{{"name": "Typed In", "email": pick(w, []string{"typed@mail.example", "typed@mail.example", "typed@mail.example", ""}), "phone": pick(w, []string{"", "", "", "+4930123456", "0123"}), "plusOnes": 1}}})
 	}
 }
 
@@ -371,7 +378,7 @@ func (w *writer) happening(e *event) {
 		w.look(e, false)
 	case n < 32: // Somebody types an address that is on the list already.
 		email := g.Email
-		if w.chance(0.6) {
+		if w.chance(0.25) {
 			email = strings.ToUpper(email[:1]) + email[1:]
 		}
 		w.add(Step{Who: "Mallory", Say: "answers with an address on the list", Call: "POST /api/v1/rsvp/public/{" + e.key + ".share}",
@@ -460,7 +467,10 @@ func (w *writer) happening(e *event) {
 	case n < 96:
 		w.add(Step{Say: "the mail server stops working", Server: "mail down"})
 		w.as(h, "writes while mail is down", "POST /api/v1/messages/event/"+id, m{"recipientType": "group", "recipientId": "all", "subject": "Hello?", "body": pick(w, said)})
-		w.now += minute
+		if w.chance(0.3) {
+			w.add(Step{Say: "the server restarts meanwhile", Server: "restart"})
+		}
+		w.now += 3 * minute // Between two retries, whose waits are partly random.
 		w.add(Step{Say: "the mail server works again", Server: "mail up"})
 		w.now += 10 * minute
 		w.as(h, "checks what was sent", "GET /api/v1/notifications/event/"+id+"/stats", nil)

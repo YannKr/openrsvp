@@ -19,6 +19,7 @@ type difference struct {
 	step     int
 	kind     string
 	old, new []string
+	what     string // the note, when it is only on one side
 }
 
 // changes are the differences that are meant, from changes.txt.
@@ -30,7 +31,7 @@ type changes struct {
 type change struct {
 	why  string
 	kind *regexp.Regexp
-	stop bool // what follows in the same party cannot be compared
+	stop bool // from this step on, the party cannot be compared
 	line string
 }
 
@@ -80,7 +81,8 @@ func (c *changes) find(kind string) *change {
 type result struct {
 	meant   map[*change]bool
 	differs []difference // not declared, in the order of the story
-	broken  []difference // rules that both versions break
+	broken  []difference // rules that the old version breaks
+	stop    int          // where a declared change made it another story
 	err     error
 }
 
@@ -100,20 +102,29 @@ func (b *bench) compare(party *play.Party, c *changes) result {
 	}
 	mask := masker(party)
 	all, broken := diffNotes(before, now, mask, b.old == nil)
-	r.broken = broken
-	stop := len(party.Steps) + 1
+	r.stop = len(party.Steps) + 1
 	for _, d := range all {
-		if d.step > stop {
+		if m := c.find(d.kind); m != nil && m.stop {
+			r.stop, r.meant[m] = d.step, true
+			break
+		}
+	}
+	for _, d := range all {
+		if d.step >= r.stop {
 			break
 		}
 		if m := c.find(d.kind); m != nil {
 			r.meant[m] = true
-			if m.stop {
-				stop = d.step
-			}
-			continue
+		} else if strings.HasSuffix(d.kind, fixed) {
+			r.broken = append(r.broken, d) // Good news needs no declaration.
+		} else {
+			r.differs = append(r.differs, d)
 		}
-		r.differs = append(r.differs, d)
+	}
+	for _, d := range broken {
+		if d.step < r.stop {
+			r.broken = append(r.broken, d)
+		}
 	}
 	return r
 }
@@ -141,6 +152,8 @@ func index(notes []play.Note) (map[noteKey]play.Note, []noteKey) {
 	return by, order
 }
 
+const fixed = ": broken only in the old version"
+
 // diffNotes lists what differs. A broken rule counts when only the new version
 // breaks it, or when there is no old one.
 func diffNotes(before, now []play.Note, mask func(string) string, alone bool) (all, broken []difference) {
@@ -158,19 +171,46 @@ func diffNotes(before, now []play.Note, mask func(string) string, alone bool) (a
 		switch {
 		case strings.HasPrefix(k.what, "RULE"):
 			if inNew && !inOld {
-				all = append(all, difference{k.step, where, nil, n.Lines})
+				all = append(all, difference{step: k.step, kind: where, new: n.Lines})
 			} else if inNew {
-				broken = append(broken, difference{k.step, where, o.Lines, n.Lines})
+				broken = append(broken, difference{step: k.step, kind: where + ": broken in both versions"})
+			} else {
+				all = append(all, difference{step: k.step, kind: where + fixed})
 			}
 		case alone:
 		case !inNew:
-			all = append(all, difference{k.step, where + ": missing", o.Lines, nil})
+			all = append(all, difference{step: k.step, kind: where + ": missing", old: o.Lines, what: k.what})
 		case !inOld:
-			all = append(all, difference{k.step, where + ": new", nil, n.Lines})
+			all = append(all, difference{step: k.step, kind: where + ": new", new: n.Lines, what: k.what})
 		default:
 			all = append(all, diffLines(k.step, where, o.Lines, n.Lines, mask)...)
 		}
 	}
+	// An email that is missing in one step and new in another was sent at
+	// another time.
+	gone := map[string][]int{}
+	for i, d := range all {
+		if what, ok := strings.CutSuffix(d.kind, ": missing"); ok && strings.HasPrefix(what, "email") {
+			key := address.FindString(d.what) + what
+			gone[key] = append(gone[key], i)
+		}
+	}
+	for i, d := range all {
+		what, ok := strings.CutSuffix(d.kind, ": new")
+		key := address.FindString(d.what) + what
+		if !ok || len(gone[key]) == 0 {
+			continue
+		}
+		from := all[gone[key][0]]
+		step := min(from.step, d.step)
+		all[i].kind, all[gone[key][0]].kind = "", ""
+		gone[key] = gone[key][1:]
+		if from.step != d.step { // Otherwise only the subject is another one.
+			all = append(all, difference{step: step, kind: what + ": sent at another time", old: []string{fmt.Sprint("in step ", from.step+1)}, new: []string{fmt.Sprint("in step ", d.step+1)}})
+		}
+		all = append(all, diffLines(step, what, from.old, d.new, mask)...)
+	}
+	all = slices.DeleteFunc(all, func(d difference) bool { return d.kind == "" })
 	sort.SliceStable(all, func(i, j int) bool { return all[i].step < all[j].step })
 	return all, broken
 }
@@ -189,7 +229,7 @@ func place(what string, mask func(string) string) string {
 		}
 		return mask(address.ReplaceAllString(what, "email to "+who))
 	}
-	return remembered.ReplaceAllString(what, "{$1}")
+	return strings.ReplaceAll(remembered.ReplaceAllString(what, "{$1}"), "{r}", "{token}")
 }
 
 // diffLines compares two notes. Each field ("status = 200") that differs is a
@@ -217,10 +257,10 @@ func diffLines(step int, where string, old, new []string, mask func(string) stri
 		field, _, _ := strings.Cut(o, " = ")
 		at := slices.IndexFunc(came, func(n string) bool { return strings.HasPrefix(n, field+" = ") })
 		if at < 0 {
-			out = append(out, difference{step, where + ": " + field + " gone", []string{o}, nil})
+			out = append(out, difference{step: step, kind: where + ": " + field + " gone", old: []string{o}})
 			continue
 		}
-		out = append(out, difference{step, where + ": " + field + " changed", []string{o}, []string{came[at]}})
+		out = append(out, difference{step: step, kind: where + ": " + field + " changed", old: []string{o}, new: []string{came[at]}})
 		came = slices.Delete(came, at, at+1)
 	}
 	for _, n := range came {
@@ -229,7 +269,7 @@ func diffLines(step int, where string, old, new []string, mask func(string) stri
 			continue
 		}
 		field, _, _ := strings.Cut(n, " = ")
-		out = append(out, difference{step, where + ": " + field + " added", nil, []string{n}})
+		out = append(out, difference{step: step, kind: where + ": " + field + " added", new: []string{n}})
 	}
 	for _, kind := range slices.Sorted(maps.Keys(texts)) {
 		t := texts[kind]
@@ -242,8 +282,52 @@ func diffLines(step int, where string, old, new []string, mask func(string) stri
 		}
 		out = append(out, *t)
 	}
+	out = entries(step, where, out)
 	if len(out) > 1 { // Of course the bytes differ when the content does.
 		out = slices.DeleteFunc(out, func(d difference) bool { return strings.HasSuffix(d.kind, "json bytes changed") })
+	}
+	return out
+}
+
+// entries joins the fields of a list entry or a database row that is gone, new or
+// another one, which would otherwise be a dozen differences.
+func entries(step int, where string, all []difference) []difference {
+	var out []difference
+	list := func(d difference) string {
+		field, verb, ok := strings.Cut(strings.TrimPrefix(d.kind, where+": "), " ")
+		at := strings.LastIndex(field, "[].")
+		if strings.HasPrefix(where, "rows of ") {
+			at, field = 0, "[]."
+		}
+		if !ok || at < 0 || strings.Contains(verb, " ") {
+			return ""
+		}
+		return where + ": " + field[:at+2] + " entries " + verb
+	}
+	fields := map[string]map[string]bool{}
+	for _, d := range all {
+		if l := list(d); l != "" {
+			if fields[l] == nil {
+				fields[l] = map[string]bool{}
+			}
+			fields[l][d.kind] = true
+		}
+	}
+	joined := map[string]int{}
+	for _, d := range all {
+		l := list(d)
+		if l == "" || len(fields[l]) < 4 {
+			out = append(out, d)
+			continue
+		}
+		at, ok := joined[l]
+		if !ok {
+			at = len(out)
+			joined[l] = at
+			out = append(out, difference{step: step, kind: l})
+		}
+		out[at].old = append(out[at].old, d.old...)
+		out[at].new = append(out[at].new, d.new...)
 	}
 	return out
 }
@@ -305,17 +389,19 @@ func lineDiff(a, b []string) (gone, came []string) {
 }
 
 var (
+	tags   = regexp.MustCompile(`<[^>]*>`)
 	named  = regexp.MustCompile(`‹[^›]*›`)
 	dates  = regexp.MustCompile(`\b(Mon|Tues?|Wed(nes)?|Thu(rs)?|Fri|Sat(ur)?|Sun)(day)?\b|\b(Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|June?|July?|Aug(ust)?|Sep(tember)?|Oct(ober)?|Nov(ember)?|Dec(ember)?)\b|\b[AP]M\b`)
 	digits = regexp.MustCompile(`[0-9]+`)
-	clock  = regexp.MustCompile(`(0:0 \S+ )(GMT[+-]0(:0)?|[A-Z]{3,5})`)
+	party  = regexp.MustCompile(`… [A-Z][0-9]+( \(new\))?`)
+	clock  = regexp.MustCompile(`(0:0 \S+ )(GMT[+-]0(:0)?|[A-Z]{3,5})$`)
 )
 
 // masker removes from a line what only this party has: its texts, times and ids.
-func masker(party *play.Party) func(string) string {
+func masker(story *play.Party) func(string) string {
 	var pairs []string
-	texts := append([]string{}, party.Texts...)
-	for _, p := range party.People {
+	texts := append([]string{}, story.Texts...)
+	for _, p := range story.People {
 		texts = append(texts, p.Name, p.Email)
 	}
 	sort.Slice(texts, func(i, j int) bool { return len(texts[i]) > len(texts[j]) })
@@ -328,7 +414,10 @@ func masker(party *play.Party) func(string) string {
 	}
 	replace := strings.NewReplacer(pairs...)
 	return func(s string) string {
-		s = replace.Replace(s)
+		if words := strings.TrimSpace(tags.ReplaceAllString(s, "")); words != "" {
+			s = html.UnescapeString(words)
+		}
+		s = party.ReplaceAllString(replace.Replace(s), "…")
 		s = named.ReplaceAllString(s, "‹id›")
 		s = dates.ReplaceAllString(s, "#")
 		s = digits.ReplaceAllString(s, "0")

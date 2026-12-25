@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -19,11 +20,7 @@ import (
 )
 
 func main() {
-	changes, err := readChanges("tests/replay/changes.txt")
-	if err != nil {
-		fail(err)
-	}
-	old := flag.String("old", changes.release, "version to compare with: a tag, a commit or a directory")
+	old := flag.String("old", "", "version to compare with: a tag, a commit or a directory (default: the release in changes.txt)")
 	new := flag.String("new", ".", "version to check")
 	n := flag.Int("n", 300, "number of parties")
 	seed := flag.Int64("seed", 1, "number of the first party")
@@ -32,7 +29,16 @@ func main() {
 	alone := flag.Bool("alone", false, "do not compare, only check the rules in the new version")
 	postgres := flag.String("postgres", "", "use this PostgreSQL server, as in postgres://user@host/db?sslmode=disable")
 	shrink := flag.Bool("shrink", true, "look for the smallest party that shows a difference")
+	list := flag.String("changes", "", "the differences that are meant (default: changes.txt, unless you name another old version)")
 	flag.Parse()
+	changes := &changes{}
+	if *old == "" || *list != "" {
+		var err error
+		if changes, err = readChanges(cmp.Or(*list, "tests/replay/changes.txt")); err != nil {
+			fail(err)
+		}
+		*old = cmp.Or(*old, changes.release)
+	}
 
 	work, err := filepath.Abs(".replay")
 	if err != nil {

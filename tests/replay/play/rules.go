@@ -15,7 +15,14 @@ import (
 // is a note that starts with "RULE".
 
 func (p *player) broken(rule, format string, args ...any) {
-	p.note("RULE "+rule, []string{"broken = " + p.names.in(fmt.Sprintf(format, args...))})
+	line := "broken = " + p.names.in(fmt.Sprintf(format, args...))
+	for i := len(p.notes) - 1; i >= 0 && p.notes[i].Step == p.step; i-- {
+		if n := &p.notes[i]; n.What == "RULE "+rule {
+			n.Lines = append(n.Lines, line)
+			return
+		}
+	}
+	p.note("RULE "+rule, []string{line})
 }
 
 // Signs of a mistake in a template or a missing value.

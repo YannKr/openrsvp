@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -13,13 +15,14 @@ import (
 	"github.com/yannkr/openrsvp/tests/replay/play"
 )
 
-// A group is one kind of difference with the parties that show it first. What
-// comes later in a party is often only a consequence, so it is just counted.
+// A group is one kind of difference with the parties where it comes first. What
+// comes with it or later is often only a consequence, so it is just listed.
 type group struct {
 	kind    string
 	parties int
 	example *play.Party // the one that shows it soonest
 	first   difference
+	with    map[string]bool // other kinds in the same step
 	later   map[string]bool
 }
 
@@ -31,15 +34,19 @@ type report struct {
 	groups  map[string]*group
 	meant   map[*change]int
 	broken  map[string]int
+	all     map[string]int
 	crashes []string
-	differ  int
+	// Shrinking all examples together takes no longer than this.
+	shrinkUntil time.Time
+	differ      int // parties with a difference that is not declared
+	stopped     int // parties that a declared change made another story
 }
 
 func (r *report) add(party *play.Party, x result) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.meant == nil {
-		r.meant, r.broken = map[*change]int{}, map[string]int{}
+		r.meant, r.broken, r.all = map[*change]int{}, map[string]int{}, map[string]int{}
 	}
 	for m := range x.meant {
 		r.meant[m]++
@@ -51,6 +58,9 @@ func (r *report) add(party *play.Party, x result) {
 			seen[d.kind] = true
 		}
 	}
+	if x.stop <= len(party.Steps) {
+		r.stopped++
+	}
 	if x.err != nil {
 		r.crashes = append(r.crashes, fmt.Sprintf("party %d: %v", party.Seed, x.err))
 	}
@@ -58,26 +68,26 @@ func (r *report) add(party *play.Party, x result) {
 		return
 	}
 	r.differ++
-	first := x.differs[0].step
-	count := map[string]bool{}
-	for _, d := range x.differs {
-		if d.step > first || count[d.kind] {
-			continue
+	d := x.differs[0]
+	g := r.groups[d.kind]
+	if g == nil {
+		g = &group{kind: d.kind, with: map[string]bool{}, later: map[string]bool{}}
+		r.groups[d.kind] = g
+	}
+	g.parties++
+	if g.example == nil || d.step < g.first.step || d.step == g.first.step && party.Seed < g.example.Seed {
+		g.example, g.first = party, d
+	}
+	counted := map[string]bool{}
+	for _, l := range x.differs {
+		if l.step > d.step {
+			g.later[l.kind] = true
+		} else if l.kind != d.kind {
+			g.with[l.kind] = true
 		}
-		count[d.kind] = true
-		g := r.groups[d.kind]
-		if g == nil {
-			g = &group{kind: d.kind, later: map[string]bool{}}
-			r.groups[d.kind] = g
-		}
-		g.parties++
-		if g.example == nil || d.step < g.first.step || d.step == g.first.step && party.Seed < g.example.Seed {
-			g.example, g.first = party, d
-		}
-		for _, l := range x.differs {
-			if l.step > first {
-				g.later[l.kind] = true
-			}
+		if !counted[l.kind] {
+			r.all[l.kind]++
+			counted[l.kind] = true
 		}
 	}
 }
@@ -88,17 +98,23 @@ const shownGroups = 8
 func (r *report) print(shrink bool, work string) bool {
 	for i := range r.changes.list {
 		c := &r.changes.list[i]
-		if r.old == nil {
-			break
+		if r.old == nil || r.meant[c] == 0 && r.parties < 100 {
+			continue
 		}
 		if r.meant[c] == 0 {
-			fmt.Printf("declared, but not seen: %s\n", c.line)
+			fmt.Printf("declared, but not seen: %s (%s)\n", c.line, c.why)
 		} else {
-			fmt.Printf("as declared, in %d parties: %s\n    because: %s\n", r.meant[c], c.line, c.why)
+			if i == 0 || r.changes.list[i-1].why != c.why {
+				fmt.Printf("meant: %s\n", c.why)
+			}
+			fmt.Printf("%7d parties: %s\n", r.meant[c], c.line)
 		}
 	}
+	if r.stopped > 0 {
+		fmt.Printf("%d of %d parties were compared to the end, the others up to a declared \"stop\"\n", r.parties-r.stopped, r.parties)
+	}
 	for _, kind := range sortedCount(r.broken) {
-		fmt.Printf("in both versions, in %d parties: %s\n", r.broken[kind], kind)
+		fmt.Printf("in %d parties, %s\n", r.broken[kind], kind)
 	}
 	for i, c := range r.crashes {
 		if i < 3 {
@@ -122,6 +138,7 @@ func (r *report) print(shrink bool, work string) bool {
 		}
 		return groups[i].kind < groups[j].kind
 	})
+	r.shrinkUntil = time.Now().Add(2 * time.Minute)
 	fmt.Printf("\n%d parties differ, in %d ways that changes.txt does not explain.\n", r.differ, len(groups))
 	for i, g := range groups {
 		if i == shownGroups {
@@ -136,12 +153,29 @@ func (r *report) print(shrink bool, work string) bool {
 			fmt.Printf(", followed by %d others", len(g.later))
 		}
 		fmt.Println()
+		for i, kind := range slices.Sorted(maps.Keys(g.with)) {
+			if i == 12 {
+				fmt.Printf("   and %d more\n", len(g.with)-i)
+				break
+			}
+			fmt.Printf("   with it: %s\n", kind)
+		}
 		party, d := g.example, g.first
 		if shrink {
 			party, d = r.smallest(party, d)
 		}
 		r.story(party, d, work, i+1)
 	}
+	var all strings.Builder
+	for _, kind := range sortedCount(r.all) {
+		fmt.Fprintf(&all, "%5d %s\n", r.all[kind], kind)
+	}
+	list := filepath.Join(work, "differences.txt")
+	if err := os.WriteFile(list, []byte(all.String()), 0o644); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Printf("\nAll %d kinds of difference, with the number of parties: %s\n", len(r.all), list)
+	fmt.Println("If a difference is meant, add the lines above to tests/replay/changes.txt, with the reason.")
 	return false
 }
 
@@ -234,7 +268,10 @@ func (r *report) smallest(party *play.Party, d difference) (*play.Party, differe
 			steps, d = steps[:d.step+1], *x
 		}
 	}
-	until := time.Now().Add(40 * time.Second)
+	until := time.Now().Add(30 * time.Second)
+	if r.shrinkUntil.Before(until) {
+		until = r.shrinkUntil
+	}
 	for size := (len(steps) + 1) / 2; size > 0; size /= 2 {
 		for at := 0; at < len(steps) && time.Now().Before(until); {
 			// Try the next few places at once and keep the first that works.

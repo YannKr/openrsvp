@@ -112,6 +112,9 @@ type email struct {
 	lines                    []string
 }
 
+// boundary separates the parts of an email. It is made from the clock.
+var boundary = regexp.MustCompile(`boundary="?[^";]*"?`)
+
 var link = regexp.MustCompile(`https?://[^\s"'<>]*/(verify|r|i|unsubscribe)(?:/|\?token=)([0-9A-Za-z]+)`)
 
 // collectMail writes down what arrived since the last time.
@@ -142,6 +145,12 @@ func (p *player) read(l letter) *email {
 	if err != nil {
 		m.lines = append(m.lines, "unreadable subject = "+err.Error())
 	}
+	header := func(kind string, h textproto.MIMEHeader) {
+		for _, k := range sortedKeys(h) {
+			value := boundary.ReplaceAllString(strings.Join(h[k], "; "), "boundary=…")
+			m.lines = append(m.lines, kind+k+" = "+p.names.in(value))
+		}
+	}
 	var walk func(h textproto.MIMEHeader, body io.Reader)
 	walk = func(h textproto.MIMEHeader, body io.Reader) {
 		kind, params, err := mime.ParseMediaType(h.Get("Content-Type"))
@@ -159,9 +168,7 @@ func (p *player) read(l letter) *email {
 					}
 					return
 				}
-				for _, k := range sortedKeys(part.Header) {
-					m.lines = append(m.lines, "part "+k+" = "+p.names.in(strings.Join(part.Header[k], "; ")))
-				}
+				header("part ", part.Header)
 				walk(part.Header, part)
 			}
 		}
@@ -185,9 +192,7 @@ func (p *player) read(l letter) *email {
 		p.learnLinks(m.to, text)
 		m.lines = append(m.lines, textLines(strings.TrimPrefix(kind, "text/"), p.names.in(text))...)
 	}
-	for _, k := range sortedKeys(msg.Header) {
-		m.lines = append(m.lines, "header "+k+" = "+p.names.in(strings.Join(msg.Header[k], "; ")))
-	}
+	header("header ", textproto.MIMEHeader(msg.Header))
 	walk(textproto.MIMEHeader(msg.Header), msg.Body)
 	return m
 }

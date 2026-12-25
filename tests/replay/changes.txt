@@ -1,2 +1,49 @@
 # What this version does differently from the last release, on purpose.
+#
+# Each change starts with its reason. Below it, indented, are the differences it
+# explains, as `make replay` prints them; * stands for anything. "stop:" means
+# that a party becomes another story there: the rest of it is not compared.
+#
+# After a release, name it here and start with an empty list.
 compare with v1.8.6
+
+The sign-in page says whether the email was sent (#16)
+    POST /api/v1/auth/magic-link: json.message changed
+
+Expired sessions and sign-in links are erased every hour
+    rows of magic_links: *
+    rows of sessions: *
+
+An import checks every row on the server and tells the outcome of each
+    POST /api/v1/rsvp/event/{id}/import: json.data.rows[] entries added
+    stop: POST /api/v1/rsvp/event/{id}/import: json.data.imported changed
+
+A guest who was typed in is marked as such
+    GET /api/v1/rsvp/event/{id}: json.data[].importSource changed
+    GET /api/v1/auth/me/export: json.attendees[].import_source changed
+    rows of attendees: import_source changed
+
+Guests are matched by email in any letter case
+    stop: POST /api/v1/rsvp/event/{id}/import/preview: json.data.duplicates changed
+    stop: email to a guest: Your RSVP Link — …: new
+
+A host who gives a guest the address of another one is told why it fails
+    PATCH /api/v1/rsvp/event/{id}/{id}: status changed
+    PATCH /api/v1/rsvp/event/{id}/{id}: json.error changed
+    PATCH /api/v1/rsvp/event/{id}/{id}: json.message changed
+
+Deleted events are erased after their retention time
+    stop: RULE nothing survives the retention time: broken only in the old version
+    stop: * /api/v1/*{id}*: json.error added
+    stop: * /api/v1/*/{token}: json.error added
+
+Every upload gets a new name, because a copy of the event may show the old one
+    POST /api/v1/invite/event/{id}/image: json.data.url changed
+    *: json.*customData changed
+    *: json.*custom_data changed
+    rows of invite_cards: custom_data changed
+    uploaded files: *
+
+A series remembers how many events it created
+    rows of event_series: occurrences_created added
+    GET /api/v1/auth/me/export: json.series[].occurrences_created added

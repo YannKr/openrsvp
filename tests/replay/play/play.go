@@ -65,6 +65,7 @@ func Run(party *Party, boot func() Site, db *sql.DB, uploads string, mail *MailS
 		p.step = i
 		p.passTime(party.Start.Add(s.At))
 		p.act(s)
+		time.Sleep(600 * time.Millisecond) // The outbox sends within half a second.
 		synctest.Wait()
 		p.collectMail()
 		p.learnGuests()
@@ -83,7 +84,7 @@ func (p *player) note(what string, lines []string) {
 // for half a minute around each planned reminder and the last seconds. Its jobs
 // run at every start, and the one for reminders every 30 seconds.
 func (p *player) passTime(t time.Time) {
-	if time.Until(t) < 2*minute {
+	if time.Until(t) < 4*minute {
 		time.Sleep(time.Until(t))
 		synctest.Wait()
 		p.collectMail()
