@@ -307,20 +307,22 @@ func TestClockChangesDoNotCloseSetup(t *testing.T) {
 func TestSetupRacesWithSignIn(t *testing.T) {
 	ctx := context.Background()
 	for range 10 {
-		store := NewStore(testutil.NewTestDB(t))
-		svc, log := start(t, store, nil)
-		code := codeIn(t, log)
-		link, _, err := svc.CreateSignInLink(ctx, "owner@example.com")
-		require.NoError(t, err)
-		var claimed, linked *AuthResponse
-		var wg sync.WaitGroup
-		wg.Go(func() { claimed, _ = svc.ClaimSetup(ctx, nil, code, "owner@example.com") })
-		wg.Go(func() { linked, _ = svc.VerifyMagicLink(ctx, link[strings.Index(link, "token=")+6:]) })
-		wg.Wait()
-		require.False(t, claimed != nil && linked != nil, "the code and the link must not lead to the same account")
-		if claimed == nil {
-			require.True(t, isOpen(svc), "a failed claim must not use up the setup")
-		}
+		t.Run("", func(t *testing.T) { // closes the database after each round
+			store := NewStore(testutil.NewTestDB(t))
+			svc, log := start(t, store, nil)
+			code := codeIn(t, log)
+			link, _, err := svc.CreateSignInLink(ctx, "owner@example.com")
+			require.NoError(t, err)
+			var claimed, linked *AuthResponse
+			var wg sync.WaitGroup
+			wg.Go(func() { claimed, _ = svc.ClaimSetup(ctx, nil, code, "owner@example.com") })
+			wg.Go(func() { linked, _ = svc.VerifyMagicLink(ctx, link[strings.Index(link, "token=")+6:]) })
+			wg.Wait()
+			require.False(t, claimed != nil && linked != nil, "the code and the link must not lead to the same account")
+			if claimed == nil {
+				require.True(t, isOpen(svc), "a failed claim must not use up the setup")
+			}
+		})
 	}
 }
 
