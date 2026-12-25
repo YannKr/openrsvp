@@ -4,7 +4,7 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 
 ## ✨ Features
 
-- 🎨 **Beautiful Invitation Templates** — 5 customizable themes (Balloon Party, Confetti, Unicorn Magic, Superhero, Garden Picnic) with custom colors, fonts, and text
+- 🎨 **Illustrated Invitations** — 26 drawn designs in 103 color versions. Describe your party in a sentence to find one. Each opens from an envelope, prints at 5×7 inches and shows up in link previews. 10 classic templates take your own photo
 - 🔐 **Passwordless Auth** — Magic link sign-in, no passwords to manage
 - 📋 **Easy RSVPs** — Guests respond with one click, no account needed. Track dietary needs and plus-ones
 - 📬 **Notifications** — Pluggable email (SMTP, SendGrid, SES) and SMS (Twilio, Vonage, SNS) providers
@@ -530,6 +530,17 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 | Deployment | Docker (multi-stage, single binary) |
 
 ## 📝 Changelog
+
+### v1.9.0 (unreleased)
+
+**Illustrated invitations:**
+- 26 drawn designs in 103 color versions, for children's parties, weddings, dinners, seasons and schools. The text on the card is live, and always fits
+- Describe the party in a sentence, such as "dinosaur tea party for Maya, turning 5". The invite designer finds fitting designs and suggests the words. This is plain code on your server, without AI and without a request to anyone
+- The card opens from an envelope on the first visit. Guests can skip it, and it stays off for people who prefer less motion
+- Print a card at 5×7 inches with bleed, crop marks and a QR code that leads to the invitation
+- Link previews show the same design
+- The 10 classic templates and the events that use them look as before
+- Scripts are now compressed, so the invitation page of a classic template loads 200 KB instead of 294 KB. With an illustrated design it loads 290 to 355 KB
 
 ### v1.8.7 (unreleased)
 
