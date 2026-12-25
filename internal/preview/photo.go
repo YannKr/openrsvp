@@ -46,6 +46,15 @@ func uploadName(customData string) string {
 	return name
 }
 
+// withoutDecorations reports whether the host turned the card's decorations
+// off. They are on unless customData says otherwise.
+func withoutDecorations(customData string) bool {
+	var data struct {
+		Decorations any `json:"decorations"`
+	}
+	return json.Unmarshal([]byte(customData), &data) == nil && data.Decorations == false
+}
+
 // statUpload identifies the current contents of an upload.
 func statUpload(dir, name string) string {
 	f, err := openUpload(dir, name)

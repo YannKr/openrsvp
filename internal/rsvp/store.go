@@ -93,13 +93,35 @@ func (s *Store) FindByEventID(ctx context.Context, eventID string) ([]*Attendee,
 	return attendees, nil
 }
 
-// FindByEventAndEmail retrieves an attendee by event ID and email address.
+// FindByEventAndEmail retrieves an attendee by event ID and email address. The
+// letter case of the address does not matter. Older versions could store one
+// address in two spellings, for an invitation and for the reply to it. The same
+// spelling wins then, so each link still leads to its own reply, and otherwise
+// the oldest guest.
+//
+// No index covers lower(email), so this reads the guests of one event. For 5,000
+// guests that takes a few milliseconds (BenchmarkFindByEventAndEmail).
 func (s *Store) FindByEventAndEmail(ctx context.Context, eventID, email string) (*Attendee, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at
-		 FROM attendees WHERE event_id = ? AND email = ?`, eventID, email,
+		 FROM attendees WHERE event_id = ? AND email != '' AND lower(email) = lower(?)
+		 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at, id LIMIT 1`, eventID, email, email,
 	)
 	return scanAttendee(row)
+}
+
+// EmailTaken reports whether a guest other than exceptID has the email address,
+// in any letter case.
+func (s *Store) EmailTaken(ctx context.Context, eventID, email, exceptID string) (bool, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM attendees
+		 WHERE event_id = ? AND email != '' AND lower(email) = lower(?) AND id != ?`, eventID, email, exceptID,
+	).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("check attendee email: %w", err)
+	}
+	return count > 0, nil
 }
 
 // FindByEventAndPhone retrieves an attendee by event ID and phone number.

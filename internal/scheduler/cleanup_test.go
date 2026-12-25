@@ -183,3 +183,21 @@ func TestCleanupJobNoNotifyWithoutCallback(t *testing.T) {
 	err = job.Run(context.Background())
 	require.NoError(t, err, "should not panic without notification callback")
 }
+
+func TestDeletedAt(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, d) }
+	for name, tc := range map[string]struct {
+		event, updated int
+		status         string
+		inSeries       bool
+		want           int
+	}{
+		"published":                         {event: 100, updated: 10, status: "published", want: 130},
+		"cancelled":                         {event: 100, updated: 10, status: "cancelled", want: 130},
+		"deleted after its date":            {event: 100, updated: 110, status: "archived", want: 130},
+		"deleted before its date":           {event: 1000, updated: 10, status: "archived", want: 40},
+		"occurrence deleted before its day": {event: 100, updated: 10, status: "archived", inSeries: true, want: 130},
+	} {
+		assert.Equal(t, day(tc.want), deletedAt(day(tc.event), day(tc.updated), 30, tc.status, tc.inSeries), name)
+	}
+}

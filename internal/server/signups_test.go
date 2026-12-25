@@ -56,7 +56,7 @@ func TestSetupSignupsSettingAppliesLive(t *testing.T) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]string{"email": email})
 		rr := doJSON(h, http.MethodPost, "/api/v1/auth/magic-link", body)
-		if rr.Code != http.StatusOK {
+		if rr.Code != http.StatusServiceUnavailable { // no email provider here
 			t.Fatalf("magic link: got %d", rr.Code)
 		}
 		org, err := store.FindOrganizerByEmail(ctx, email)

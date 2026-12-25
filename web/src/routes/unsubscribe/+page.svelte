@@ -66,10 +66,7 @@
 	<title>Unsubscribe — OpenRSVP</title>
 </svelte:head>
 
-<div
-	class="min-h-screen flex items-center justify-center px-4 py-12"
-	style="background: linear-gradient(135deg, #FAFAF9 0%, #FFF1F3 50%, #FDE8EC 100%);"
->
+<div class="guest-page min-h-screen flex items-center justify-center px-4 py-12">
 	<div class="w-full max-w-md">
 		<div class="text-center mb-6">
 			<a href="/" class="text-2xl font-bold text-primary">OpenRSVP</a>

@@ -2,7 +2,10 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"net/http"
+
+	"github.com/yannkr/openrsvp/internal/errcode"
 )
 
 // contextKey is an unexported type for context keys in this package.
@@ -23,6 +26,14 @@ func RequireAuth(service *Service) func(http.Handler) http.Handler {
 			}
 
 			organizer, err := service.ValidateSession(r.Context(), token)
+			if err != nil && !errors.Is(err, ErrSessionNotFound) {
+				// The session may be fine, so do not tell the person that they
+				// are signed out.
+				ref := errcode.Ref()
+				service.logger.Error().Err(err).Str("error_code", ref).Msg("failed to check the session")
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "an internal error occurred (ref: " + ref + ")"})
+				return
+			}
 			if err != nil {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return

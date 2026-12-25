@@ -11,6 +11,7 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 - 💬 **Messaging** — Two-way communication between organizers and attendees
 - ⏰ **Scheduled Reminders** — Automatic event reminders to guests
 - 📝 **Guestbook** — Attendees can leave comments on event pages, delete their own, with organizer moderation
+- ✍️ **Add Guests** — Enter one or a few guests by hand, or paste a list of names and addresses
 - 📥 **CSV Import** — Bulk import guest lists from CSV files with validation and duplicate detection
 - 🔗 **Webhooks** — Real-time HTTP callbacks for RSVP and event lifecycle events with HMAC signing
 - 📊 **Email Tracking** — Delivery status, open tracking, bounce/complaint handling, and per-event email statistics
@@ -29,12 +30,20 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 ### Docker One-Liner
 
 ```bash
-docker run -d -p 8080:8080 -v openrsvp-data:/data -e BASE_URL=http://localhost:8080 ghcr.io/yannkr/openrsvp:latest
+docker run -d --name openrsvp -p 8080:8080 -v openrsvp-data:/data -e BASE_URL=http://localhost:8080 ghcr.io/yannkr/openrsvp:latest
 ```
 
-Visit http://localhost:8080 and you're good to go! 🎊
+OpenRSVP signs people in with a link in an email, and no mail server is set up yet. Get your first link from the command line:
+
+```bash
+docker exec openrsvp openrsvp signin-link you@example.com
+```
+
+Open the link and you're good to go! 🎊 To invite real guests, continue with the [self-hosting guide](#-self-hosting-guide).
 
 ### Docker Compose
+
+This stack is for a look around and for development, on your own computer. It comes with a mail catcher, so no email leaves your computer.
 
 ```bash
 git clone https://github.com/yannkr/openrsvp.git
@@ -43,7 +52,14 @@ cp .env.example .env
 docker compose up -d
 ```
 
+1. Open http://localhost:8091 and enter any email address to sign in
+2. Open http://localhost:8025, where every email of this stack arrives, and click the sign-in link
+
+SMTP settings in `.env` have no effect here, because `docker-compose.yml` sets its own. For real email, use the compose file in the [self-hosting guide](#-self-hosting-guide).
+
 ### With PostgreSQL
+
+Set `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` in `.env` first. They are commented out in `.env.example`.
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
@@ -64,7 +80,11 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
 go mod download
 cd web && npm install && cd ..
 
-# Copy environment config
+# Copy environment config, then set these in .env:
+#   ENV=development              (writes the sign-in links to the log)
+#   DB_DSN=openrsvp.db
+#   UPLOADS_DIR=tmp/uploads
+#   BASE_URL=http://localhost:5173
 cp .env.example .env
 
 # Start the Go backend
@@ -87,7 +107,7 @@ make build
 
 ### 🗄️ Database & Migrations
 
-The full test suite runs against both SQLite and PostgreSQL in CI. Migrations live in per-dialect directories, `internal/database/migrations/sqlite` and `internal/database/migrations/postgres`, because some schema changes (for example CHECK-constraint edits) differ between the two engines. When you add a migration, add it to both directories.
+The full test suite runs against both SQLite and PostgreSQL in CI. Migrations live in per-dialect directories, `internal/database/migrations/sqlite` and `internal/database/migrations/postgres`, because some schema changes (for example CHECK-constraint edits) differ between the two engines. When you add a migration, add it to both directories. Each one runs in a single transaction together with its version number, so it must not contain `BEGIN`, `COMMIT`, or a statement that cannot run inside a transaction.
 
 ### 📁 Project Structure
 
@@ -126,9 +146,9 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 | `DB_DRIVER` | `sqlite` | Database driver (`sqlite` or `postgres`) |
 | `DB_DSN` | `/data/openrsvp.db` | Database connection string |
 | `UPLOADS_DIR` | `/data/uploads` | Directory for uploaded files |
-| `BASE_URL` | `http://localhost:8080` | Public URL for magic links and invites |
+| `BASE_URL` | `http://localhost:8080` | The address that people type to open the site. Links in emails start with it. With `ENV=production` it must start with `https://` |
 | `NOTIFICATION_EMAIL_PROVIDER` | `smtp` | Email provider (`smtp`, `sendgrid`, `ses`) |
-| `DEFAULT_RETENTION_DAYS` | `30` | Days after event to auto-delete data |
+| `DEFAULT_RETENTION_DAYS` | `30` | Days after event to auto-delete data. An event you delete before its date is erased this many days after the deletion |
 | `FEEDBACK_GITHUB_TOKEN` | _(empty)_ | GitHub PAT for posting feedback as Issues |
 | `FEEDBACK_GITHUB_REPO` | _(empty)_ | Target repo for Issues, e.g. `owner/repo` |
 | `FEEDBACK_EMAIL` | _(empty)_ | Email address to receive feedback (fallback) |
@@ -140,6 +160,14 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 | `ADMIN_EMAILS` | _(empty)_ | Comma-separated list of instance admin emails (e.g. `admin@example.com,ops@example.com`). Admin status is synced on every page load — add or remove emails and changes take effect immediately without requiring re-login |
 
 ### 📧 Email Providers
+
+Signing in needs working email. The server checks the settings when it starts and logs what is wrong. To send a test email and see the reason if it fails:
+
+```bash
+docker exec openrsvp openrsvp test-email you@example.com
+```
+
+With Docker Compose, use `docker compose exec openrsvp openrsvp test-email you@example.com`. Without Docker, run `openrsvp test-email you@example.com` with the same environment variables as the server.
 
 **SMTP** (default):
 
@@ -294,7 +322,7 @@ All API endpoints are under `/api/v1`. The server also provides:
 |--------|------|-------------|
 | GET | `/api/v1/rsvp/import/template` | Download CSV template |
 | POST | `/api/v1/rsvp/event/:eventId/import/preview` | Preview CSV upload |
-| POST | `/api/v1/rsvp/event/:eventId/import` | Execute confirmed import |
+| POST | `/api/v1/rsvp/event/:eventId/import` | Execute confirmed import, or add guests by hand with `"source": "manual"` |
 
 ### 🔑 Instance Admin
 
@@ -318,7 +346,7 @@ Open tracking is gated by `EMAIL_OPEN_TRACKING_ENABLED`. The inbound delivery we
 
 Each message goes out once, with one exception that no mail sender can avoid: when the server dies in the moment between the mail server accepting a message and OpenRSVP recording it, the message is sent again. Over SMTP the repeat has the same `Message-ID`. Many mailboxes then show it once, but that depends on the mailbox. SES and SendGrid assign their own ids, so with them a repeat is not marked.
 
-Sign-in links and "find my RSVP" emails are sent directly. If one fails, the person asks for a new one.
+Sign-in links and "find my RSVP" emails are sent directly. If one fails, the person asks for a new one. The sign-in page says so when the email could not be sent.
 
 ### ✉️ Unsubscribe
 
@@ -349,8 +377,8 @@ services:
   openrsvp:
     image: ghcr.io/yannkr/openrsvp:latest
     restart: unless-stopped
-    expose:
-      - 8080
+    ports:
+      - "127.0.0.1:8080:8080" # for the reverse proxy on this server
     environment:
       ENV: production
       BASE_URL: https://rsvp.yourdomain.com
@@ -362,19 +390,27 @@ services:
       SMTP_PASSWORD: yourpassword
       SMTP_FROM: noreply@yourdomain.com
     volumes:
-      - ./data:/data
+      - openrsvp-data:/data
+
+volumes:
+  openrsvp-data:
 ```
 
 ```bash
 docker compose up -d
+docker compose exec openrsvp openrsvp test-email you@example.com
 ```
+
+Then set up HTTPS with a [reverse proxy](#reverse-proxy-nginx) and open your site. If something does not work, see [Troubleshooting](#-troubleshooting).
+
+If you already use `./data:/data`, keep it: a new volume starts empty. A folder that Docker creates belongs to root, and OpenRSVP cannot write to it. [Troubleshooting](#-troubleshooting) has the fix.
 
 **Required variables for production:**
 
 | Variable | Why it's required |
 |----------|-------------------|
-| `ENV=production` | Switches to JSON structured logging |
-| `BASE_URL` | Used in magic links and invite emails — must be the public HTTPS URL |
+| `ENV=production` | Keeps sign-in links out of the log and sends the session cookie only over HTTPS |
+| `BASE_URL` | Used in magic links and invite emails — must be the public HTTPS URL. On `http://`, browsers drop the session cookie and nobody stays signed in |
 | `SMTP_*` | Email delivery is required for magic link login |
 
 > **Data persistence:** all state lives under `/data` (SQLite DB + uploads). Mount a volume there — losing it means losing all events and RSVPs.
@@ -397,6 +433,44 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
+```
+
+### 🩺 Troubleshooting
+
+Read the log first: `docker compose logs openrsvp`. The commands below are for Docker Compose. With `docker run`, use `docker exec openrsvp openrsvp …`.
+
+**The sign-in email does not arrive.** Send yourself a test:
+
+```bash
+docker compose exec openrsvp openrsvp test-email you@example.com
+```
+
+It shows the settings in effect and says what went wrong. Common causes:
+
+| Cause | Fix |
+|-------|-----|
+| `SMTP_HOST` is `localhost`, which inside a container means the container itself | Set it to the name of your mail server |
+| Wrong port | Port 465 uses TLS from the start, port 587 switches to it. Many hosting providers block port 25 |
+| Wrong password | Gmail, iCloud and others need an app password. In a compose file, write `$` as `$$` |
+| Sender refused | `SMTP_FROM` must be an address that your account may send from |
+| The settings have no effect | Changes need `docker compose up -d`. The `docker-compose.yml` of this repository ignores SMTP settings in `.env`: it sends all email to http://localhost:8025 |
+
+**Sign in without email.** This prints a link that works once. It also opens an account if there is none:
+
+```bash
+docker compose exec openrsvp openrsvp signin-link you@example.com
+```
+
+Only people who can run commands on the server can do this. With `ENV=production`, sign-in links never appear in the log or on a page.
+
+**You are signed out right after signing in, or the page says that it was opened over http://.** With `ENV=production`, browsers keep the session cookie only over HTTPS. Set up a [reverse proxy](#reverse-proxy-nginx) with a certificate, set `BASE_URL` to the `https://` address and open the site there. To try OpenRSVP on your own network without HTTPS, set `ENV=development`. It writes the sign-in links to the log, so do not use it for a site on the internet.
+
+**The links in emails lead to the wrong address.** Set `BASE_URL` to the address that you type into the browser, with `https://` at the start and the port if there is one.
+
+**The container restarts again and again, and the log says "unable to open database file".** OpenRSVP cannot write to `/data`. This happens with a folder such as `./data:/data`. Give the folder to the user of the container:
+
+```bash
+docker compose run --rm --user root --entrypoint chown openrsvp -R openrsvp:openrsvp /data
 ```
 
 ### 💬 Feedback
@@ -457,6 +531,40 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 ## 📝 Changelog
 
+### v1.8.7 (unreleased)
+
+**First start and sign-in:**
+- `docker compose up` failed on a new machine, because the compose file needed a network that nothing created. It now works, also with PostgreSQL
+- The sign-in page asked people to check their email even when no email was sent (#16). It now says that the email failed, and the log names the setting to change, also at startup
+- New command `openrsvp test-email <address>` sends a test email and says what went wrong. New command `openrsvp signin-link <address>` prints a sign-in link, for a server without working email. In Docker, run them with `docker exec`
+- After a sign-in, a late answer to an earlier request could sign the person out again (#5)
+- With `ENV=production`, browsers do not keep a sign-in over `http://`. The site now says so and does not use up the link
+- `BASE_URL` may end with a slash
+
+**Guests:**
+- Organizers can add guests by hand or from a pasted list, without a CSV file (#13)
+- A guest import checks every row on the server, and reports a repeated phone number as a duplicate
+- Guests are matched by email in any letter case. An invited `Ana@example.com` was able to reply a second time as `ana@example.com`
+
+**Invitation page:**
+- Guests now see the description of the event. Before, no page showed it
+- Every invitation card is readable in the light and the dark theme, with any colors or photo (#6). The other parts of the guest pages are too
+- Organizers can turn off the emojis and decorations of a card (#6)
+- When an event is full, the closed answer is no longer selected
+- The event page fits on a phone
+
+**Data safety:**
+- An upgrade that was interrupted or failed was skipped at the next start, and tables were missing without an error. Each migration now commits together with its version. A skipped one runs at the next start if that is safe. If not, the server changes nothing, stops and says what to do
+- Changing or deleting an event was able to delete an image that a copy of the event still showed
+- Deleted events were never erased. They are now, with their files, after the retention period of the event
+- Expired sessions and sign-in links are erased every hour. Deleting an account also deletes its images
+
+**Upgrade notes:**
+- **Make a backup first.** v1.8.6 does not start with a database that this version has used
+- The first start erases events that were deleted long ago, as the retention setting promises
+- `docker-compose.yml` no longer uses the external network `openrsvp-net`. If your reverse proxy reaches OpenRSVP through that network, add the override that is described at the top of the file
+- An unknown command-line argument now stops the program
+
 ### v1.8.6 (2026-12-25)
 
 **Security:**
@@ -480,7 +588,7 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 - An invitation link in a messaging app showed the slogan of OpenRSVP. It now shows the name, date and place of the event with a picture of its card. Personal `/r/` links show nothing about the guest. Links to unknown events answer `404`, and invitations ask search engines not to list them
 
 **Upgrade notes:**
-- Migration 32 adds the `notification_outbox` table. If you go back to v1.8.5, messages that still wait there are not sent
+- Migration 32 adds the `notification_outbox` table. v1.8.5 does not start with a database that v1.8.6 has used. To go back, restore the backup you made before the upgrade
 - New setting `NOTIFICATION_WORKERS` (default `5`)
 
 **Tests:**

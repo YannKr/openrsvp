@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { hexColor, luminance, mix, readable } from '#lib/utils/contrast.js';
+
 	interface Props {
 		templateId: string;
 		heading: string;
@@ -61,110 +63,177 @@
 	}
 	const backgroundImage = $derived(sanitizeBackgroundURL(parsedCustomData?.backgroundImage));
 
-	const isDarkTemplate = $derived(templateId === 'chalkboard');
+	// Hosts can turn the emojis and other decorations off. Cards saved before
+	// the switch existed keep them.
+	const showDecorations = $derived(parsedCustomData?.decorations !== false);
 
-	const templateConfig = $derived.by(() => {
-		switch (templateId) {
-			case 'balloon-party':
-				return {
-					wrapperClass: 'balloon-party',
-					decorBefore: '\u{1F388}',
-					decorAfter: '\u{1F389}',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#ea580c'}22, ${secondaryColor || '#d97706'}22)`,
-					borderColor: primaryColor || '#ea580c',
-					accentColor: secondaryColor || '#d97706'
-				};
-			case 'confetti':
-				return {
-					wrapperClass: 'confetti',
-					decorBefore: '\u{1F38A}',
-					decorAfter: '\u{1F38A}',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#E54666'}11, ${secondaryColor || '#f472b6'}11, ${primaryColor || '#E54666'}11)`,
-					borderColor: primaryColor || '#E54666',
-					accentColor: secondaryColor || '#f472b6'
-				};
-			case 'unicorn-magic':
-				return {
-					wrapperClass: 'unicorn-magic',
-					decorBefore: '\u{2728}',
-					decorAfter: '\u{1F984}',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#a855f7'}22, ${secondaryColor || '#ec4899'}22)`,
-					borderColor: primaryColor || '#a855f7',
-					accentColor: secondaryColor || '#ec4899'
-				};
-			case 'superhero':
-				return {
-					wrapperClass: 'superhero',
-					decorBefore: '\u{26A1}',
-					decorAfter: '\u{1F4A5}',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#ef4444'}22, ${secondaryColor || '#3b82f6'}22)`,
-					borderColor: primaryColor || '#ef4444',
-					accentColor: secondaryColor || '#3b82f6'
-				};
-			case 'garden-picnic':
-				return {
-					wrapperClass: 'garden-picnic',
-					decorBefore: '\u{1F33F}',
-					decorAfter: '\u{1F338}',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#22c55e'}22, ${secondaryColor || '#a3e635'}22)`,
-					borderColor: primaryColor || '#22c55e',
-					accentColor: secondaryColor || '#a3e635'
-				};
-			case 'elegant-affair':
-				return {
-					wrapperClass: 'elegant-affair',
-					decorBefore: '\u{1F48E}',
-					decorAfter: '\u{1F48E}',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#E54666'}08, ${secondaryColor || '#d4a574'}08)`,
-					borderColor: primaryColor || '#E54666',
-					accentColor: secondaryColor || '#d4a574'
-				};
-			case 'clean-minimal':
-				return {
-					wrapperClass: 'clean-minimal',
-					decorBefore: '',
-					decorAfter: '',
-					bgGradient: '#ffffff',
-					borderColor: primaryColor || '#E7E5E4',
-					accentColor: secondaryColor || '#E54666'
-				};
-			case 'tropical-vibes':
-				return {
-					wrapperClass: 'tropical-vibes',
-					decorBefore: '\u{1F334}',
-					decorAfter: '\u{1F334}',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#f97316'}15, ${secondaryColor || '#fbbf24'}15)`,
-					borderColor: primaryColor || '#f97316',
-					accentColor: secondaryColor || '#fbbf24'
-				};
-			case 'vintage-retro':
-				return {
-					wrapperClass: 'vintage-retro',
-					decorBefore: '\u{1F4F7}',
-					decorAfter: '\u{1F4F7}',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#92400e'}0a, ${secondaryColor || '#d97706'}0a)`,
-					borderColor: primaryColor || '#92400e',
-					accentColor: secondaryColor || '#d97706'
-				};
-			case 'chalkboard':
-				return {
-					wrapperClass: 'chalkboard',
-					decorBefore: '\u{270D}',
-					decorAfter: '\u{270D}',
-					bgGradient: '#1C1917',
-					borderColor: primaryColor || '#44403C',
-					accentColor: secondaryColor || '#A8A29E'
-				};
-			default:
-				return {
-					wrapperClass: 'default-template',
-					decorBefore: '',
-					decorAfter: '',
-					bgGradient: `linear-gradient(135deg, ${primaryColor || '#E54666'}22, ${secondaryColor || '#f472b6'}22)`,
-					borderColor: primaryColor || '#E54666',
-					accentColor: secondaryColor || '#f472b6'
-				};
+	interface Look {
+		// The template's own colours, for a card without colours of its own.
+		primary: string;
+		secondary: string;
+		emojis?: [string, string];
+		dark?: boolean;
+		angle?: number;
+		// Colours washed over the card from one side to the other, and how much.
+		tints?: (p: string, s: string) => [color: string, amount: number][];
+		heading?: (p: string, s: string) => string[];
+		title?: string;
+		details?: string;
+		body?: string;
+		footer?: string;
+		icon?: string;
+	}
+
+	// An invitation is an object with its own colours, like one made of paper:
+	// it looks the same in the light and the dark theme. So nothing here may
+	// use the theme's --color-* variables or let the page shine through.
+	const PAPER = '#ffffff';
+	const SLATE = '#1c1917';
+
+	const defaultLook: Look = {
+		primary: '#E54666',
+		secondary: '#f472b6',
+		tints: (p, s) => [[p, 0.13], [s, 0.13]]
+	};
+
+	const looks: Record<string, Look> = {
+		'balloon-party': {
+			primary: '#ea580c',
+			secondary: '#d97706',
+			emojis: ['\u{1F388}', '\u{1F389}'],
+			tints: (p, s) => [[p, 0.13], [s, 0.13]]
+		},
+		confetti: {
+			primary: '#E54666',
+			secondary: '#f472b6',
+			emojis: ['\u{1F38A}', '\u{1F38A}'],
+			tints: (p, s) => [[p, 0.07], [s, 0.07], [p, 0.07]],
+			heading: (p, s) => [p, s]
+		},
+		'unicorn-magic': {
+			primary: '#a855f7',
+			secondary: '#ec4899',
+			emojis: ['\u{2728}', '\u{1F984}'],
+			tints: () => [['#a855f7', 0.13], ['#ec4899', 0.13], ['#c084fc', 0.13]],
+			heading: () => ['#a855f7', '#ec4899', '#c084fc']
+		},
+		superhero: {
+			primary: '#ef4444',
+			secondary: '#3b82f6',
+			emojis: ['\u{26A1}', '\u{1F4A5}'],
+			tints: () => [['#ef4444', 0.07], ['#3b82f6', 0.07]]
+		},
+		'garden-picnic': {
+			primary: '#22c55e',
+			secondary: '#a3e635',
+			emojis: ['\u{1F33F}', '\u{1F338}'],
+			angle: 180,
+			tints: () => [['#22c55e', 0.05], ['#a3e635', 0.07], ['#22c55e', 0.05]],
+			heading: () => ['#166534']
+		},
+		'elegant-affair': {
+			primary: '#E54666',
+			secondary: '#d4a574',
+			emojis: ['\u{1F48E}', '\u{1F48E}'],
+			tints: (p, s) => [[p, 0.03], [s, 0.03]]
+		},
+		'clean-minimal': {
+			primary: '#E7E5E4',
+			secondary: '#E54666',
+			heading: () => ['#1C1917'],
+			details: '#78716C'
+		},
+		'tropical-vibes': {
+			primary: '#f97316',
+			secondary: '#fbbf24',
+			emojis: ['\u{1F334}', '\u{1F334}'],
+			tints: (p, s) => [[p, 0.08], [s, 0.08]]
+		},
+		'vintage-retro': {
+			primary: '#92400e',
+			secondary: '#d97706',
+			emojis: ['\u{1F4F7}', '\u{1F4F7}'],
+			tints: (p, s) => [[p, 0.04], [s, 0.04]],
+			details: '#92400e',
+			body: '#78350f'
+		},
+		chalkboard: {
+			primary: '#44403C',
+			secondary: '#A8A29E',
+			emojis: ['\u{270D}', '\u{270D}'],
+			dark: true,
+			heading: () => ['#F5F5F4'],
+			title: '#D6D3D1',
+			details: '#A8A29E',
+			body: '#E7E5E4',
+			footer: '#A8A29E',
+			icon: '#A8A29E'
 		}
+	};
+
+	const look = $derived(Object.hasOwn(looks, templateId) ? looks[templateId] : defaultLook);
+	const wrapperClass = $derived(look === defaultLook ? 'default-template' : templateId);
+
+	// Small dots that can lie behind the text, at their most opaque.
+	const confettiColors = ['#E54666', '#f472b6', '#f59e0b', '#10b981', '#3b82f6', '#ef4444'];
+	const dots = $derived.by((): [colors: string[], opacity: number] => {
+		if (!showDecorations) return [[], 0];
+		if (templateId === 'confetti') return [confettiColors, 0.45];
+		if (templateId === 'unicorn-magic') return [['#fbbf24'], 1];
+		if (templateId === 'chalkboard') return [['#fafaf9'], 0.16];
+		return [[], 0];
+	});
+
+	// A random place for dot i, each in its own cell of a grid: two dots on top of
+	// each other would hide more of the paper than one may.
+	function place(i: number, columns: number, rows: number): string {
+		const left = ((i % columns) + Math.random() * 0.75) / columns;
+		const top = (Math.floor(i / columns) + Math.random() * 0.75) / rows;
+		return `left: ${left * 100}%; top: ${top * 100}%;`;
+	}
+
+	// WCAG AA asks 3:1 for large text and icons and 4.5:1 for other text. The
+	// little extra covers the browser's rounding of gradients.
+	const LARGE = 3.1;
+	const SMALL = 4.6;
+
+	// Hosts may pick any colour, a white heading on a white card included, and
+	// any photo. A colour that cannot be read is moved towards black (white on
+	// the chalkboard) just far enough. The server does the same for the picture
+	// in link previews.
+	const colors = $derived.by(() => {
+		const primary = hexColor(primaryColor, look.primary);
+		const secondary = hexColor(secondaryColor, look.secondary);
+		const paper = look.dark ? SLATE : PAPER;
+		const end = look.dark ? '#ffffff' : '#000000';
+
+		const tints = look.tints?.(primary, secondary) ?? [[paper, 0], [paper, 0]];
+		const wash = tints.map(([c, amount]) => mix(paper, c, amount));
+
+		// The hardest photo to read on is a black one, or a white one on the
+		// chalkboard, seen through the veil that lies over it.
+		const veil = look.dark ? 0.88 : 0.85;
+		const behind = backgroundImage ? [mix(look.dark ? '#ffffff' : '#000000', paper, veil)] : [...wash];
+		const [dotColors, opacity] = dots;
+		behind.push(...behind.flatMap((bg) => dotColors.map((c) => mix(bg, c, opacity))));
+		// Only the hardest one matters: the darkest, or the lightest for light text.
+		behind.sort((a, b) => (luminance(a) - luminance(b)) * (look.dark ? -1 : 1));
+		const text = (c: string, ratio = SMALL) => readable(c, [behind[0]], ratio, end);
+
+		const heading = (look.heading?.(primary, secondary) ?? [primary]).map((c) => text(c, LARGE));
+		return {
+			primary,
+			secondary,
+			background: `linear-gradient(${look.angle ?? 135}deg, ${wash.join(', ')})`,
+			veil: `color-mix(in srgb, ${paper} ${veil * 100}%, transparent)`,
+			heading: heading[0],
+			headingGradient: heading.length > 1 ? `linear-gradient(135deg, ${heading.join(', ')})` : 'none',
+			title: text(look.title ?? '#44403C'),
+			details: text(look.details ?? '#44403C'),
+			body: text(look.body ?? '#44403C'),
+			footer: text(look.footer ?? '#78716C'),
+			icon: text(look.icon ?? secondary, LARGE)
+		};
 	});
 
 	function formatDate(dateStr: string): string {
@@ -188,13 +257,19 @@
 </script>
 
 <div
-	class="invite-card {templateConfig.wrapperClass}"
+	class="invite-card {wrapperClass}"
 	style="
-		--primary: {primaryColor || '#E54666'};
-		--secondary: {secondaryColor || '#f472b6'};
-		--card-bg: {templateConfig.bgGradient};
-		--border-color: {templateConfig.borderColor};
-		--accent-color: {templateConfig.accentColor};
+		--primary: {colors.primary};
+		--secondary: {colors.secondary};
+		--card-bg: {colors.background};
+		--veil: {colors.veil};
+		--heading: {colors.heading};
+		--heading-gradient: {colors.headingGradient};
+		--title: {colors.title};
+		--details: {colors.details};
+		--body: {colors.body};
+		--footer: {colors.footer};
+		--icon: {colors.icon};
 		--card-font: {font || 'inherit'};
 	"
 >
@@ -205,19 +280,18 @@
 			style="background-image: url({backgroundImage});"
 			aria-hidden="true"
 		></div>
-		<div class="bg-image-overlay" class:bg-image-overlay-dark={isDarkTemplate} aria-hidden="true"></div>
+		<div class="bg-image-overlay" aria-hidden="true"></div>
 	{/if}
 
 	<!-- Template decorations -->
-	{#if templateId === 'confetti'}
+	{#if showDecorations && templateId === 'confetti'}
 		<div class="confetti-dots" aria-hidden="true">
 			{#each Array(20) as _, i}
 				<span
 					class="confetti-dot"
 					style="
-						left: {Math.random() * 100}%;
-						top: {Math.random() * 100}%;
-						background: {['#E54666', '#f472b6', '#f59e0b', '#10b981', '#3b82f6', '#ef4444'][i % 6]};
+						{place(i, 4, 5)}
+						background: {confettiColors[i % 6]};
 						animation-delay: {Math.random() * 2}s;
 						width: {4 + Math.random() * 6}px;
 						height: {4 + Math.random() * 6}px;
@@ -227,7 +301,7 @@
 		</div>
 	{/if}
 
-	{#if templateId === 'unicorn-magic'}
+	{#if showDecorations && templateId === 'unicorn-magic'}
 		<div class="sparkle-container" aria-hidden="true">
 			{#each Array(8) as _, i}
 				<span
@@ -242,7 +316,7 @@
 		</div>
 	{/if}
 
-	{#if templateId === 'garden-picnic'}
+	{#if showDecorations && templateId === 'garden-picnic'}
 		<div class="garden-decor-top" aria-hidden="true">
 			<span class="leaf leaf-1">{'\u{1F33F}'}</span>
 			<span class="leaf leaf-2">{'\u{1F340}'}</span>
@@ -255,7 +329,7 @@
 		</div>
 	{/if}
 
-	{#if templateId === 'tropical-vibes'}
+	{#if showDecorations && templateId === 'tropical-vibes'}
 		<div class="wave-decor" aria-hidden="true">
 			<span class="wave wave-1">{'\u{1F30A}'}</span>
 			<span class="wave wave-2">{'\u{1F30A}'}</span>
@@ -263,17 +337,16 @@
 		</div>
 	{/if}
 
-	{#if templateId === 'chalkboard'}
+	{#if showDecorations && templateId === 'chalkboard'}
 		<div class="chalk-dots" aria-hidden="true">
 			{#each Array(12) as _, i}
 				<span
 					class="chalk-dot"
 					style="
-						left: {Math.random() * 100}%;
-						top: {Math.random() * 100}%;
+						{place(i, 3, 4)}
 						width: {2 + Math.random() * 3}px;
 						height: {2 + Math.random() * 3}px;
-						opacity: {0.1 + Math.random() * 0.15};
+						opacity: {0.08 + Math.random() * 0.08};
 					"
 				></span>
 			{/each}
@@ -282,14 +355,14 @@
 
 	<!-- Card header -->
 	<div class="card-header">
-		{#if templateConfig.decorBefore}
-			<span class="decor-emoji decor-left" aria-hidden="true">{templateConfig.decorBefore}</span>
+		{#if showDecorations && look.emojis}
+			<span class="decor-emoji decor-left" aria-hidden="true">{look.emojis[0]}</span>
 		{/if}
 		<h1 class="card-heading" style="font-family: {font || 'inherit'}">
 			{heading || eventTitle}
 		</h1>
-		{#if templateConfig.decorAfter}
-			<span class="decor-emoji decor-right" aria-hidden="true">{templateConfig.decorAfter}</span>
+		{#if showDecorations && look.emojis}
+			<span class="decor-emoji decor-right" aria-hidden="true">{look.emojis[1]}</span>
 		{/if}
 	</div>
 
@@ -337,7 +410,8 @@
 		position: relative;
 		overflow: hidden;
 		background: var(--card-bg);
-		border: 2px solid var(--border-color);
+		border: 2px solid var(--primary);
+		overflow-wrap: break-word;
 		border-radius: 1.5rem;
 		padding: 2.5rem 2rem;
 		text-align: center;
@@ -358,11 +432,8 @@
 	.bg-image-overlay {
 		position: absolute;
 		inset: 0;
-		background: rgba(255, 255, 255, 0.85);
+		background: var(--veil);
 		z-index: 0;
-	}
-	.bg-image-overlay-dark {
-		background: rgba(28, 25, 23, 0.88);
 	}
 
 	/* Balloon Party */
@@ -372,7 +443,6 @@
 		border-radius: 2rem;
 	}
 	.balloon-party .card-heading {
-		color: var(--primary);
 		font-size: 2rem;
 		font-weight: 800;
 		letter-spacing: -0.025em;
@@ -397,18 +467,17 @@
 	.confetti-dot {
 		position: absolute;
 		border-radius: 50%;
-		opacity: 0.4;
+		opacity: 0.3;
 		animation: confetti-float 3s ease-in-out infinite;
 	}
 	@keyframes confetti-float {
-		0%, 100% { transform: translateY(0) rotate(0deg); opacity: 0.4; }
-		50% { transform: translateY(-8px) rotate(180deg); opacity: 0.7; }
+		0%, 100% { transform: translateY(0) rotate(0deg); opacity: 0.3; }
+		50% { transform: translateY(-8px) rotate(180deg); opacity: 0.45; }
 	}
 	.confetti .card-heading {
-		color: var(--primary);
 		font-size: 2rem;
 		font-weight: 800;
-		background: linear-gradient(135deg, var(--primary), var(--secondary));
+		background: var(--heading-gradient);
 		-webkit-background-clip: text;
 		-webkit-text-fill-color: transparent;
 		background-clip: text;
@@ -418,13 +487,12 @@
 	.unicorn-magic {
 		border-color: var(--primary);
 		border-width: 2px;
-		background: linear-gradient(135deg, #a855f722, #ec489922, #c084fc22);
 		box-shadow: 0 0 30px #a855f733, 0 0 60px #ec489911;
 	}
 	.unicorn-magic .card-heading {
 		font-size: 2rem;
 		font-weight: 800;
-		background: linear-gradient(135deg, #a855f7, #ec4899, #c084fc);
+		background: var(--heading-gradient);
 		-webkit-background-clip: text;
 		-webkit-text-fill-color: transparent;
 		background-clip: text;
@@ -453,12 +521,10 @@
 		border-color: var(--primary);
 		border-radius: 0.5rem;
 		box-shadow: 4px 4px 0 var(--secondary);
-		background: linear-gradient(135deg, #ef444411, #3b82f611);
 	}
 	.superhero .card-heading {
 		font-size: 2.25rem;
 		font-weight: 900;
-		color: var(--primary);
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		text-shadow: 2px 2px 0 var(--secondary);
@@ -472,12 +538,10 @@
 		border-color: var(--primary);
 		border-width: 2px;
 		border-radius: 2rem;
-		background: linear-gradient(180deg, #22c55e0d, #a3e63511, #22c55e0d);
 	}
 	.garden-picnic .card-heading {
 		font-size: 1.875rem;
 		font-weight: 700;
-		color: #166534;
 	}
 	.garden-decor-top, .garden-decor-bottom {
 		display: flex;
@@ -513,7 +577,6 @@
 		font-size: 2rem;
 		font-weight: 400;
 		font-style: italic;
-		color: var(--primary);
 		letter-spacing: 0.02em;
 	}
 	.elegant-affair .decor-emoji {
@@ -524,24 +587,12 @@
 	/* Clean Minimal */
 	.clean-minimal {
 		border-width: 1px;
-		border-color: var(--border-color);
 		border-radius: 0.75rem;
-		background: #ffffff;
 	}
 	.clean-minimal .card-heading {
 		font-size: 1.75rem;
 		font-weight: 600;
-		color: var(--color-neutral-900);
 		font-family: var(--font-display);
-	}
-	.clean-minimal .event-title {
-		color: var(--color-neutral-700);
-	}
-	.clean-minimal .detail-row {
-		color: var(--color-neutral-500);
-	}
-	.clean-minimal .card-body p {
-		color: var(--color-neutral-700);
 	}
 
 	/* Tropical Vibes */
@@ -553,7 +604,6 @@
 	.tropical-vibes .card-heading {
 		font-size: 2rem;
 		font-weight: 800;
-		color: var(--primary);
 	}
 	.tropical-vibes .decor-emoji {
 		font-size: 1.75rem;
@@ -580,13 +630,12 @@
 	.vintage-retro {
 		border-width: 3px;
 		border-radius: 0.25rem;
-		outline: 3px solid var(--border-color);
+		outline: 3px solid var(--primary);
 		outline-offset: 4px;
 	}
 	.vintage-retro .card-heading {
 		font-size: 1.75rem;
 		font-weight: 800;
-		color: var(--primary);
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 	}
@@ -594,44 +643,20 @@
 		font-size: 1.25rem;
 		opacity: 0.7;
 	}
-	.vintage-retro .card-body p {
-		color: #78350f;
-	}
-	.vintage-retro .detail-row {
-		color: #92400e;
-	}
 
 	/* Chalkboard */
 	.chalkboard {
 		border-style: dashed;
 		border-width: 2px;
-		border-color: var(--border-color);
 		border-radius: 0.5rem;
-		background: var(--color-neutral-900);
 	}
 	.chalkboard .card-heading {
 		font-size: 2rem;
 		font-weight: 700;
-		color: var(--color-neutral-100);
 		font-family: var(--font-display);
 	}
 	.chalkboard .decor-emoji {
 		font-size: 1.25rem;
-	}
-	.chalkboard .event-title {
-		color: var(--color-neutral-300);
-	}
-	.chalkboard .detail-row {
-		color: var(--color-neutral-400);
-	}
-	.chalkboard .detail-icon {
-		color: var(--color-neutral-400);
-	}
-	.chalkboard .card-body p {
-		color: var(--color-neutral-200);
-	}
-	.chalkboard .card-footer p {
-		color: var(--color-neutral-400);
 	}
 	.chalk-dots {
 		position: absolute;
@@ -641,14 +666,13 @@
 	.chalk-dot {
 		position: absolute;
 		border-radius: 50%;
-		background: var(--color-neutral-50);
+		background: #fafaf9;
 	}
 
 	/* Default template */
 	.default-template .card-heading {
 		font-size: 2rem;
 		font-weight: 700;
-		color: var(--primary);
 	}
 
 	/* Shared styles */
@@ -665,7 +689,10 @@
 	.card-heading {
 		line-height: 1.2;
 		margin: 0;
+		/* A word breaks only when the card itself is too narrow for it. */
+		max-width: 100%;
 		font-family: var(--font-display);
+		color: var(--heading);
 	}
 
 	.decor-emoji {
@@ -685,7 +712,7 @@
 	.event-title {
 		font-size: 1.125rem;
 		font-weight: 600;
-		color: var(--color-neutral-700);
+		color: var(--title);
 		margin: 0;
 	}
 
@@ -694,15 +721,19 @@
 		align-items: center;
 		justify-content: center;
 		gap: 0.5rem;
-		color: var(--color-neutral-700);
+		color: var(--details);
 		font-size: 0.9375rem;
+	}
+
+	.detail-row span {
+		min-width: 0;
 	}
 
 	.detail-icon {
 		width: 1.125rem;
 		height: 1.125rem;
 		flex-shrink: 0;
-		color: var(--accent-color);
+		color: var(--icon);
 	}
 
 	.card-body {
@@ -710,12 +741,12 @@
 		z-index: 1;
 		margin-bottom: 1.5rem;
 		padding: 1rem 0;
-		border-top: 1px solid color-mix(in srgb, var(--border-color) 20%, transparent);
-		border-bottom: 1px solid color-mix(in srgb, var(--border-color) 20%, transparent);
+		border-top: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
+		border-bottom: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
 	}
 
 	.card-body p {
-		color: var(--color-neutral-700);
+		color: var(--body);
 		font-size: 1rem;
 		line-height: 1.6;
 		margin: 0;
@@ -728,7 +759,7 @@
 	}
 
 	.card-footer p {
-		color: var(--color-neutral-500);
+		color: var(--footer);
 		font-size: 0.875rem;
 		font-style: italic;
 		margin: 0;

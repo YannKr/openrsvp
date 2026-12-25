@@ -203,8 +203,24 @@ func TestSendGridProvider_HealthCheck(t *testing.T) {
 	if err := NewSendGridProvider("SG.short", "s@x").HealthCheck(context.Background()); err == nil {
 		t.Fatal("short key should fail")
 	}
-	if err := NewSendGridProvider("SG.aaaaaaaaaaaaaaaaaaaa", "s@x").HealthCheck(context.Background()); err != nil {
+
+	// SendGrid itself has the last word on a key that looks right.
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer SG.aaaaaaaaaaaaaaaaaaaa" {
+			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	p := NewSendGridProvider("SG.aaaaaaaaaaaaaaaaaaaa", "s@x")
+	p.scopesURL = srv.URL
+	if err := p.HealthCheck(context.Background()); err != nil {
 		t.Fatalf("valid key should pass: %v", err)
+	}
+	status = http.StatusUnauthorized
+	if err := p.HealthCheck(context.Background()); err == nil {
+		t.Fatal("a key that SendGrid refuses should fail")
 	}
 }
 

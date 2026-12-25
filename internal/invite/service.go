@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -188,39 +186,18 @@ func (s *Service) Save(ctx context.Context, eventID string, req SaveInviteReques
 		card.CustomData = "{}"
 	}
 
-	// Clean up old background image if it changed.
-	s.cleanupOldImage(ctx, eventID, card.CustomData)
-
+	old, err := s.store.FindByEventID(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.store.Upsert(ctx, card); err != nil {
 		return nil, err
 	}
+	if old != nil {
+		s.removeReplacedImage(ctx, eventID, old.CustomData, card.CustomData)
+	}
 
 	return card, nil
-}
-
-// cleanupOldImage removes the previous background image file from disk when
-// the customData.backgroundImage value has changed or been removed.
-func (s *Service) cleanupOldImage(ctx context.Context, eventID, newCustomData string) {
-	if s.uploadsDir == "" {
-		return
-	}
-
-	old, err := s.store.FindByEventID(ctx, eventID)
-	if err != nil || old == nil {
-		return
-	}
-
-	oldURL := extractBackgroundImage(old.CustomData)
-	newURL := extractBackgroundImage(newCustomData)
-
-	if oldURL != "" && oldURL != newURL {
-		// Extract filename from URL path like /api/v1/uploads/filename.jpg
-		parts := strings.Split(oldURL, "/")
-		if len(parts) > 0 {
-			filename := parts[len(parts)-1]
-			_ = os.Remove(filepath.Join(s.uploadsDir, filename))
-		}
-	}
 }
 
 // extractBackgroundImage pulls the backgroundImage value from a customData JSON string.

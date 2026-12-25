@@ -7,8 +7,10 @@
 
 	let email = $state('');
 	let loading = $state(false);
-	let sent = $state(false);
+	let sent = $state('');
+	let failed = $state('');
 	let emailError = $state('');
+	let operatorHelp = $state(false);
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
@@ -26,10 +28,16 @@
 
 		loading = true;
 		try {
-			await api.post('/auth/magic-link', { email });
-			sent = true;
+			const result = await api.post<{ message: string }>('/auth/magic-link', { email });
+			sent = result.message;
 		} catch (err: unknown) {
-			const apiErr = err as { message?: string };
+			const apiErr = err as { error?: string; message?: string };
+			// These need more time to read than a toast gives.
+			if (apiErr.message && ['email_not_sent', 'email_refused'].includes(apiErr.error ?? '')) {
+				failed = apiErr.message;
+				operatorHelp = apiErr.error === 'email_not_sent';
+				return;
+			}
 			toast.error(apiErr.message || 'Failed to send magic link. Please try again.');
 		} finally {
 			loading = false;
@@ -72,8 +80,8 @@
 					</div>
 					<h2 class="text-lg font-semibold text-neutral-900 mb-2">Check your email</h2>
 					<p class="text-sm text-neutral-600 mb-4">
-						We sent a magic link to <strong>{email}</strong>. Click the link in the email to sign
-						in.
+						<strong class="break-all">{email}</strong><br />
+						{sent}
 					</p>
 					<p class="text-xs text-neutral-500 mb-6">
 						Did not receive the email? Check your spam folder or try again.
@@ -81,12 +89,40 @@
 					<Button
 						variant="outline"
 						onclick={() => {
-							sent = false;
+							sent = '';
 							email = '';
 						}}
 					>
 						Try a different email
 					</Button>
+				</div>
+			{:else if failed}
+				<!-- The email did not go out: nothing to wait for -->
+				<div class="text-center" role="alert">
+					<div
+						class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-error-light mb-4"
+					>
+						<svg class="h-6 w-6 text-error" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								stroke-width="2"
+								d="M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"
+							/>
+						</svg>
+					</div>
+					<h2 class="text-lg font-semibold text-neutral-900 mb-2">No email was sent</h2>
+					<p class="text-sm text-neutral-600 mb-4">
+						<strong class="break-all">{email}</strong><br />
+						{failed}
+					</p>
+					{#if operatorHelp}
+						<p class="text-sm text-neutral-600 mb-6">
+							Do you run this site? The server log says what is wrong and how to sign in without
+							email.
+						</p>
+					{/if}
+					<Button variant="outline" onclick={() => (failed = '')}>Try again</Button>
 				</div>
 			{:else}
 				<!-- Login form -->

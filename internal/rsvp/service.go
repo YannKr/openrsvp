@@ -921,6 +921,17 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 		if !security.ValidateEmail(*req.Email) {
 			return nil, validationErrorf("invalid email format")
 		}
+		// Only for a new address: guests who already share one, stored in two
+		// spellings by an older version, can still be edited.
+		if a.Email == nil || *a.Email != *req.Email {
+			taken, err := s.store.EmailTaken(ctx, eventID, *req.Email, a.ID)
+			if err != nil {
+				return nil, err
+			}
+			if taken {
+				return nil, validationErrorf("another guest already has this email")
+			}
+		}
 	}
 	if req.Phone != nil && *req.Phone != "" {
 		normalized := security.NormalizePhone(*req.Phone)
@@ -1082,10 +1093,13 @@ func (s *Service) SendRSVPLookupEmail(ctx context.Context, shareToken, email str
 	}
 
 	a, err := s.store.FindByEventAndEmail(ctx, ev.ID, email)
-	if err != nil || a == nil {
+	if err != nil || a == nil || a.Email == nil {
 		// Silently succeed to prevent email enumeration.
 		return nil
 	}
+	// The link goes to the stored address, because the request can spell it
+	// differently.
+	email = *a.Email
 
 	// Send the lookup email asynchronously.
 	if s.sendEmail != nil {

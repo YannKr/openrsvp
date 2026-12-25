@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yannkr/openrsvp/internal/auth"
+	"github.com/yannkr/openrsvp/internal/config"
 	"github.com/yannkr/openrsvp/internal/database"
+	"github.com/yannkr/openrsvp/internal/notification"
 	"github.com/yannkr/openrsvp/internal/testutil"
 )
 
@@ -179,8 +184,10 @@ func TestHandleDeleteMe_Unauthorized(t *testing.T) {
 // authTestEnv bundles the handler, store, and DB for auth handler tests.
 type authTestEnv struct {
 	handler *auth.Handler
+	service *auth.Service
 	store   *auth.Store
 	db      database.DB
+	cfg     *config.Config
 }
 
 // setupAuthHandler creates an auth handler backed by a real in-memory SQLite DB.
@@ -190,8 +197,10 @@ func setupAuthHandler(t *testing.T) *authTestEnv {
 	cfg := testutil.TestConfig()
 	store := auth.NewStore(db)
 	svc := auth.NewService(store, cfg, zerolog.Nop())
+	svc.SetEmailSender(func(context.Context, string, string, string, string) error { return nil })
+	svc.SetEmailCheck(func(context.Context) error { return nil })
 	handler := auth.NewHandler(svc, cfg, zerolog.Nop())
-	return &authTestEnv{handler: handler, store: store, db: db}
+	return &authTestEnv{handler: handler, service: svc, store: store, db: db, cfg: cfg}
 }
 
 // createSession creates a real session in the DB and returns the raw token.
@@ -214,7 +223,37 @@ func TestHandleMagicLink_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 	body := testutil.ParseJSON(t, rr)
-	assert.Contains(t, body["message"], "If an account exists")
+	assert.Contains(t, body["message"], "We sent you a sign-in link")
+
+	// With signups closed, the answer does not promise an email.
+	env.service.SetAllowSignups(false)
+	rr = testutil.DoRequest(t, env.handler.Routes(), "POST", "/magic-link", map[string]string{
+		"email": "stranger@example.com",
+	})
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Contains(t, testutil.ParseJSON(t, rr)["message"], "If an account exists")
+}
+
+func TestHandleMagicLink_EmailNotSent(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{errors.New("connection refused"), http.StatusServiceUnavailable, "email_not_sent"},
+		{&notification.PermanentError{Err: errors.New("no such user")}, http.StatusUnprocessableEntity, "email_refused"},
+	} {
+		env := setupAuthHandler(t)
+		env.service.SetEmailSender(func(context.Context, string, string, string, string) error { return tc.err })
+		rr := testutil.DoRequest(t, env.handler.Routes(), "POST", "/magic-link", map[string]string{
+			"email": "test@example.com",
+		})
+		assert.Equal(t, tc.status, rr.Code)
+		body := testutil.ParseJSON(t, rr)
+		assert.Equal(t, tc.code, body["error"])
+		assert.NotEmpty(t, body["message"])
+		assert.NotContains(t, rr.Body.String(), tc.err.Error(), "the reason is for the log only")
+	}
 }
 
 func TestHandleMagicLink_MissingEmail(t *testing.T) {
@@ -282,6 +321,49 @@ func TestHandleVerify_Success(t *testing.T) {
 	require.NotEmpty(t, cookies)
 	assert.Equal(t, "session", cookies[0].Name)
 	assert.NotEmpty(t, cookies[0].Value)
+}
+
+// With ENV=production the session cookie is Secure. On an http:// page the
+// browser drops it, so the sign-in seemed to work and the next request got 401.
+func TestHandleVerify_PlainHTTPPage(t *testing.T) {
+	for _, tc := range []struct {
+		env, origin string
+		status      int
+	}{
+		{"production", "http://192.168.1.5:8080", http.StatusBadRequest},
+		{"production", "http://rsvp.example.com", http.StatusBadRequest},
+		{"production", "https://rsvp.example.com", http.StatusOK},
+		{"production", "http://localhost:8080", http.StatusOK},
+		{"production", "http://127.0.0.1:8080", http.StatusOK},
+		{"production", "", http.StatusOK},
+		{"development", "http://192.168.1.5:8080", http.StatusOK},
+	} {
+		t.Run(tc.env+" "+tc.origin, func(t *testing.T) {
+			env := setupAuthHandler(t)
+			env.cfg.Env = tc.env
+			link, _, err := env.service.CreateSignInLink(context.Background(), "a@example.com")
+			require.NoError(t, err)
+			_, token, _ := strings.Cut(link, "token=")
+
+			verify := func(origin string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest("POST", "/verify", strings.NewReader(`{"token":"`+token+`"}`))
+				if origin != "" {
+					req.Header.Set("Origin", origin)
+				}
+				rr := httptest.NewRecorder()
+				env.handler.Routes().ServeHTTP(rr, req)
+				return rr
+			}
+			rr := verify(tc.origin)
+			require.Equal(t, tc.status, rr.Code, rr.Body.String())
+			if tc.status == http.StatusBadRequest {
+				assert.Equal(t, "insecure_connection", testutil.ParseJSON(t, rr)["error"])
+				assert.Empty(t, rr.Result().Cookies())
+				// The link is not used up.
+				assert.Equal(t, http.StatusOK, verify("https://rsvp.example.com").Code)
+			}
+		})
+	}
 }
 
 func TestHandleVerify_MissingToken(t *testing.T) {
@@ -381,6 +463,14 @@ func TestHandleMe_Success(t *testing.T) {
 	body := testutil.ParseJSON(t, rr)
 	assert.Equal(t, org.ID, body["id"])
 	assert.Equal(t, "me@example.com", body["email"])
+}
+
+// A database problem used to look like a missing session.
+func TestHandleMe_DatabaseError(t *testing.T) {
+	env := setupAuthHandler(t)
+	require.NoError(t, env.db.Close())
+	rr := testutil.DoAuthRequest(t, env.handler.Routes(), "GET", "/me", "some-token", nil)
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
 }
 
 func TestHandleMe_Unauthorized(t *testing.T) {
