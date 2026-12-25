@@ -7,21 +7,24 @@ import (
 
 // Attendee represents a person who has RSVPed to an event.
 type Attendee struct {
-	ID            string    `json:"id"`
-	EventID       string    `json:"eventId"`
-	Name          string    `json:"name"`
-	Email         *string   `json:"email,omitempty"`
-	Phone         *string   `json:"phone,omitempty"`
-	RSVPStatus    string    `json:"rsvpStatus"`
-	RSVPToken     string    `json:"rsvpToken"`
-	ContactMethod string    `json:"contactMethod"`
-	DietaryNotes  string    `json:"dietaryNotes"`
-	PlusOnes      int       `json:"plusOnes"`
-	Children      int       `json:"children"`         // children in the party of 1 + PlusOnes people
-	People        []Person  `json:"people,omitempty"` // see settleParty; empty when only the numbers are known
-	ImportSource  *string   `json:"importSource,omitempty"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	ID            string   `json:"id"`
+	EventID       string   `json:"eventId"`
+	Name          string   `json:"name"`
+	Email         *string  `json:"email,omitempty"`
+	Phone         *string  `json:"phone,omitempty"`
+	RSVPStatus    string   `json:"rsvpStatus"`
+	RSVPToken     string   `json:"rsvpToken"`
+	ContactMethod string   `json:"contactMethod"`
+	DietaryNotes  string   `json:"dietaryNotes"`
+	PlusOnes      int      `json:"plusOnes"`
+	Children      int      `json:"children"`         // children in the party of 1 + PlusOnes people
+	People        []Person `json:"people,omitempty"` // see settleParty; empty when only the numbers are known
+	// Answers has the answers of the guest by question ID, in the lists for the
+	// host. Those of the others in the party are in People.
+	Answers      map[string]string `json:"answers,omitempty"`
+	ImportSource *string           `json:"importSource,omitempty"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	UpdatedAt    time.Time         `json:"updatedAt"`
 }
 
 // PartyLabel describes the party as text, for example "2 adults, 1 child".

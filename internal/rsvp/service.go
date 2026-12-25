@@ -81,6 +81,7 @@ type GetAnswersFunc func(ctx context.Context, attendeeID string) (any, error)
 type ExportQuestionsData struct {
 	Labels            []string                     // Question labels (for CSV header columns)
 	QuestionIDs       []string                     // Question IDs in order
+	PerPerson         []bool                       // Whether each question is asked for each person in a party
 	AnswersByAttendee map[string]map[string]string // attendeeID -> questionID -> answer
 }
 
@@ -808,6 +809,25 @@ func (s *Service) ListByEvent(ctx context.Context, eventID string) ([]*Attendee,
 		attendees = []*Attendee{}
 	}
 	return attendees, nil
+}
+
+// ListWithAnswers retrieves all attendees for a given event with their answers
+// to its questions, which are nil when there are none.
+func (s *Service) ListWithAnswers(ctx context.Context, eventID string) ([]*Attendee, *ExportQuestionsData, error) {
+	attendees, err := s.ListByEvent(ctx, eventID)
+	if err != nil {
+		return nil, nil, err
+	}
+	questions, err := s.GetExportQuestions(ctx, eventID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list answers: %w", err)
+	}
+	if questions != nil {
+		for _, a := range attendees {
+			a.Answers = questions.AnswersByAttendee[a.ID]
+		}
+	}
+	return attendees, questions, nil
 }
 
 // GetStats returns aggregate RSVP statistics for an event.

@@ -107,6 +107,12 @@ func countChildren(people []Person) int {
 	return children
 }
 
+// numberedID is the ID of somebody in a party of which only the number is known.
+// It stays when the guest gives a name later, and so does the place at a table.
+func numberedID(attendeeID string, position int) string {
+	return fmt.Sprintf("%s:%d", attendeeID, position)
+}
+
 // Everyone returns each person of the party, 1 + PlusOnes in all, also when only
 // the number is known. The first one has the name and the diet note that stand
 // in the RSVP. A person without a name is "Guest of" the one who replied.
@@ -114,6 +120,9 @@ func (a *Attendee) Everyone() []Person {
 	people := slices.Clone(a.People)
 	if len(people) == 0 {
 		people = withChildren(make([]Person, 1+a.PlusOnes), a.Children)
+		for i := range people {
+			people[i].ID = numberedID(a.ID, i)
+		}
 	}
 	if people[0].Name == "" {
 		people[0].Name = a.Name
@@ -309,10 +318,14 @@ func (s *Store) loadPeople(ctx context.Context, attendees []*Attendee, where str
 func savePeople(ctx context.Context, tx database.Tx, a *Attendee, now string) error {
 	gone := "DELETE FROM party_people WHERE attendee_id = ?"
 	args := []any{a.ID}
+	// The first rows of a party keep the IDs that Everyone gave its people.
+	known := slices.ContainsFunc(a.People, func(p Person) bool { return p.ID != "" })
 	for i := range a.People {
 		p := &a.People[i]
-		if p.ID == "" {
+		if p.ID == "" && known {
 			p.ID = uuid.Must(uuid.NewV7()).String()
+		} else if p.ID == "" {
+			p.ID = numberedID(a.ID, i)
 		}
 		args = append(args, p.ID)
 	}

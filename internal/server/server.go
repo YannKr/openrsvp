@@ -27,6 +27,7 @@ import (
 	"github.com/yannkr/openrsvp/internal/question"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 	"github.com/yannkr/openrsvp/internal/scheduler"
+	"github.com/yannkr/openrsvp/internal/seating"
 	"github.com/yannkr/openrsvp/internal/security"
 	"github.com/yannkr/openrsvp/internal/stats"
 	"github.com/yannkr/openrsvp/internal/suppression"
@@ -46,6 +47,7 @@ type Server struct {
 	inviteHandler         *invite.Handler
 	messageHandler        *message.Handler
 	questionHandler       *question.Handler
+	seatingHandler        *seating.Handler
 	feedbackHandler       *feedback.Handler
 	reminderHandler       *scheduler.Handler
 	commentHandler        *comment.Handler
@@ -215,11 +217,13 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		data := &rsvp.ExportQuestionsData{
 			Labels:            make([]string, len(questions)),
 			QuestionIDs:       make([]string, len(questions)),
+			PerPerson:         make([]bool, len(questions)),
 			AnswersByAttendee: make(map[string]map[string]string),
 		}
 		for i, q := range questions {
 			data.Labels[i] = q.Label
 			data.QuestionIDs[i] = q.ID
+			data.PerPerson[i] = q.PerPerson
 		}
 		for attendeeID, answers := range answersByEvent {
 			if data.AnswersByAttendee[attendeeID] == nil {
@@ -231,6 +235,12 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		}
 		return data, nil
 	})
+
+	// Wire up seating plan layer.
+	seatingService := seating.NewService(db, func(ctx context.Context, eventID string) ([]seating.Guest, []seating.Question, error) {
+		return seatingGuests(ctx, rsvpService, eventID)
+	})
+	seatingHandler := seating.NewHandler(seatingService, authMiddleware, seating.OrganizerFromCtx(organizerFromCtx), seating.EventOwnershipChecker(checkEventOwner), logger)
 
 	// Wire up comment/guestbook layer.
 	commentStore := comment.NewStore(db)
@@ -1058,6 +1068,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		inviteHandler:         inviteHandler,
 		messageHandler:        messageHandler,
 		questionHandler:       questionHandler,
+		seatingHandler:        seatingHandler,
 		feedbackHandler:       feedbackHandler,
 		reminderHandler:       reminderHandler,
 		commentHandler:        commentHandler,
