@@ -7,6 +7,7 @@
 	import AddToCalendar from '#lib/components/ui/AddToCalendar.svelte';
 	import InviteCardPreview from '#lib/components/invite/InviteCardPreview.svelte';
 	import GuestFeedback from '#lib/components/GuestFeedback.svelte';
+	import EventDescription from '#lib/components/EventDescription.svelte';
 
 	interface RsvpData {
 		attendee: Attendee;
@@ -276,7 +277,7 @@
 	<title>Manage Your RSVP{eventData ? ` — ${eventData.title}` : ''} — OpenRSVP</title>
 </svelte:head>
 
-<div class="min-h-screen px-4 py-8 sm:py-12" style="background: linear-gradient(135deg, #FAFAF9 0%, #FFF1F3 50%, #FDE8EC 100%);">
+<div class="min-h-screen px-4 py-8 sm:py-12" style="background: linear-gradient(135deg, var(--color-neutral-50) 0%, var(--color-primary-lighter) 50%, var(--color-primary-light) 100%);">
 	<div class="max-w-lg mx-auto">
 		{#if loading}
 			<div class="flex items-center justify-center min-h-[60vh]">
@@ -324,6 +325,9 @@
 					{/if}
 				</div>
 			{/if}
+
+			<!-- Description -->
+			<EventDescription text={eventData.description} class="mb-6" />
 
 			<!-- Add to Calendar (only for attending or maybe) -->
 			{#if shareToken && (attendee.rsvpStatus === 'attending' || attendee.rsvpStatus === 'maybe')}
