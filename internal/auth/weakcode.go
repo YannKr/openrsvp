@@ -52,15 +52,17 @@ func weakSetupCode(code string) string {
 			return "it repeats itself"
 		}
 	}
-	// 123456, and also 010203 and 1a2b3c.
+	// 123456, and also 010203 and 1a2b3c: the same step again and again. One small
+	// step alone says nothing, random codes are full of them.
 	for gap := 1; gap <= 2; gap++ {
-		steps := 0
-		for i := gap; i < len(code); i++ {
-			if d := int(code[i]) - int(code[i-gap]); d >= -1 && d <= 1 {
-				steps++
+		same := 0
+		for i := 2 * gap; i < len(code); i++ {
+			d := int(code[i]) - int(code[i-gap])
+			if d >= -1 && d <= 1 && d == int(code[i-gap])-int(code[i-2*gap]) {
+				same++
 			}
 		}
-		if steps*2 >= len(code)-gap {
+		if same*2 >= len(code)-2*gap {
 			return "it follows a sequence such as 123456"
 		}
 	}
