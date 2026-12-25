@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,7 +76,7 @@ func TestSubmitNamedParty(t *testing.T) {
 	assert.Equal(t, "vegan", a.People[1].DietaryNotes)
 	assert.Equal(t, 3, a.PlusOnes)
 	assert.Equal(t, 1, a.Children)
-	assert.Equal(t, "Ben Berg (vegan), Tom (child), unnamed", a.OthersLabel())
+	assert.Equal(t, "Ben Berg (vegan), Tom (child), unnamed", a.OthersLabel(nil))
 
 	everyone := a.Everyone()
 	assert.Equal(t, "Anna", everyone[0].Name)
@@ -188,6 +189,7 @@ func TestNumbersChangeANamedParty(t *testing.T) {
 		"all children":   {UpdateRSVPRequest{Children: intPtr(4)}, []string{"*", "Ben*", "*", "Tom*"}},
 		"no children":    {UpdateRSVPRequest{Children: intPtr(0)}, []string{"", "Ben", "", "Tom"}},
 		"both":           {UpdateRSVPRequest{PlusOnes: intPtr(5), Children: intPtr(3)}, []string{"", "Ben", "", "Tom*", "*", "*"}},
+		"not the guest":  {UpdateRSVPRequest{PlusOnes: intPtr(1), Children: intPtr(1)}, []string{"", "Ben*"}},
 		"people decide":  {UpdateRSVPRequest{PlusOnes: intPtr(9), Children: intPtr(9), People: []Person{{}, {Name: "Eva"}}}, []string{"", "Eva"}},
 		"an empty list":  {UpdateRSVPRequest{People: []Person{}}, []string{"", "Ben", "", "Tom*"}},
 		"cannot come":    {UpdateRSVPRequest{RSVPStatus: strPtr("declined")}, nil},
@@ -236,6 +238,67 @@ func TestNamedPartyCapacityAndWaitlist(t *testing.T) {
 	carl = stored(t, svc, carl.ID)
 	assert.Equal(t, "attending", carl.RSVPStatus)
 	assert.Equal(t, []string{"", "Dora"}, names(carl))
+}
+
+// Turning the option off hides who is a child, but forgets it no more than a
+// client that sends only the numbers does.
+func TestUnnamedPartyKeepsChildrenThatAreNoLongerCounted(t *testing.T) {
+	svc, ev := setupParties(t, nil)
+	ctx := context.Background()
+	a := reply(t, svc, ev, "Anna", Person{}, Person{}, Person{Child: true}, Person{Child: true})
+	require.Empty(t, a.People)
+	_, err := svc.eventService.Update(ctx, ev.ID, ev.OrganizerID, event.UpdateEventRequest{ChildCountEnabled: boolPtr(false)})
+	require.NoError(t, err)
+
+	for _, step := range []struct {
+		people []Person
+		want   int
+	}{
+		{make([]Person, 4), 2},
+		{make([]Person, 5), 2},
+		{make([]Person, 1), 0},
+	} {
+		_, err = svc.UpdateByToken(ctx, a.RSVPToken, UpdateRSVPRequest{People: step.people})
+		require.NoError(t, err)
+		got := stored(t, svc, a.ID)
+		assert.Equal(t, len(step.people)-1, got.PlusOnes)
+		assert.Equal(t, step.want, got.Children, "%d people", len(step.people))
+	}
+
+	b := reply(t, svc, ev, "Olga", make([]Person, 3)...)
+	_, err = svc.store.db.ExecContext(ctx, "UPDATE attendees SET children = 1 WHERE id = ?", b.ID)
+	require.NoError(t, err)
+	_, err = svc.UpdateByToken(ctx, b.RSVPToken, UpdateRSVPRequest{People: []Person{{}, {Name: "Ben"}, {Name: "Tom"}, {Name: "Eva"}}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"", "Ben", "Tom*", "Eva"}, names(stored(t, svc, b.ID)), "who joins is not the child")
+}
+
+// A place that comes free after the start helps nobody, and an email about it
+// would be odd.
+func TestNobodyMovesUpAfterTheStart(t *testing.T) {
+	svc, ev := setupParties(t, func(r *event.CreateEventRequest) { r.MaxCapacity, r.WaitlistEnabled = intPtr(4), boolPtr(true) })
+	ctx := context.Background()
+	anna := reply(t, svc, ev, "Anna", Person{}, Person{Name: "Ben"}, Person{Name: "Tom"})
+	olga := reply(t, svc, ev, "Olga")
+	carl := reply(t, svc, ev, "Carl")
+	require.Equal(t, "waitlisted", carl.RSVPStatus)
+	start := func(at time.Time) {
+		_, err := svc.store.db.ExecContext(ctx, "UPDATE events SET event_date = ? WHERE id = ?", at.UTC().Format(time.RFC3339), ev.ID)
+		require.NoError(t, err)
+	}
+
+	start(time.Now().Add(-time.Hour))
+	_, err := svc.UpdateByToken(ctx, anna.RSVPToken, UpdateRSVPRequest{PlusOnes: intPtr(1)})
+	require.NoError(t, err)
+	_, err = svc.UpdateAttendeeAsOrganizer(ctx, ev.ID, anna.ID, OrganizerUpdateAttendeeRequest{PlusOnes: intPtr(0)})
+	require.NoError(t, err)
+	require.NoError(t, svc.RemoveAttendee(ctx, ev.ID, olga.ID))
+	assert.Equal(t, "waitlisted", stored(t, svc, carl.ID).RSVPStatus)
+
+	start(time.Now().Add(time.Hour))
+	_, err = svc.UpdateByToken(ctx, anna.RSVPToken, UpdateRSVPRequest{RSVPStatus: strPtr("declined")})
+	require.NoError(t, err)
+	assert.Equal(t, "attending", stored(t, svc, carl.ID).RSVPStatus)
 }
 
 // The public guest list shows what it always did.

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import type { EventQuestion } from '#lib/types/index.js';
-	import { maxPartySize, newMember, partyLabel, type PartyMember } from '#lib/utils/party.js';
+	import { maxPartySize, newMember, partyLabel, questionsFor, type PartyMember } from '#lib/utils/party.js';
 	import QuestionRenderer from '#lib/components/questions/QuestionRenderer.svelte';
 
 	interface Props {
@@ -136,7 +136,7 @@
 					{#if i === 0}
 						<QuestionRenderer {questions} bind:answers idPrefix="{idPrefix}-{member.key}" />
 					{:else}
-						<QuestionRenderer {questions} bind:answers={member.answers} idPrefix="{idPrefix}-{member.key}" />
+						<QuestionRenderer questions={questionsFor(member, questions)} bind:answers={member.answers} idPrefix="{idPrefix}-{member.key}" />
 					{/if}
 				{/if}
 

@@ -221,19 +221,49 @@ func (s *Service) Reorder(ctx context.Context, eventID string, orderedIDs []stri
 // ValidateAnswers checks answers against the event's questions without
 // storing anything. Callers run it before they persist the attendee, so a
 // rejected submission leaves no row behind. The errors are validation errors.
-func (s *Service) ValidateAnswers(ctx context.Context, eventID string, answers map[string]string) error {
+//
+// The attendee ID is empty for a new guest. For any other, the stored answers
+// count for the questions that answers leaves out. A guest who does not come
+// can leave out the required ones too.
+func (s *Service) ValidateAnswers(ctx context.Context, attendeeID, eventID string, answers map[string]string, coming bool) error {
 	questions, err := s.store.FindByEventID(ctx, eventID)
 	if err != nil {
 		return fmt.Errorf("get questions: %w", err)
 	}
-	return checkAnswers(questions, answers)
+	stored := map[string]string{}
+	if attendeeID != "" {
+		before, err := s.store.FindAnswersByAttendeeID(ctx, attendeeID)
+		if err != nil {
+			return fmt.Errorf("get answers: %w", err)
+		}
+		for _, a := range before {
+			stored[a.QuestionID] = a.Answer
+		}
+	}
+	if coming {
+		for _, q := range questions {
+			answer, sent := answers[q.ID]
+			if !sent {
+				answer = stored[q.ID]
+			}
+			if q.Required && !answered(q, answer) {
+				return missingAnswer(q)
+			}
+		}
+	}
+	return checkAnswers(questions, answers, stored)
 }
 
 // CheckPersonAnswers checks the answers for the other people in a party, one map
 // for each of them, against the questions that are asked for each person. It
 // returns the maps without the answers to other or deleted questions. A nil map
 // means that this person's answers were not sent, and stays nil.
-func (s *Service) CheckPersonAnswers(ctx context.Context, eventID string, people []map[string]string) ([]map[string]string, error) {
+//
+// For somebody who was in the party before, stored has the answers so far, and
+// nil for somebody new. With required, the required questions need an answer,
+// but one that was missing before may stay so: the guest who changes something
+// else may not know it.
+func (s *Service) CheckPersonAnswers(ctx context.Context, eventID string, people, stored []map[string]string, required bool) ([]map[string]string, error) {
 	questions, err := s.store.FindByEventID(ctx, eventID)
 	if err != nil {
 		return nil, fmt.Errorf("get questions: %w", err)
@@ -245,7 +275,12 @@ func (s *Service) CheckPersonAnswers(ctx context.Context, eventID string, people
 		if answers == nil {
 			continue
 		}
-		if err := checkAnswers(questions, answers); err != nil {
+		for _, q := range questions {
+			if required && q.Required && !answered(q, answers[q.ID]) && (stored[i] == nil || answered(q, stored[i][q.ID])) {
+				return nil, missingAnswer(q)
+			}
+		}
+		if err := checkAnswers(questions, answers, stored[i]); err != nil {
 			return nil, err
 		}
 		checked[i] = map[string]string{}
@@ -258,31 +293,39 @@ func (s *Service) CheckPersonAnswers(ctx context.Context, eventID string, people
 	return checked, nil
 }
 
-func checkAnswers(questions []*Question, answers map[string]string) error {
+// answered reports whether answer says anything. A guest who unchecks the last
+// box of a question sends an empty list.
+func answered(q *Question, answer string) bool {
+	answer = strings.TrimSpace(answer)
+	if q.Type == "checkbox" {
+		var selected []string
+		if json.Unmarshal([]byte(answer), &selected) == nil {
+			return len(selected) > 0
+		}
+	}
+	return answer != ""
+}
+
+func missingAnswer(q *Question) error {
+	return errcode.Validationf("answer required for question: %s", q.Label)
+}
+
+// checkAnswers checks that each answer fits its question. It accepts one that is
+// stored already, because the host may have changed the options since.
+func checkAnswers(questions []*Question, answers, stored map[string]string) error {
 	// Build a lookup map of question ID -> question.
 	questionMap := make(map[string]*Question, len(questions))
 	for _, q := range questions {
 		questionMap[q.ID] = q
 	}
 
-	// Check required questions are answered. Somebody who does not come leaves out
-	// what is asked for each person.
-	for _, q := range questions {
-		if q.Required {
-			answer, provided := answers[q.ID]
-			if q.PerPerson && !provided {
-				continue
-			}
-			if !provided || strings.TrimSpace(answer) == "" {
-				return errcode.Validationf("answer required for question: %s", q.Label)
-			}
-		}
-	}
-
 	for questionID, answer := range answers {
 		q, exists := questionMap[questionID]
 		if !exists {
 			// Skip answers for unknown questions (they may have been deleted).
+			continue
+		}
+		if before, ok := stored[questionID]; ok && before == answer {
 			continue
 		}
 
@@ -326,9 +369,10 @@ func checkAnswers(questions []*Question, answers map[string]string) error {
 }
 
 // ValidateAndSaveAnswers validates answers against the event's questions and
-// persists them.
+// persists them. It takes an incomplete set: ValidateAnswers is what asks for the
+// required ones, before the attendee is stored.
 func (s *Service) ValidateAndSaveAnswers(ctx context.Context, attendeeID, eventID string, answers map[string]string) error {
-	if err := s.ValidateAnswers(ctx, eventID, answers); err != nil {
+	if err := s.ValidateAnswers(ctx, attendeeID, eventID, answers, false); err != nil {
 		return err
 	}
 

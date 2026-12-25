@@ -308,8 +308,8 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	if ev.ChildCountEnabled {
 		header = append(header, "Adults", "Children")
 	}
-	// The diet notes of the others would otherwise be missing without a hint.
-	othersColumn := ev.NamedGuestsEnabled || slices.ContainsFunc(attendees, func(a *Attendee) bool { return a.OthersLabel() != "" })
+	// The diet notes and the answers of the others would otherwise be missing without a hint.
+	othersColumn := ev.NamedGuestsEnabled || slices.ContainsFunc(attendees, func(a *Attendee) bool { return a.OthersLabel(nil) != "" })
 	if othersColumn {
 		header = append(header, "Others in Party")
 	}
@@ -351,7 +351,7 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 			row = append(row, strconv.Itoa(adults), strconv.Itoa(a.Children))
 		}
 		if othersColumn {
-			row = append(row, DefangCSVCell(a.OthersLabel()))
+			row = append(row, DefangCSVCell(a.OthersLabel(exportData)))
 		}
 
 		// Append question answer columns.

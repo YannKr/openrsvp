@@ -262,7 +262,8 @@
 			if (eventData?.childCountEnabled && !declined) {
 				payload.children = childCount;
 			}
-			if (Object.keys(answers).length > 0) {
+			// Sent also when empty: that tells the server that the guest saw the questions.
+			if (eventQuestions.length > 0) {
 				payload.answers = answers;
 			}
 			if (namesAsked && !declined) {
@@ -697,7 +698,7 @@
 
 						<!-- Custom Questions -->
 						{#if partyQuestions.length > 0}
-							<QuestionRenderer questions={partyQuestions} bind:answers />
+							<QuestionRenderer questions={partyQuestions} bind:answers optional={rsvpStatus === 'declined'} />
 						{/if}
 
 						<!-- Error -->
