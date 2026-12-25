@@ -32,7 +32,7 @@ func setup(t *testing.T, guests int) *env {
 	t.Helper()
 	db := testutil.NewTestDB(t)
 	if db.Dialect() == "postgres" {
-		db.Underlying().SetMaxOpenConns(25) // as in production
+		db.Underlying().SetMaxOpenConns(8) // enough for races; the server of the tests takes 100 in all
 	}
 	e := &env{t: t, db: db, svc: signup.NewService(db, nil), guests: rsvp.NewStore(db)}
 	e.exec("INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES ('o', 'o@example.com', '', '2030-01-01T00:00:00Z', '2030-01-01T00:00:00Z')")
