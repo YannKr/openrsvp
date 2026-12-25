@@ -44,7 +44,7 @@ type player struct {
 	db         *sql.DB
 	uploads    string
 	mail       *MailServer
-	mailFails  bool // from "mail down" or "mail refuses" to "mail up"
+	mailFails  bool                         // from "mail down" or "mail refuses" to "mail up"
 	jars       map[string]map[string]string // cookies of each person
 	memory     map[string]string            // what {names} stand for
 	names      names
