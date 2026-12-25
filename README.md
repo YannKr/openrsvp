@@ -278,7 +278,8 @@ An RSVP is a party of 1 + `plusOnes` people, of whom `children` are children. Wh
 ```
 
 - The first person is the guest who replies. An empty name means the guest comes; another name is somebody who comes instead. The diet note and the answers of this person are those of the RSVP
-- Everything is optional. `child` counts only when the event has `childCountEnabled`, and `answers` only for questions with `perPerson`
+- `child` counts only when the event has `childCountEnabled`, and `answers` only for questions with `perPerson`
+- When `answers` are sent, for the RSVP or for a person, they must include the required questions, unless the guest declines. A change to an RSVP may leave out what is stored already, and what one of the other people had not answered before
 - To change a party, send the whole list, with the `id` of each person who stays. Without `answers`, a person keeps the stored ones
 - A client that sends only the numbers still works. When a party shrinks, people without a name leave first, then the last ones
 
@@ -546,6 +547,19 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 | Deployment | Docker (multi-stage, single binary) |
 
 ## 📝 Changelog
+
+### v1.10.0 (unreleased)
+
+**Who is coming:**
+- Count adults and children separately. When you turn this on for an event, guests say how many children they bring, and the guest list, the totals, the CSV file and the email to the host show both numbers. By hindseb (#29, issue #28)
+- For weddings and seated dinners, guests can name each person they bring, with a diet or allergy note. Mark a question "for each person", such as the choice of a meal, to ask it for everybody in the party
+- See the guest list by party or by person, and download either as a CSV file. The file by party and the email to the host also have the diet notes and the answers of the others in a party
+- The account export includes the people in each party and all answers
+
+**Guests:**
+- Guests can clear their diet note
+- When a party gets smaller, the next guests on the waitlist move up, as they do when somebody cancels. Nobody moves up by themselves after the event has started
+- A required question with checkboxes now needs at least one choice. Guests who cannot come need not answer required questions, and guests who replied before a question was there can still change to "Can't make it"
 
 ### v1.9.0 (2026-12-25)
 
