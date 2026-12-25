@@ -130,7 +130,9 @@ export function createMatcher(catalog: Design[]) {
 	// Every word the designs know, and which designs know it.
 	const designWords = new Map<string, Set<Design>>();
 	for (const design of catalog) {
-		for (const word of design.words.map((w) => plainText(w).replace(/[-\s]+/g, ' '))) {
+		// Its name counts as well, so that hosts can search for one they saw.
+		const name = (design.name ?? '').split(/\s+/).filter((word) => word.length > 2 && !fillers.has(plainText(word)));
+		for (const word of [...design.words, ...name, design.name ?? ''].map((w) => plainText(w).replace(/[-\s]+/g, ' '))) {
 			for (const form of singulars(word)) {
 				if (!designWords.has(form)) designWords.set(form, new Set());
 				designWords.get(form)!.add(design);
