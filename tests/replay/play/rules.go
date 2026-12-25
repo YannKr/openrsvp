@@ -65,7 +65,9 @@ func (p *player) othersIn(text, reader, typed string) string {
 }
 
 func (p *player) checkAnswer(s Step, r *http.Request, typed string, status int, text string) {
-	if status >= 500 {
+	// Without a mail server nobody gets a sign-in link, and the page has to say so.
+	noLink := status == http.StatusServiceUnavailable && p.mailFails && r.URL.Path == "/api/v1/auth/magic-link"
+	if status >= 500 && !noLink {
 		p.broken("the server never fails", "answer %d", status)
 	}
 	if s.Refused && status < 300 {

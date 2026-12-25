@@ -31,12 +31,12 @@ func main() {
 	list := flag.String("changes", "", "the differences that are meant (default: changes.txt, unless you name another old version)")
 	flag.Parse()
 	changes := &changes{}
-	if *old == "" || *list != "" {
-		var err error
-		if changes, err = readChanges(cmp.Or(*list, "tests/replay/changes.txt")); err != nil {
-			fail(err)
-		}
-		*old = cmp.Or(*old, changes.release)
+	listed, err := readChanges(cmp.Or(*list, "tests/replay/changes.txt"))
+	if err != nil {
+		fail(err)
+	}
+	if *old = cmp.Or(*old, listed.release); *old == listed.release || *list != "" {
+		changes = listed
 	}
 
 	work, err := filepath.Abs(".replay")
