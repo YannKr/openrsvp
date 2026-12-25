@@ -1,0 +1,145 @@
+{
+  "id": "safari-giraffe",
+  "name": "Safari giraffe",
+  "occasions": [
+    "kids-birthday",
+    "birthday",
+    "baby-shower",
+    "school",
+    "any"
+  ],
+  "words": [
+    "safari",
+    "jungle",
+    "giraffe",
+    "elephant",
+    "lion",
+    "zebra",
+    "animal",
+    "zoo",
+    "africa",
+    "savanna",
+    "wild",
+    "wildlife",
+    "adventure",
+    "explorer",
+    "bird",
+    "kid",
+    "child",
+    "toddler",
+    "boy",
+    "girl",
+    "sunset",
+    "nature",
+    "selva",
+    "jirafa",
+    "león",
+    "elefante",
+    "girafe",
+    "éléphant",
+    "dschungel",
+    "tiere",
+    "löwe",
+    "animales",
+    "animaux",
+    "wild one",
+    "two wild",
+    "party animal"
+  ],
+  "look": "A tall giraffe nibbles an acacia branch while an elephant, a lion and a zebra look up from the grass in front of a big sun.",
+  "colorways": [
+    {
+      "name": "Midday gold",
+      "d": [
+        "#2A2036",
+        "#F4BE4F",
+        "#C4502E",
+        "#6F97A6",
+        "#2F6E5C",
+        "#FFF2D9"
+      ],
+      "ink": "#2A2036",
+      "accent": "#9A3216",
+      "paper": "#F4BE4F"
+    },
+    {
+      "name": "Evening coral",
+      "d": [
+        "#33203F",
+        "#F29A7A",
+        "#9C3D42",
+        "#7E8FB8",
+        "#2D6A6A",
+        "#FFEFE0"
+      ],
+      "ink": "#33203F",
+      "accent": "#7A1F3D",
+      "paper": "#F29A7A"
+    },
+    {
+      "name": "Night walk",
+      "d": [
+        "#0F1F33",
+        "#2C5C74",
+        "#D98A3D",
+        "#8FA9B5",
+        "#3F8F6A",
+        "#FBF1D8"
+      ],
+      "ink": "#FBF1D8",
+      "accent": "#FFC98A",
+      "paper": "#2C5C74"
+    },
+    {
+      "name": "Fresh grass",
+      "d": [
+        "#23322B",
+        "#CFE0A8",
+        "#C9743A",
+        "#7C9AA6",
+        "#3D7A45",
+        "#FFFBEA"
+      ],
+      "ink": "#23322B",
+      "accent": "#9A4312",
+      "paper": "#CFE0A8"
+    }
+  ],
+  "text": {
+    "box": [
+      190,
+      170,
+      290,
+      212
+    ],
+    "align": "left",
+    "paper": false,
+    "heading": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 17
+    },
+    "title": {
+      "font": "dm-serif",
+      "weight": 400,
+      "case": "none",
+      "max": 50
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 15
+    }
+  },
+  "wide": {
+    "box": [
+      330,
+      130,
+      420,
+      390
+    ],
+    "align": "left"
+  }
+}

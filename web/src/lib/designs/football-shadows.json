@@ -1,0 +1,149 @@
+{
+  "id": "football-shadows",
+  "name": "Football shadows",
+  "occasions": [
+    "kids-birthday",
+    "birthday",
+    "sports",
+    "school",
+    "any"
+  ],
+  "words": [
+    "football",
+    "soccer",
+    "goal",
+    "ball",
+    "match",
+    "pitch",
+    "team",
+    "sport",
+    "kick",
+    "game",
+    "league",
+    "tournament",
+    "world cup",
+    "player",
+    "training",
+    "field",
+    "grass",
+    "dog",
+    "kid",
+    "child",
+    "boy",
+    "girl",
+    "teen",
+    "coach",
+    "wheelchair",
+    "penalty",
+    "fútbol",
+    "partido",
+    "balón",
+    "equipo",
+    "foot",
+    "ballon",
+    "équipe",
+    "fußball",
+    "fussball",
+    "tor",
+    "mannschaft",
+    "spiel"
+  ],
+  "look": "Seen from above in low sun, four children with long shadows chase a dog that has run off with the football towards an empty goal.",
+  "colorways": [
+    {
+      "name": "Saturday grass",
+      "d": [
+        "#0E2B2A",
+        "#1D6B47",
+        "#F0573C",
+        "#F8C443",
+        "#3E7FC1",
+        "#FDF7E6"
+      ],
+      "ink": "#FDF7E6",
+      "accent": "#FAD26A",
+      "paper": "#1D6B47"
+    },
+    {
+      "name": "Floodlights",
+      "d": [
+        "#0B1230",
+        "#2A3F7D",
+        "#FF6F59",
+        "#FFD25E",
+        "#35B79B",
+        "#FBF8EE"
+      ],
+      "ink": "#FBF8EE",
+      "accent": "#FFD978",
+      "paper": "#2A3F7D"
+    },
+    {
+      "name": "Clay court",
+      "d": [
+        "#4A1D16",
+        "#A8452F",
+        "#2F6F8F",
+        "#F5C96A",
+        "#2B3F66",
+        "#FFF4E2"
+      ],
+      "ink": "#FFF4E2",
+      "accent": "#FFDF94",
+      "paper": "#A8452F"
+    },
+    {
+      "name": "Early frost",
+      "d": [
+        "#2B4A57",
+        "#CFE3DC",
+        "#E4573D",
+        "#F2B134",
+        "#2F6FA8",
+        "#FFFFFF"
+      ],
+      "ink": "#17323D",
+      "accent": "#B13A22",
+      "paper": "#CFE3DC"
+    }
+  ],
+  "text": {
+    "box": [
+      66,
+      122,
+      368,
+      250
+    ],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "jakarta",
+      "weight": 800,
+      "case": "upper",
+      "spacing": 0.12,
+      "max": 15
+    },
+    "title": {
+      "font": "lobster-two",
+      "weight": 700,
+      "italic": true,
+      "case": "none",
+      "max": 58
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 15.5
+    }
+  },
+  "wide": {
+    "box": [
+      126,
+      84,
+      452,
+      464
+    ],
+    "align": "center"
+  }
+}
