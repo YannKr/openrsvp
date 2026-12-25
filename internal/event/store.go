@@ -141,6 +141,12 @@ func (s *Store) FindByIDs(ctx context.Context, ids []string) ([]*Event, error) {
 
 // Update persists changes to an existing event.
 func (s *Store) Update(ctx context.Context, e *Event) error {
+	return s.UpdateWith(ctx, e, nil)
+}
+
+// UpdateWith persists changes to an event and runs also in the same
+// transaction. also may be nil.
+func (s *Store) UpdateWith(ctx context.Context, e *Event, also database.TxFunc) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	eventDate := e.EventDate.UTC().Format(time.RFC3339)
 
@@ -156,14 +162,17 @@ func (s *Store) Update(ctx context.Context, e *Event) error {
 		rsvpDeadline = &v
 	}
 
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE events SET title = ?, description = ?, event_date = ?, end_date = ?, location = ?, timezone = ?, retention_days = ?, status = ?, contact_requirement = ?, show_headcount = ?, show_guest_list = ?, rsvp_deadline = ?, max_capacity = ?, waitlist_enabled = ?, comments_enabled = ?, series_id = ?, series_index = ?, series_override = ?, updated_at = ?
+	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`UPDATE events SET title = ?, description = ?, event_date = ?, end_date = ?, location = ?, timezone = ?, retention_days = ?, status = ?, contact_requirement = ?, show_headcount = ?, show_guest_list = ?, rsvp_deadline = ?, max_capacity = ?, waitlist_enabled = ?, comments_enabled = ?, series_id = ?, series_index = ?, series_override = ?, updated_at = ?
 		 WHERE id = ?`,
-		e.Title, e.Description, eventDate, endDate, e.Location, e.Timezone,
-		e.RetentionDays, e.Status, e.ContactRequirement, boolToInt(e.ShowHeadcount), boolToInt(e.ShowGuestList),
-		rsvpDeadline, e.MaxCapacity, boolToInt(e.WaitlistEnabled), boolToInt(e.CommentsEnabled),
-		e.SeriesID, e.SeriesIndex, boolToInt(e.SeriesOverride), now, e.ID,
-	)
+			e.Title, e.Description, eventDate, endDate, e.Location, e.Timezone,
+			e.RetentionDays, e.Status, e.ContactRequirement, boolToInt(e.ShowHeadcount), boolToInt(e.ShowGuestList),
+			rsvpDeadline, e.MaxCapacity, boolToInt(e.WaitlistEnabled), boolToInt(e.CommentsEnabled),
+			e.SeriesID, e.SeriesIndex, boolToInt(e.SeriesOverride), now, e.ID,
+		)
+		return err
+	}, also)
 	if err != nil {
 		return fmt.Errorf("update event: %w", err)
 	}

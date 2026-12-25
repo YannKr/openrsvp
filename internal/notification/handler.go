@@ -149,7 +149,10 @@ type sendGridEvent struct {
 	Event       string `json:"event"` // delivered, open, bounce, dropped, spamreport, ...
 	Type        string `json:"type"`  // for bounce: "bounce" (hard) or "blocked"
 	SGMessageID string `json:"sg_message_id"`
-	Timestamp   int64  `json:"timestamp"`
+	// MessageID is the custom argument we send along. SendGrid adds a suffix
+	// to sg_message_id, so that one does not match the id it first gave us.
+	MessageID string `json:"openrsvp_message_id"`
+	Timestamp int64  `json:"timestamp"`
 }
 
 // handleSendGridWebhook processes a SendGrid event webhook (a JSON array of
@@ -178,9 +181,10 @@ func (h *Handler) handleSendGridWebhook(w http.ResponseWriter, r *http.Request) 
 			ts = time.Unix(e.Timestamp, 0).UTC()
 		}
 
-		if e.SGMessageID != "" {
+		if e.SGMessageID != "" || e.MessageID != "" {
 			if err := h.tracking.ProcessDeliveryEvent(r.Context(), DeliveryEvent{
 				MessageID:  e.SGMessageID,
+				LogID:      e.MessageID,
 				EventType:  eventType,
 				Timestamp:  ts,
 				BounceType: bounceType,

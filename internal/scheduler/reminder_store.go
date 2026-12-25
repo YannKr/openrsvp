@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/yannkr/openrsvp/internal/database"
@@ -88,13 +89,15 @@ func (s *ReminderStore) FindByEventID(ctx context.Context, eventID string) ([]*R
 }
 
 // FindDue retrieves all reminders where remind_at <= now and status is
-// 'scheduled'. These are ready to be processed.
+// 'scheduled'. These are ready to be processed. Reminders for an event that is
+// not published wait: a cancelled event may be reopened.
 func (s *ReminderStore) FindDue(ctx context.Context) ([]*Reminder, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, event_id, remind_at, target_group, message, status, created_at, updated_at
 		 FROM reminders WHERE remind_at <= ? AND status = 'scheduled'
+		   AND event_id IN (SELECT id FROM events WHERE status = 'published')
 		 ORDER BY remind_at ASC`, now,
 	)
 	if err != nil {
@@ -158,27 +161,78 @@ func (s *ReminderStore) Cancel(ctx context.Context, id string) error {
 	return nil
 }
 
-// ClaimForProcessing atomically sets the status of a scheduled reminder to
-// 'processing' to prevent duplicate sends. Returns true if the claim
-// succeeded (i.e. the row was still in 'scheduled' status).
-func (s *ReminderStore) ClaimForProcessing(ctx context.Context, id string) (bool, error) {
+// Complete sets a scheduled reminder to status and runs also in the same
+// transaction. It reports false, without running also, when the reminder is no
+// longer scheduled.
+func (s *ReminderStore) Complete(ctx context.Context, id, status string, also database.TxFunc) (bool, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
-
-	result, err := s.db.ExecContext(ctx,
-		`UPDATE reminders SET status = 'processing', updated_at = ?
-		 WHERE id = ? AND status = 'scheduled'`,
-		now, id,
-	)
+	done := false
+	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		result, err := tx.ExecContext(ctx,
+			`UPDATE reminders SET status = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'`,
+			status, now, id)
+		if err != nil {
+			return err
+		}
+		rows, err := result.RowsAffected()
+		if err != nil || rows == 0 {
+			return err
+		}
+		done = true
+		if also == nil {
+			return nil
+		}
+		return also(ctx, tx)
+	})
 	if err != nil {
-		return false, fmt.Errorf("claim reminder: %w", err)
+		return false, fmt.Errorf("complete reminder: %w", err)
 	}
+	return done, nil
+}
 
-	rows, err := result.RowsAffected()
+// CloseMissed cancels the scheduled reminders of an event whose time has
+// passed and returns the times (Unix seconds) of the ones that remain.
+func (s *ReminderStore) CloseMissed(ctx context.Context, eventID string) (map[int64]bool, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE reminders SET status = 'cancelled', updated_at = ? WHERE event_id = ? AND status = 'scheduled' AND remind_at <= ?`,
+		now, eventID, now); err != nil {
+		return nil, fmt.Errorf("close missed reminders: %w", err)
+	}
+	reminders, err := s.FindByEventID(ctx, eventID)
 	if err != nil {
-		return false, fmt.Errorf("claim reminder rows affected: %w", err)
+		return nil, err
 	}
+	remaining := make(map[int64]bool)
+	for _, r := range reminders {
+		if r.Status == "scheduled" {
+			remaining[r.RemindAt.Unix()] = true
+		}
+	}
+	return remaining, nil
+}
 
-	return rows > 0, nil
+// Shift moves the scheduled reminders an event has at one of the given times by
+// delta. One that would land in the past is cancelled.
+func (s *ReminderStore) Shift(ctx context.Context, eventID string, delta time.Duration, at ...time.Time) error {
+	// Pick them all before moving any: one may land on the old time of another.
+	reminders, err := s.FindByEventID(ctx, eventID)
+	if err != nil {
+		return err
+	}
+	for _, r := range reminders {
+		if r.Status != "scheduled" || !slices.ContainsFunc(at, r.RemindAt.Equal) {
+			continue
+		}
+		r.RemindAt = r.RemindAt.Add(delta)
+		if r.RemindAt.Before(time.Now()) {
+			r.Status = "cancelled"
+		}
+		if err := s.Update(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetStatus updates only the status of a reminder. Used after processing to

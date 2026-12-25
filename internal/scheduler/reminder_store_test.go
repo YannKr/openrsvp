@@ -189,7 +189,7 @@ func TestDefaultRemindersCreatedOnPublish(t *testing.T) {
 	// Create event far in the future so both reminders are valid.
 	ev, err := eventSvc.Create(ctx, org.ID, event.CreateEventRequest{
 		Title:     "Birthday Party",
-		EventDate: "2026-12-25T14:00:00Z",
+		EventDate: time.Now().UTC().AddDate(0, 6, 0).Format(time.RFC3339),
 	})
 	require.NoError(t, err)
 

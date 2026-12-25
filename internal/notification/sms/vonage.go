@@ -113,7 +113,12 @@ func (p *VonageProvider) Send(ctx context.Context, msg *notification.Message) (*
 	for _, m := range vonageResp.Messages {
 		// Status "0" means success in the Vonage API.
 		if m.Status != "0" {
-			return nil, fmt.Errorf("vonage message error (status %s): %s", m.Status, m.ErrorText)
+			err := fmt.Errorf("vonage message error (status %s): %s", m.Status, m.ErrorText)
+			switch m.Status {
+			case "3", "6", "7", "12", "33": // invalid parameter, unroutable, barred, too long, number deactivated
+				return nil, &notification.PermanentError{Err: err}
+			}
+			return nil, err
 		}
 		if m.MessageID != "" {
 			messageID = m.MessageID

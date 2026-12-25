@@ -95,6 +95,19 @@
 		return () => document.removeEventListener('click', handleExportClickOutside);
 	});
 
+	// Follow the emails while some are still waiting to be sent.
+	$effect(() => {
+		if (!emailStats || emailStats.pending === 0) return;
+		const timer = setTimeout(async () => {
+			const result = await api
+				.get<{ data: EmailStats }>(`/notifications/event/${eventId}/stats`)
+				.catch(() => null);
+			// A new object, so the effect runs again after a failed request too.
+			if (emailStats) emailStats = result ? result.data : { ...emailStats };
+		}, 3000);
+		return () => clearTimeout(timer);
+	});
+
 	function statusVariant(status: string): 'success' | 'warning' | 'error' | 'info' | 'neutral' {
 		const map: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
 			draft: 'neutral',
@@ -937,7 +950,7 @@
 		{/if}
 
 		<!-- Email Delivery Stats -->
-		{#if emailStats && emailStats.totalSent > 0}
+		{#if emailStats && emailStats.totalSent + emailStats.pending + emailStats.failed > 0}
 			<Card class="mt-6">
 				{#snippet header()}
 					<h2 class="text-lg font-semibold font-display text-neutral-900">Email Delivery</h2>
@@ -960,6 +973,27 @@
 						<p class="text-xs text-neutral-500">Bounced</p>
 					</div>
 				</div>
+				{#if emailStats.pending > 0}
+					<p class="mt-4 text-sm text-neutral-600" role="status">
+						Sending now: {emailStats.pending} still to go. You can close this page.
+					</p>
+				{/if}
+				{#if emailStats.problems.length > 0}
+					<div class="mt-4 border-t border-neutral-200 pt-4">
+						<h3 class="text-sm font-semibold text-neutral-900">Not delivered</h3>
+						<ul class="mt-2 max-h-64 space-y-2 overflow-y-auto text-sm">
+							{#each emailStats.problems as problem}
+								<li>
+									<span class="font-medium text-neutral-800">{problem.recipient}</span>
+									<span class={problem.retrying ? 'text-warning' : 'text-error'}>
+										{problem.retrying ? 'Trying again' : 'Failed'}
+									</span>
+									<span class="block break-words text-xs text-neutral-500">{problem.subject}: {problem.error}</span>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
 			</Card>
 		{/if}
 	{:else}

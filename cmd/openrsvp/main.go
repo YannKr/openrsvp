@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	_ "time/tzdata" // event times need the zone data even where the system has none
 
 	"github.com/rs/zerolog"
 

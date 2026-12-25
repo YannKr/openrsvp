@@ -74,6 +74,9 @@ type Config struct {
 	// Limits
 	MaxCoHostsPerEvent int
 
+	// NotificationWorkers is the number of emails and texts sent at once.
+	NotificationWorkers int
+
 	// Email Tracking
 	EmailOpenTrackingEnabled  bool
 	EmailClickTrackingEnabled bool
@@ -176,6 +179,14 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid MAX_COHOSTS_PER_EVENT: %d (must be at least 1)", maxCoHosts)
 	}
 
+	workers, err := strconv.Atoi(getEnv("NOTIFICATION_WORKERS", "5"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid NOTIFICATION_WORKERS: %w", err)
+	}
+	if workers < 1 || workers > 100 {
+		return nil, fmt.Errorf("invalid NOTIFICATION_WORKERS: %d (must be between 1 and 100)", workers)
+	}
+
 	cfg := &Config{
 		Port: port,
 		Env:  env,
@@ -223,6 +234,8 @@ func Load() (*Config, error) {
 		WebhookSecret:        webhookSecret,
 
 		MaxCoHostsPerEvent: maxCoHosts,
+
+		NotificationWorkers: workers,
 
 		EmailOpenTrackingEnabled:  getEnv("EMAIL_OPEN_TRACKING_ENABLED", "true") == "true",
 		EmailClickTrackingEnabled: getEnv("EMAIL_CLICK_TRACKING_ENABLED", "false") == "true",

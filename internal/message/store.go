@@ -24,6 +24,12 @@ func NewStore(db database.DB) *Store {
 // Create inserts a new message into the database. The ID and CreatedAt fields
 // are generated automatically if not already set.
 func (s *Store) Create(ctx context.Context, msg *Message) error {
+	return s.CreateWith(ctx, msg, nil)
+}
+
+// CreateWith inserts a new message and runs also in the same transaction. also
+// may be nil.
+func (s *Store) CreateWith(ctx context.Context, msg *Message, also database.TxFunc) error {
 	if msg.ID == "" {
 		msg.ID = uuid.Must(uuid.NewV7()).String()
 	}
@@ -31,13 +37,16 @@ func (s *Store) Create(ctx context.Context, msg *Message) error {
 		msg.CreatedAt = time.Now().UTC()
 	}
 
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO messages (id, event_id, sender_type, sender_id, recipient_type, recipient_id, subject, body, read_at, created_at)
+	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO messages (id, event_id, sender_type, sender_id, recipient_type, recipient_id, subject, body, read_at, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		msg.ID, msg.EventID, msg.SenderType, msg.SenderID,
-		msg.RecipientType, msg.RecipientID, msg.Subject, msg.Body,
-		nil, msg.CreatedAt.Format(time.RFC3339),
-	)
+			msg.ID, msg.EventID, msg.SenderType, msg.SenderID,
+			msg.RecipientType, msg.RecipientID, msg.Subject, msg.Body,
+			nil, msg.CreatedAt.Format(time.RFC3339),
+		)
+		return err
+	}, also)
 	if err != nil {
 		return fmt.Errorf("create message: %w", err)
 	}

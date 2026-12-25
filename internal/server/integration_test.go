@@ -58,8 +58,10 @@ func newTestServerWith(t *testing.T, configure func(*config.Config)) (*Server, d
 
 	srv := New(cfg, db, zerolog.Nop())
 	// Stop the rate-limiter cleanup goroutines when the test finishes. The
-	// scheduler is never Start()ed here, so only the limiters need teardown.
+	// scheduler is never Start()ed here.
+	srv.notifService.Start()
 	t.Cleanup(func() {
+		srv.notifService.Stop(time.Second)
 		srv.securityMw.AuthRateLimiter.Stop()
 		srv.securityMw.RSVPRateLimiter.Stop()
 		srv.securityMw.GeneralRateLimiter.Stop()

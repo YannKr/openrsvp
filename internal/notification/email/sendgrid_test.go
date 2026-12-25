@@ -135,6 +135,54 @@ func TestSendGridProvider_Send_Non2xxError(t *testing.T) {
 	}
 }
 
+func TestSendGridProvider_Send_PermanentErrors(t *testing.T) {
+	status := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+	}))
+	p := NewSendGridProvider("SG.key.value", "s@x.com")
+	p.baseURL = srv.URL
+	for code, permanent := range map[int]bool{400: true, 401: false, 403: false, 413: true, 429: false, 500: false, 503: false} {
+		status = code
+		_, err := p.Send(context.Background(), &notification.Message{To: "r@x", Body: "x"})
+		if err == nil || notification.IsPermanent(err) != permanent {
+			t.Errorf("status %d: err = %v, want permanent = %v", code, err, permanent)
+		}
+	}
+	srv.Close()
+	_, err := p.Send(context.Background(), &notification.Message{To: "r@x", Body: "x"})
+	if err == nil || notification.IsPermanent(err) {
+		t.Errorf("network: err = %v, want a temporary error", err)
+	}
+}
+
+func TestSendGridProvider_Send_IDSenderAndUnsubscribe(t *testing.T) {
+	var got sendGridRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("X-Message-Id", "sg-1")
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+	p := NewSendGridProvider("SG.key.value", "Party <s@x.com>")
+	p.baseURL = srv.URL
+	res, err := p.Send(context.Background(), &notification.Message{
+		ID: "id-1", To: "r@x", Body: "x", UnsubscribeURL: "https://x.com/u",
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if res.MessageID != "sg-1" {
+		t.Fatalf("MessageID = %q, want the id SendGrid assigned", res.MessageID)
+	}
+	if got.From != (sendGridAddress{Email: "s@x.com", Name: "Party"}) {
+		t.Fatalf("from = %+v", got.From)
+	}
+	if got.CustomArgs["openrsvp_message_id"] != "id-1" || got.Headers["List-Unsubscribe"] != "<https://x.com/u>" {
+		t.Fatalf("custom args = %v, headers = %v", got.CustomArgs, got.Headers)
+	}
+}
+
 func TestSendGridProvider_NameChannel(t *testing.T) {
 	p := NewSendGridProvider("SG.key.value", "s@x")
 	if p.Name() != "sendgrid" {

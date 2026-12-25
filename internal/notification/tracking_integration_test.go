@@ -71,6 +71,16 @@ func (f *fakeSuppression) Suppress(_ context.Context, email, _, reason string) e
 	return nil
 }
 
+// sendNow queues a message and delivers it.
+func sendNow(ctx context.Context, svc *Service, eventID, attendeeID string, msg *Message) error {
+	if err := svc.Enqueue(ctx, &Outgoing{
+		Key: uuid.NewString(), Kind: KindMessage, EventID: eventID, AttendeeID: attendeeID, Channel: ChannelEmail, Message: msg,
+	}); err != nil {
+		return err
+	}
+	return svc.DeliverDue(ctx)
+}
+
 func newTestRegistry(p Provider) *Registry {
 	r := NewRegistry()
 	r.Register(p)
@@ -90,7 +100,7 @@ func TestService_OpenPixel_EmbeddedWhenEnabled(t *testing.T) {
 		OpenTrackingEnabled: true,
 	})
 
-	err := svc.Send(ctx, eventID, attendeeID, ChannelEmail, &Message{
+	err := sendNow(ctx, svc, eventID, attendeeID, &Message{
 		To:      "alice@example.com",
 		Subject: "Hi",
 		Body:    "<html><body><p>Hello</p></body></html>",
@@ -124,7 +134,7 @@ func TestService_OpenPixel_AbsentWhenDisabled(t *testing.T) {
 		OpenTrackingEnabled: false, // disabled
 	})
 
-	err := svc.Send(ctx, eventID, attendeeID, ChannelEmail, &Message{
+	err := sendNow(ctx, svc, eventID, attendeeID, &Message{
 		To:      "alice@example.com",
 		Subject: "Hi",
 		Body:    "<html><body><p>Hello</p></body></html>",
@@ -150,7 +160,7 @@ func TestService_SuppressionGate_SkipsSuppressed(t *testing.T) {
 		Suppression: fake,
 	})
 
-	err := svc.Send(ctx, eventID, attendeeID, ChannelEmail, &Message{
+	err := sendNow(ctx, svc, eventID, attendeeID, &Message{
 		To:      "blocked@example.com",
 		Subject: "Hi",
 		Body:    "<html><body>Hello</body></html>",
@@ -179,7 +189,7 @@ func TestService_UnsubscribeFooter_AddedWithSuppression(t *testing.T) {
 		Suppression: fake,
 	})
 
-	err := svc.Send(ctx, eventID, attendeeID, ChannelEmail, &Message{
+	err := sendNow(ctx, svc, eventID, attendeeID, &Message{
 		To:      "alice@example.com",
 		Subject: "Hi",
 		Body:    "<html><body><p>Hi</p></body></html>",
@@ -203,7 +213,7 @@ func TestService_UnsubscribeFooter_AbsentWithoutSuppression(t *testing.T) {
 		BaseURL: "https://rsvp.example.com",
 	})
 
-	err := svc.Send(ctx, eventID, attendeeID, ChannelEmail, &Message{
+	err := sendNow(ctx, svc, eventID, attendeeID, &Message{
 		To:   "alice@example.com",
 		Body: "<html><body>Hi</body></html>",
 	})
@@ -258,6 +268,25 @@ func TestHandler_SendGridWebhook_BounceMarksLogAndSuppresses(t *testing.T) {
 	// Address suppressed with reason "bounce".
 	assert.True(t, fake.suppressed["bob@example.com"])
 	assert.Equal(t, "bounce", fake.suppressed2["bob@example.com"])
+}
+
+// SendGrid reports sg_message_id with a suffix that X-Message-Id did not have.
+func TestHandler_SendGridWebhook_MatchesOurOwnID(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	ctx := context.Background()
+	eventID, attendeeID, logID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	createParentRecordsForNotification(t, ctx, db, eventID, attendeeID)
+	insertNotificationLog(t, ctx, db, logID, eventID, attendeeID, "sent", "unknown", "sg-msg-1")
+
+	h := newTestHandler(NewTrackingService(db, zerolog.Nop()), nil, newFakeSuppression())
+	body := `[{"email":"bob@example.com","event":"bounce","sg_message_id":"sg-msg-1.filter0001.1.0","openrsvp_message_id":"` + logID + `","timestamp":1700000000}]`
+	rec := httptest.NewRecorder()
+	h.handleSendGridWebhook(rec, httptest.NewRequest(http.MethodPost, "/webhooks/sendgrid", strings.NewReader(body)))
+	assert.Equal(t, http.StatusOK, rec.Code)
+
+	var status string
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT delivery_status FROM notification_log WHERE id = ?", logID).Scan(&status))
+	assert.Equal(t, "bounced", status)
 }
 
 func TestHandler_SendGridWebhook_SpamReportSuppresses(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -53,6 +54,8 @@ type sendGridRequest struct {
 	Subject          string                    `json:"subject"`
 	Content          []sendGridContent         `json:"content"`
 	Attachments      []sendGridAttachment      `json:"attachments,omitempty"`
+	Headers          map[string]string         `json:"headers,omitempty"`
+	CustomArgs       map[string]string         `json:"custom_args,omitempty"`
 }
 
 // sendGridAttachment represents a file attachment in the SendGrid API.
@@ -82,6 +85,11 @@ type sendGridContent struct {
 
 // Send delivers a single notification via the SendGrid v3 API.
 func (p *SendGridProvider) Send(ctx context.Context, msg *notification.Message) (*notification.SendResult, error) {
+	from, err := mail.ParseAddress(p.from)
+	if err != nil {
+		return nil, fmt.Errorf("sendgrid send: invalid sender address %q: %w", p.from, err)
+	}
+
 	content := []sendGridContent{}
 
 	// Add plain text part if available.
@@ -120,9 +128,18 @@ func (p *SendGridProvider) Send(ctx context.Context, msg *notification.Message) 
 				},
 			},
 		},
-		From:    sendGridAddress{Email: p.from},
+		From:    sendGridAddress{Email: from.Address, Name: from.Name},
 		Subject: msg.Subject,
 		Content: content,
+	}
+
+	// SendGrid repeats custom args in its webhook events. The id it assigns
+	// itself (X-Message-Id, below) stays the one we report.
+	if msg.ID != "" {
+		payload.CustomArgs = map[string]string{"openrsvp_message_id": msg.ID}
+	}
+	if msg.UnsubscribeURL != "" {
+		payload.Headers = map[string]string{"List-Unsubscribe": "<" + stripCRLF(msg.UnsubscribeURL) + ">"}
 	}
 
 	// Add attachments if present.
@@ -158,7 +175,14 @@ func (p *SendGridProvider) Send(ctx context.Context, msg *notification.Message) 
 	// SendGrid returns 202 Accepted on success.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, fmt.Errorf("sendgrid api error (status %d): %s", resp.StatusCode, string(respBody))
+		err := fmt.Errorf("sendgrid api error (status %d): %s", resp.StatusCode, string(respBody))
+		switch code := resp.StatusCode; {
+		case code == http.StatusUnauthorized, code == http.StatusForbidden, code == http.StatusTooManyRequests:
+			// About our account, not about this message.
+		case code >= 400 && code < 500:
+			return nil, &notification.PermanentError{Err: err}
+		}
+		return nil, err
 	}
 
 	// Capture X-Message-Id header for delivery tracking.

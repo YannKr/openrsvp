@@ -2,7 +2,9 @@ package sms
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -47,12 +49,26 @@ func (p *SNSProvider) Channel() notification.Channel {
 
 // Send delivers a single SMS via Amazon SNS Publish.
 func (p *SNSProvider) Send(ctx context.Context, msg *notification.Message) (*notification.SendResult, error) {
+	// The AWS client has no overall time limit of its own.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	output, err := p.snsClient.Publish(ctx, &sns.PublishInput{
 		PhoneNumber: aws.String(msg.To),
 		Message:     aws.String(msg.Body),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("sns publish: %w", err)
+		wrapped := fmt.Errorf("sns publish: %w", err)
+		var apiErr interface {
+			error
+			ErrorCode() string
+		}
+		if errors.As(err, &apiErr) {
+			switch apiErr.ErrorCode() {
+			case "InvalidParameter", "ParameterValueInvalid", "OptedOut", "ValidationException":
+				return nil, &notification.PermanentError{Err: wrapped}
+			}
+		}
+		return nil, wrapped
 	}
 	var messageID string
 	if output.MessageId != nil {

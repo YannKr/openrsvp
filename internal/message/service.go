@@ -7,7 +7,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/rs/zerolog"
+
+	"github.com/yannkr/openrsvp/internal/database"
 )
 
 var (
@@ -22,21 +25,17 @@ const (
 	maxBodyLen    = 10000
 )
 
-// NotifyAttendeesFunc is called after an organizer message is stored to
-// dispatch email/SMS notifications to the matching attendees. It runs
-// asynchronously so it does not block the HTTP response.
-type NotifyAttendeesFunc func(ctx context.Context, eventID, recipientGroup, subject, body string)
-
-// NotifyOrganizerFunc is called after an attendee message is stored to
-// notify the organizer asynchronously.
-type NotifyOrganizerFunc func(ctx context.Context, eventID, attendeeID, subject, body string)
+// PrepareEmailsFunc prepares the emails that carry a message to its
+// recipients. The returned work is committed together with the message, so a
+// message in the list is always on its way.
+type PrepareEmailsFunc func(ctx context.Context, msg *Message) (database.TxFunc, error)
 
 // Service implements the messaging business logic.
 type Service struct {
 	store           *Store
 	logger          zerolog.Logger
-	notifyAttendees NotifyAttendeesFunc
-	notifyOrganizer NotifyOrganizerFunc
+	notifyAttendees PrepareEmailsFunc
+	notifyOrganizer PrepareEmailsFunc
 
 	// Per-sender rate limiting.
 	organizerLastSend sync.Map // key: "organizerID:eventID" -> time.Time
@@ -132,15 +131,15 @@ func (s *Service) CleanupStaleLimits() {
 	})
 }
 
-// SetNotifyAttendees registers the function that dispatches email notifications
+// SetNotifyAttendees registers the function that prepares email notifications
 // to attendees after an organizer sends a message.
-func (s *Service) SetNotifyAttendees(fn NotifyAttendeesFunc) {
+func (s *Service) SetNotifyAttendees(fn PrepareEmailsFunc) {
 	s.notifyAttendees = fn
 }
 
-// SetNotifyOrganizer registers the function that dispatches notifications
+// SetNotifyOrganizer registers the function that prepares notifications
 // to organizers after an attendee sends a message.
-func (s *Service) SetNotifyOrganizer(fn NotifyOrganizerFunc) {
+func (s *Service) SetNotifyOrganizer(fn PrepareEmailsFunc) {
 	s.notifyOrganizer = fn
 }
 
@@ -166,6 +165,7 @@ func (s *Service) SendFromOrganizer(ctx context.Context, eventID, organizerID st
 	}
 
 	msg := &Message{
+		ID:            uuid.Must(uuid.NewV7()).String(),
 		EventID:       eventID,
 		SenderType:    "organizer",
 		SenderID:      organizerID,
@@ -175,7 +175,14 @@ func (s *Service) SendFromOrganizer(ctx context.Context, eventID, organizerID st
 		Body:          req.Body,
 	}
 
-	if err := s.store.Create(ctx, msg); err != nil {
+	var emails database.TxFunc
+	if s.notifyAttendees != nil && req.RecipientType == "group" {
+		var err error
+		if emails, err = s.notifyAttendees(ctx, msg); err != nil {
+			return nil, fmt.Errorf("prepare message emails: %w", err)
+		}
+	}
+	if err := s.store.CreateWith(ctx, msg, emails); err != nil {
 		return nil, fmt.Errorf("create organizer message: %w", err)
 	}
 
@@ -188,18 +195,6 @@ func (s *Service) SendFromOrganizer(ctx context.Context, eventID, organizerID st
 		Str("recipient_type", req.RecipientType).
 		Str("recipient_id", req.RecipientID).
 		Msg("organizer message sent")
-
-	// Dispatch email notifications asynchronously.
-	if s.notifyAttendees != nil && req.RecipientType == "group" {
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					s.logger.Error().Interface("panic", r).Msg("recovered from panic in attendee notification goroutine")
-				}
-			}()
-			s.notifyAttendees(context.Background(), eventID, req.RecipientID, req.Subject, req.Body)
-		}()
-	}
 
 	return msg, nil
 }
@@ -226,6 +221,7 @@ func (s *Service) SendFromAttendee(ctx context.Context, eventID, attendeeID stri
 	}
 
 	msg := &Message{
+		ID:            uuid.Must(uuid.NewV7()).String(),
 		EventID:       eventID,
 		SenderType:    "attendee",
 		SenderID:      attendeeID,
@@ -235,7 +231,14 @@ func (s *Service) SendFromAttendee(ctx context.Context, eventID, attendeeID stri
 		Body:          req.Body,
 	}
 
-	if err := s.store.Create(ctx, msg); err != nil {
+	var email database.TxFunc
+	if s.notifyOrganizer != nil {
+		var err error
+		if email, err = s.notifyOrganizer(ctx, msg); err != nil {
+			return nil, fmt.Errorf("prepare message email: %w", err)
+		}
+	}
+	if err := s.store.CreateWith(ctx, msg, email); err != nil {
 		return nil, fmt.Errorf("create attendee message: %w", err)
 	}
 
@@ -246,17 +249,6 @@ func (s *Service) SendFromAttendee(ctx context.Context, eventID, attendeeID stri
 		Str("event_id", eventID).
 		Str("attendee_id", attendeeID).
 		Msg("attendee message sent")
-
-	if s.notifyOrganizer != nil {
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					s.logger.Error().Interface("panic", r).Msg("recovered from panic in organizer notification goroutine")
-				}
-			}()
-			s.notifyOrganizer(context.Background(), eventID, attendeeID, req.Subject, req.Body)
-		}()
-	}
 
 	return msg, nil
 }

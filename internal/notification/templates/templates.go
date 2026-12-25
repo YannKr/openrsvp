@@ -73,6 +73,7 @@ type retentionWarningData struct {
 // organizerRSVPNotificationData holds the template data for notifying an
 // organizer about a new or updated RSVP.
 type organizerRSVPNotificationData struct {
+	EventDate    string
 	EventTitle   string
 	GuestName    string
 	RSVPStatus   string
@@ -212,10 +213,11 @@ func RenderRetentionWarning(eventTitle, expiresAt, dashboardURL string) (html, p
 
 // RenderOrganizerRSVPNotification renders the organizer RSVP notification email
 // and returns the HTML body and a plain text fallback.
-func RenderOrganizerRSVPNotification(eventTitle, guestName, rsvpStatus, guestEmail, guestPhone string, plusOnes int, dashboardURL string) (html, plain string, err error) {
+func RenderOrganizerRSVPNotification(eventTitle, eventDate, guestName, rsvpStatus, guestEmail, guestPhone string, plusOnes int, dashboardURL string) (html, plain string, err error) {
 	label := displayStatus(rsvpStatus)
 	data := organizerRSVPNotificationData{
 		EventTitle:   eventTitle,
+		EventDate:    eventDate,
 		GuestName:    guestName,
 		RSVPStatus:   label,
 		GuestEmail:   guestEmail,
@@ -233,6 +235,7 @@ func RenderOrganizerRSVPNotification(eventTitle, guestName, rsvpStatus, guestEma
 	var sb strings.Builder
 	sb.WriteString("New RSVP Received\n\n")
 	sb.WriteString(fmt.Sprintf("Event: %s\n", eventTitle))
+	sb.WriteString(fmt.Sprintf("When: %s\n", eventDate))
 	sb.WriteString(fmt.Sprintf("Guest: %s\n", guestName))
 	sb.WriteString(fmt.Sprintf("Response: %s\n", rsvpStatus))
 	if guestEmail != "" {

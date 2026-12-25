@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/yannkr/openrsvp/internal/calendar"
+	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/errcode"
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/invite"
@@ -38,9 +39,10 @@ func validationErrorf(format string, args ...any) error {
 	return errcode.Validationf(format, args...)
 }
 
-// NotifyRSVPFunc is called after an RSVP is submitted or updated to send a
-// confirmation email to the attendee. It runs asynchronously.
-type NotifyRSVPFunc func(ctx context.Context, eventID string, attendee *Attendee)
+// PrepareEmailFunc prepares the email that goes with a change to an attendee.
+// The returned work is committed together with that change, so the email is
+// queued exactly when the change is stored. Nil means that there is no email.
+type PrepareEmailFunc func(ctx context.Context, eventID string, attendee *Attendee) (database.TxFunc, error)
 
 // EmailSender is a function that sends an email.
 type EmailSender func(ctx context.Context, to, subject, htmlBody, plainBody string) error
@@ -62,10 +64,6 @@ func getEventMutex(eventID string) *sync.Mutex {
 	h.Write([]byte(eventID))
 	return &capacityMutexPool[h.Sum32()%capacityMutexPoolSize]
 }
-
-// NotifyWaitlistPromotionFunc is called after a waitlisted attendee is
-// promoted to attending. It runs asynchronously.
-type NotifyWaitlistPromotionFunc func(ctx context.Context, eventID string, attendee *Attendee)
 
 // ValidateAndSaveAnswersFunc validates and saves question answers for an attendee.
 type ValidateAndSaveAnswersFunc func(ctx context.Context, attendeeID, eventID string, answers map[string]string) error
@@ -94,8 +92,9 @@ type Service struct {
 	store                   *Store
 	eventService            *event.Service
 	inviteService           *invite.Service
-	notifyRSVP              NotifyRSVPFunc
-	notifyWaitlistPromotion NotifyWaitlistPromotionFunc
+	confirmRSVP             PrepareEmailFunc
+	onRSVPCreated           func(ctx context.Context, eventID string, attendee *Attendee)
+	notifyWaitlistPromotion PrepareEmailFunc
 	sendEmail               EmailSender
 	smsEnabled              bool
 	baseURL                 string
@@ -104,7 +103,7 @@ type Service struct {
 	listQuestions           ListQuestionsFunc
 	getAnswers              GetAnswersFunc
 	getExportQuestions      GetExportQuestionsFunc
-	onImportInvite          ImportInviteFunc
+	onImportInvite          PrepareEmailFunc
 	logger                  zerolog.Logger
 	notifSem                chan struct{} // bounds concurrent notification goroutines
 }
@@ -125,9 +124,16 @@ func (s *Service) SetBaseURL(baseURL string) {
 	s.baseURL = baseURL
 }
 
-// SetNotifyRSVP registers the function that sends RSVP confirmation emails.
-func (s *Service) SetNotifyRSVP(fn NotifyRSVPFunc) {
-	s.notifyRSVP = fn
+// SetConfirmRSVP registers the function that prepares the emails for a new
+// RSVP: the confirmation to the guest and the notice to the organizer.
+func (s *Service) SetConfirmRSVP(fn PrepareEmailFunc) {
+	s.confirmRSVP = fn
+}
+
+// SetOnRSVPCreated registers a callback that is invoked after a new RSVP is
+// stored.
+func (s *Service) SetOnRSVPCreated(fn func(ctx context.Context, eventID string, attendee *Attendee)) {
+	s.onRSVPCreated = fn
 }
 
 // SetEmailSender sets the email sending function. Called after notification
@@ -144,7 +150,7 @@ func (s *Service) SetSMSEnabled(enabled bool) {
 
 // SetNotifyWaitlistPromotion registers the function that sends promotion
 // notifications when a waitlisted attendee is moved to attending.
-func (s *Service) SetNotifyWaitlistPromotion(fn NotifyWaitlistPromotionFunc) {
+func (s *Service) SetNotifyWaitlistPromotion(fn PrepareEmailFunc) {
 	s.notifyWaitlistPromotion = fn
 }
 
@@ -184,8 +190,18 @@ func (s *Service) GetExportQuestions(ctx context.Context, eventID string) (*Expo
 	return s.getExportQuestions(ctx, eventID)
 }
 
+// prepareEmail calls fn if one is registered.
+func (s *Service) prepareEmail(ctx context.Context, fn PrepareEmailFunc, eventID string, a *Attendee) (database.TxFunc, error) {
+	if fn == nil {
+		return nil, nil
+	}
+	return fn(ctx, eventID, a)
+}
+
 // asyncNotify runs fn in a goroutine bounded by the notification semaphore.
-// If the semaphore is full, the notification is dropped and a warning is logged.
+// If the semaphore is full, the notification is dropped and a warning is
+// logged. Only the RSVP lookup email uses it: a guest who does not get that one
+// asks again, and every other email goes through the outbox.
 func (s *Service) asyncNotify(fn func()) {
 	select {
 	case s.notifSem <- struct{}{}:
@@ -483,7 +499,11 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		PlusOnes:      req.PlusOnes,
 	}
 
-	if err := s.store.Create(ctx, attendee); err != nil {
+	emails, err := s.prepareEmail(ctx, s.confirmRSVP, ev.ID, attendee)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.CreateWith(ctx, attendee, emails); err != nil {
 		return nil, err
 	}
 
@@ -494,13 +514,8 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		}
 	}
 
-	if s.notifyRSVP != nil {
-		notifyFn := s.notifyRSVP
-		eventID := ev.ID
-		a := attendee
-		s.asyncNotify(func() {
-			notifyFn(context.Background(), eventID, a)
-		})
+	if s.onRSVPCreated != nil {
+		s.onRSVPCreated(ctx, ev.ID, attendee)
 	}
 
 	return attendee, nil
@@ -992,15 +1007,12 @@ func (s *Service) PromoteAttendee(ctx context.Context, eventID, attendeeID strin
 
 	a.RSVPStatus = "attending"
 	a.UpdatedAt = time.Now().UTC()
-	if err := s.store.Update(ctx, a); err != nil {
+	email, err := s.prepareEmail(ctx, s.notifyWaitlistPromotion, eventID, a)
+	if err != nil {
 		return nil, err
 	}
-
-	if s.notifyWaitlistPromotion != nil {
-		promoted := a
-		s.asyncNotify(func() {
-			s.notifyWaitlistPromotion(context.Background(), eventID, promoted)
-		})
+	if err := s.store.UpdateWith(ctx, a, email); err != nil {
+		return nil, err
 	}
 
 	return a, nil
@@ -1034,7 +1046,11 @@ func (s *Service) promoteFromWaitlist(ctx context.Context, eventID string) (*Att
 
 	waitlisted.RSVPStatus = "attending"
 	waitlisted.UpdatedAt = time.Now().UTC()
-	if err := s.store.Update(ctx, waitlisted); err != nil {
+	email, err := s.prepareEmail(ctx, s.notifyWaitlistPromotion, eventID, waitlisted)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.UpdateWith(ctx, waitlisted, email); err != nil {
 		return nil, err
 	}
 
@@ -1048,12 +1064,6 @@ func (s *Service) promoteWaitlistLoop(ctx context.Context, eventID string) {
 		promoted, err := s.promoteFromWaitlist(ctx, eventID)
 		if err != nil || promoted == nil {
 			break
-		}
-		if s.notifyWaitlistPromotion != nil {
-			p := promoted
-			s.asyncNotify(func() {
-				s.notifyWaitlistPromotion(context.Background(), eventID, p)
-			})
 		}
 	}
 }

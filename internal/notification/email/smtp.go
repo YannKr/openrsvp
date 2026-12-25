@@ -3,35 +3,58 @@ package email
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"mime"
 	"mime/quotedprintable"
 	"net"
+	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/yannkr/openrsvp/internal/notification"
 )
 
+const (
+	smtpDialTimeout = 15 * time.Second
+	// smtpTimeout limits a whole SMTP session, the dial included.
+	smtpTimeout = 60 * time.Second
+	// smtpQuitTimeout limits the goodbye after the server took the message.
+	smtpQuitTimeout = 5 * time.Second
+)
+
 // SMTPProvider sends emails via SMTP.
 type SMTPProvider struct {
-	host     string
-	port     string
-	username string
-	password string
-	from     string
+	host        string
+	port        string
+	username    string
+	password    string
+	from        string
+	implicitTLS bool          // TLS from the first byte, instead of STARTTLS
+	sesReply    bool          // the server is Amazon SES, which assigns its own message id
+	timeout     time.Duration // limit for one session
+	tlsConfig   *tls.Config   // nil means the defaults; tests add their CA here
 }
 
 // NewSMTPProvider creates a new SMTPProvider with the given SMTP configuration.
+// Port 465 uses implicit TLS. Other ports use STARTTLS when the server offers it.
+// from is an address with an optional display name, as in "Party <a@b.com>".
 func NewSMTPProvider(host, port, username, password, from string) *SMTPProvider {
 	return &SMTPProvider{
-		host:     host,
-		port:     port,
-		username: username,
-		password: password,
-		from:     from,
+		host:        host,
+		port:        port,
+		username:    username,
+		password:    password,
+		from:        from,
+		implicitTLS: port == "465",
+		sesReply:    strings.Contains(host, ".amazonaws.com"),
+		timeout:     smtpTimeout,
 	}
 }
 
@@ -56,17 +79,28 @@ func (p *SMTPProvider) Channel() notification.Channel {
 //
 // Without attachments, the structure is just multipart/alternative.
 func (p *SMTPProvider) Send(ctx context.Context, msg *notification.Message) (*notification.SendResult, error) {
-	addr := net.JoinHostPort(p.host, p.port)
+	from, err := mail.ParseAddress(p.from)
+	if err != nil {
+		return nil, fmt.Errorf("smtp send: invalid sender address %q: %w", p.from, err)
+	}
+	if strings.ContainsAny(msg.To, "\r\n") {
+		return nil, &notification.PermanentError{Err: errors.New("smtp send: recipient contains CR or LF")}
+	}
+	messageID := newMessageID(msg.ID, from.Address)
 
 	var buf bytes.Buffer
 	// Defensive: strip CR/LF from header values to defeat header injection
 	// even if upstream validation is bypassed. mime.QEncoding handles the
 	// Subject separately by encoding non-printable bytes.
-	buf.WriteString(fmt.Sprintf("From: %s\r\n", stripCRLF(p.from)))
+	buf.WriteString(fmt.Sprintf("From: %s\r\n", from.String()))
 	buf.WriteString(fmt.Sprintf("To: %s\r\n", stripCRLF(msg.To)))
 	buf.WriteString(fmt.Sprintf("Subject: %s\r\n", mime.QEncoding.Encode("utf-8", stripCRLF(msg.Subject))))
 	buf.WriteString("MIME-Version: 1.0\r\n")
 	buf.WriteString(fmt.Sprintf("Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z)))
+	buf.WriteString(fmt.Sprintf("Message-ID: <%s>\r\n", messageID))
+	if msg.UnsubscribeURL != "" {
+		buf.WriteString(fmt.Sprintf("List-Unsubscribe: <%s>\r\n", stripCRLF(msg.UnsubscribeURL)))
+	}
 
 	altBoundary := fmt.Sprintf("==OpenRSVP-alt==%d==", time.Now().UnixNano())
 
@@ -115,18 +149,148 @@ func (p *SMTPProvider) Send(ctx context.Context, msg *notification.Message) (*no
 		buf.WriteString(fmt.Sprintf("--%s--\r\n", altBoundary))
 	}
 
-	// Send via SMTP.
-	var auth smtp.Auth
-	if p.username != "" && p.password != "" {
-		auth = smtp.PlainAuth("", p.username, p.password, p.host)
-	}
-
-	to := []string{msg.To}
-	if err := smtp.SendMail(addr, auth, p.from, to, buf.Bytes()); err != nil {
+	var reply string
+	err = p.session(ctx, func(conn net.Conn, c *smtp.Client) error {
+		var err error
+		if reply, err = p.deliver(c, from.Address, msg.To, buf.Bytes()); err != nil {
+			return err
+		}
+		// The server has the message now. A failed goodbye changes nothing.
+		_ = conn.SetDeadline(time.Now().Add(smtpQuitTimeout))
+		_ = c.Quit()
+		return nil
+	})
+	if err != nil {
 		return nil, fmt.Errorf("smtp send: %w", err)
 	}
 
-	return &notification.SendResult{}, nil
+	// SES replaces our Message-ID and answers "250 Ok <id>". Its delivery
+	// webhooks report that id.
+	if f := strings.Fields(reply); p.sesReply && len(f) == 2 {
+		messageID = f[1]
+	}
+	return &notification.SendResult{MessageID: messageID}, nil
+}
+
+// newMessageID returns a Message-ID, without the angle brackets, in the domain
+// of the sender. It is the same for every attempt to send the message with
+// this id, and random if id is empty.
+func newMessageID(id, sender string) string {
+	if id == "" {
+		id = uuid.NewString()
+	}
+	return stripCRLF(id) + sender[strings.LastIndex(sender, "@"):]
+}
+
+// session connects to the server, greets it, turns on TLS and runs fn. The end
+// of ctx or of the session time limit interrupts any step.
+func (p *SMTPProvider) session(ctx context.Context, fn func(net.Conn, *smtp.Client) error) error {
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+
+	dialer := &net.Dialer{Timeout: smtpDialTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(p.host, p.port))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	// net/smtp knows no context. Closing the connection unblocks it.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+
+	c, err := p.greet(conn)
+	if err == nil {
+		err = fn(conn, c)
+	}
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	return err
+}
+
+// greet reads the greeting, says EHLO and turns on TLS.
+func (p *SMTPProvider) greet(conn net.Conn) (*smtp.Client, error) {
+	tlsConfig := &tls.Config{}
+	if p.tlsConfig != nil {
+		tlsConfig = p.tlsConfig.Clone()
+	}
+	tlsConfig.ServerName = p.host
+	if p.implicitTLS {
+		conn = tls.Client(conn, tlsConfig)
+	}
+
+	c, err := smtp.NewClient(conn, p.host)
+	if err != nil {
+		return nil, fmt.Errorf("greeting: %w", err)
+	}
+	if err := c.Hello("localhost"); err != nil {
+		return nil, fmt.Errorf("hello: %w", err)
+	}
+	if ok, _ := c.Extension("STARTTLS"); ok && !p.implicitTLS {
+		if err := c.StartTLS(tlsConfig); err != nil {
+			return nil, fmt.Errorf("starttls: %w", err)
+		}
+	}
+	return c, nil
+}
+
+// deliver authenticates, hands one message to the server and returns the
+// server's reply to it.
+func (p *SMTPProvider) deliver(c *smtp.Client, from, to string, data []byte) (string, error) {
+	if p.username != "" && p.password != "" {
+		if ok, _ := c.Extension("AUTH"); !ok {
+			return "", errors.New("server doesn't support AUTH")
+		}
+		// PlainAuth refuses to send the password without TLS, except to localhost.
+		if err := c.Auth(smtp.PlainAuth("", p.username, p.password, p.host)); err != nil {
+			return "", fmt.Errorf("auth: %w", err)
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		// About the sender, not this guest, so worth another try.
+		return "", fmt.Errorf("mail from: %w", err)
+	}
+	if err := c.Rcpt(to); err != nil {
+		return "", replyError("rcpt to", err)
+	}
+
+	// Not c.Data, because it drops the text of the final reply.
+	if err := c.Text.PrintfLine("DATA"); err != nil {
+		return "", fmt.Errorf("data: %w", err)
+	}
+	if _, _, err := c.Text.ReadResponse(354); err != nil {
+		return "", replyError("data", err)
+	}
+	// Ignore write errors: a server that hangs up early may have said why, and
+	// if it did not, the read fails too.
+	w := c.Text.DotWriter()
+	_, _ = w.Write(data)
+	_ = w.Close()
+	_, reply, err := c.Text.ReadResponse(250)
+	if err != nil {
+		return "", replyError("message", err)
+	}
+	return reply, nil
+}
+
+// replyError wraps the refusal of a recipient or a message. A 5xx reply is
+// permanent, unless it is about the sender: an account that must sign in, has
+// reached its sending limit (5.4.x) or is not allowed to send (5.7.x) would
+// otherwise fail every guest who is left on the list.
+func replyError(step string, err error) error {
+	wrapped := fmt.Errorf("%s: %w", step, err)
+	var reply *textproto.Error
+	if !errors.As(err, &reply) || reply.Code < 500 {
+		return wrapped
+	}
+	switch reply.Code {
+	case 503, 530, 534, 535, 538:
+		return wrapped
+	}
+	if strings.HasPrefix(reply.Msg, "5.4.") || strings.HasPrefix(reply.Msg, "5.7.") {
+		return wrapped
+	}
+	return &notification.PermanentError{Err: wrapped}
 }
 
 // writeAlternativeParts writes the text/plain and text/html MIME parts inside
@@ -182,30 +346,9 @@ func stripCRLF(s string) string {
 
 // HealthCheck dials the SMTP server to verify connectivity.
 func (p *SMTPProvider) HealthCheck(ctx context.Context) error {
-	addr := net.JoinHostPort(p.host, p.port)
-
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	err := p.session(ctx, func(_ net.Conn, c *smtp.Client) error { return c.Quit() })
 	if err != nil {
-		return fmt.Errorf("smtp health check dial: %w", err)
+		return fmt.Errorf("smtp health check: %w", err)
 	}
-	defer func() { _ = conn.Close() }()
-
-	// Attempt SMTP handshake.
-	host := p.host
-	if idx := strings.Index(host, ":"); idx != -1 {
-		host = host[:idx]
-	}
-
-	client, err := smtp.NewClient(conn, host)
-	if err != nil {
-		return fmt.Errorf("smtp health check handshake: %w", err)
-	}
-	defer func() { _ = client.Close() }()
-
-	if err := client.Hello("localhost"); err != nil {
-		return fmt.Errorf("smtp health check hello: %w", err)
-	}
-
-	return client.Quit()
+	return nil
 }
