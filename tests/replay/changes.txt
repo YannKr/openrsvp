@@ -61,3 +61,8 @@ Hosts see what each guest answered in the guest list
 Hosts can plan who sits where
     rows of seating_plans: new
     GET /api/v1/auth/me/export: json.seatingPlans added
+
+A phone number that another guest has is refused with a message, no longer with a server error
+    PATCH /api/v1/rsvp/event/{id}/{id}: status changed
+    PATCH /api/v1/rsvp/event/{id}/{id}: json.error changed
+    PATCH /api/v1/rsvp/event/{id}/{id}: json.message changed
