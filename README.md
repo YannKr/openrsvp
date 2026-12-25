@@ -135,6 +135,7 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 | `TRUSTED_PROXIES` | _(empty)_ | Comma-separated CIDR ranges of trusted reverse proxies (e.g. `10.0.0.0/8,172.16.0.0/12`). When set, `X-Forwarded-For` / `X-Real-IP` headers are trusted to determine client IP. When empty (default), only `RemoteAddr` is used, which prevents IP spoofing. **Set this when running behind a reverse proxy (Nginx, Caddy, etc.)** |
 | `WEBHOOK_SECRET` | _(empty)_ | Shared secret for the SendGrid and SES delivery webhooks. It must be 32 characters or more. `openssl rand -hex 32` gives 64 characters, which is a good value. Give the provider the webhook URL with `?token=<secret>` appended. While this value is empty, the webhook routes answer `404` for every request. **The token travels in the URL, so reverse-proxy access logs record it. Rotate the secret if you share those logs.** |
 | `MAX_COHOSTS_PER_EVENT` | `10` | Maximum number of co-hosts allowed per event |
+| `NOTIFICATION_WORKERS` | `5` | Number of emails and texts sent at the same time (1 to 100). Mail providers limit parallel connections, so check their limit before you raise it |
 | `ALLOW_SIGNUPS` | `true` | If `true`, any email can create an organizer account with a magic link. If `false`, only existing organizers and the emails in `ADMIN_EMAILS` can sign in. The setup wizard can change this value while the server runs. **If you set `false`, also set `ADMIN_EMAILS`. Otherwise nobody can sign in to a new instance** |
 | `ADMIN_EMAILS` | _(empty)_ | Comma-separated list of instance admin emails (e.g. `admin@example.com,ops@example.com`). Admin status is synced on every page load — add or remove emails and changes take effect immediately without requiring re-login |
 
@@ -313,6 +314,12 @@ All API endpoints are under `/api/v1`. The server also provides:
 
 Open tracking is gated by `EMAIL_OPEN_TRACKING_ENABLED`. The inbound delivery webhooks record bounces and complaints; provider signature verification is a tracked follow-up (see [Known limitations](#known-limitations)).
 
+**How messages are sent.** Invitations, reminders, confirmations and messages are stored in the database together with the action that causes them, and a background worker sends them. A restart or a crash loses none of them. A temporary failure is retried for up to 24 hours. A refused address does not hold up the others, and the event page shows the organizer who did not get an email and why.
+
+Each message goes out once, with one exception that no mail sender can avoid: when the server dies in the moment between the mail server accepting a message and OpenRSVP recording it, the message is sent again. Over SMTP the repeat has the same `Message-ID`. Many mailboxes then show it once, but that depends on the mailbox. SES and SendGrid assign their own ids, so with them a repeat is not marked.
+
+Sign-in links and "find my RSVP" emails are sent directly. If one fails, the person asks for a new one.
+
 ### ✉️ Unsubscribe
 
 | Method | Path | Description |
@@ -451,6 +458,28 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 ## 📝 Changelog
 
 ### v1.8.6 (unreleased)
+
+**Reliable sending:**
+- Large guest lists lost invitations. At most 100 emails were in progress at once and the rest were dropped, while the import reported every guest as invited. Of 500 guests, as few as 100 got an email. Every message now goes through an outbox in the database, stored in the same transaction as the action that causes it
+- A restart lost the messages that were not sent yet, and a reminder that was in progress stayed at `processing` for ever. Sending now continues after a restart. On upgrade, reminders stuck at `processing` are set to `failed`, because nothing records which guests already got them
+- Emails showed the event time in UTC. They now use the time zone of the event and name it (#26). Thanks to Troy Anderson for the fix (#27)
+- Cancelled events still sent reminders. Now they do not, and invitations that still wait are dropped. Reopening an event does not add a second set of reminders
+- The reminders 1 week and 3 days before an event now move with its date
+- The event page shows how many emails are waiting, and lists the addresses that failed with the reason
+- The SMTP port 465 did not work and a mail server that did not answer blocked the request. Port 465 now uses TLS from the start, and every step has a time limit. `SMTP_FROM` accepts a name, such as `Party <party@example.com>`
+- Emails now have a `Message-ID` and a `List-Unsubscribe` header
+- SendGrid bounces were not matched to the email they belong to
+- The `rsvp.created` and `event.cancelled` webhooks now fire without an email provider and without the option to notify guests
+
+**Link previews:**
+- An invitation link in a messaging app showed the slogan of OpenRSVP. It now shows the name, date and place of the event with a picture of its card. Personal `/r/` links show nothing about the guest. Links to unknown events answer `404`, and invitations ask search engines not to list them
+
+**Upgrade notes:**
+- Migration 32 adds the `notification_outbox` table. If you go back to v1.8.5, messages that still wait there are not sent
+- New setting `NOTIFICATION_WORKERS` (default `5`)
+
+**Tests:**
+- A reminder test used the fixed date 2026-12-25 and failed on every branch once that date was near
 
 **Dependencies:**
 - The visual tests and the E2E tests now use `@playwright/test` 1.65.1
