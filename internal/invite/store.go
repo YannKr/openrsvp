@@ -71,6 +71,35 @@ func (s *Store) Upsert(ctx context.Context, card *InviteCard) error {
 	return nil
 }
 
+// usedByOthers reports whether the card of an event outside except shows the
+// uploaded file. It errs on the side of yes: any mention of the name counts.
+func (s *Store) usedByOthers(ctx context.Context, name string, except map[string]bool) (bool, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT event_id FROM invite_cards WHERE custom_data LIKE ?", "%"+name+"%")
+	if err != nil {
+		return false, fmt.Errorf("find cards with image: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var eventID string
+		if err := rows.Scan(&eventID); err != nil {
+			return false, fmt.Errorf("scan card with image: %w", err)
+		}
+		if !except[eventID] {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func (s *Store) eventExists(ctx context.Context, eventID string) (bool, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM events WHERE id = ?", eventID).Scan(&n); err != nil {
+		return false, fmt.Errorf("find event: %w", err)
+	}
+	return n > 0, nil
+}
+
 // scanInviteCard scans a single sql.Row into an InviteCard.
 func scanInviteCard(row *sql.Row) (*InviteCard, error) {
 	var c InviteCard

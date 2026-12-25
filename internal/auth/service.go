@@ -27,12 +27,21 @@ var (
 // dependency on the notification package from the auth package.
 type EmailSender func(ctx context.Context, to, subject, htmlBody, plainBody string) error
 
+// EventImages finds and deletes uploaded files. This avoids a dependency on the
+// invite package.
+type EventImages interface {
+	// Images returns the files that only the given events use.
+	Images(ctx context.Context, eventIDs []string) ([]string, error)
+	RemoveImages(names []string) error
+}
+
 // Service implements the authentication business logic.
 type Service struct {
 	store     *Store
 	cfg       *config.Config
 	logger    zerolog.Logger
 	sendEmail EmailSender
+	images    EventImages
 	// allowSignups is the signup setting in effect. It starts from the config
 	// and the setup wizard changes it while the server runs.
 	allowSignups atomic.Bool
@@ -63,6 +72,12 @@ func (s *Service) SetAllowSignups(allow bool) {
 // service is initialized to avoid circular dependencies.
 func (s *Service) SetEmailSender(fn EmailSender) {
 	s.sendEmail = fn
+}
+
+// SetEventImages sets where the uploaded files of an organizer are found when
+// the account is deleted.
+func (s *Service) SetEventImages(images EventImages) {
+	s.images = images
 }
 
 // RequestMagicLink validates the email, finds or creates the organizer,
@@ -285,9 +300,35 @@ func (s *Service) ExportData(ctx context.Context, organizerID string) (*ExportDo
 	return s.store.ExportOrganizerData(ctx, organizerID)
 }
 
-// DeleteAccount permanently deletes the organizer and all of their data.
+// DeleteAccount permanently deletes the organizer and all of their data,
+// including the uploaded files.
 func (s *Service) DeleteAccount(ctx context.Context, organizerID string) error {
-	return s.store.DeleteOrganizerCascade(ctx, organizerID)
+	var images []string
+	if s.images != nil {
+		// The database knows which files these are, so ask before the deletion.
+		eventIDs, err := s.store.organizerEventIDs(ctx, organizerID)
+		if err != nil {
+			return fmt.Errorf("list events: %w", err)
+		}
+		if images, err = s.images.Images(ctx, eventIDs); err != nil {
+			return fmt.Errorf("find uploaded images: %w", err)
+		}
+	}
+	if err := s.store.DeleteOrganizerCascade(ctx, organizerID); err != nil {
+		return err
+	}
+	if len(images) > 0 {
+		// The account is gone, so this can only be told to the operator.
+		if err := s.images.RemoveImages(images); err != nil {
+			s.logger.Error().Err(err).Msg("failed to remove uploaded images of a deleted account: delete these files by hand")
+		}
+	}
+	return nil
+}
+
+// DeleteExpired removes the sessions and magic links that have expired.
+func (s *Service) DeleteExpired(ctx context.Context) error {
+	return errors.Join(s.store.DeleteExpiredSessions(ctx), s.store.DeleteExpiredMagicLinks(ctx))
 }
 
 // hashToken returns the hex-encoded SHA-256 hash of the given token string.

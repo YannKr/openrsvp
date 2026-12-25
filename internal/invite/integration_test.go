@@ -137,7 +137,7 @@ func TestIntegration_AllTemplatesRenderableE2E(t *testing.T) {
 
 	// ── Step 4: Save invite with backgroundImage in customData ──
 	t.Run("save_with_background_image", func(t *testing.T) {
-		customData := `{"backgroundImage":"/api/v1/uploads/test-bg.png"}`
+		customData := `{"backgroundImage":"/api/v1/uploads/` + ev.ID + `_1.png"}`
 		rr := testutil.DoRequest(t, router, "PUT", "/event/"+ev.ID, map[string]string{
 			"templateId": "chalkboard",
 			"heading":    "Dark Theme Party",
@@ -164,13 +164,13 @@ func TestIntegration_AllTemplatesRenderableE2E(t *testing.T) {
 		var cd map[string]any
 		err := json.Unmarshal([]byte(data["customData"].(string)), &cd)
 		require.NoError(t, err)
-		assert.Equal(t, "/api/v1/uploads/test-bg.png", cd["backgroundImage"])
+		assert.Equal(t, "/api/v1/uploads/"+ev.ID+"_1.png", cd["backgroundImage"])
 	})
 
 	// ── Step 6: Removing backgroundImage cleans up ──
 	t.Run("remove_background_image_cleans_up", func(t *testing.T) {
 		// First, create a real file that matches the old customData.
-		oldFile := filepath.Join(uploadsDir, "test-bg.png")
+		oldFile := filepath.Join(uploadsDir, ev.ID+"_1.png")
 		require.NoError(t, os.WriteFile(oldFile, []byte("fake"), 0644))
 
 		// Save with empty customData.
