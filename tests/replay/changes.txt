@@ -5,45 +5,50 @@
 # that a party becomes another story there: the rest of it is not compared.
 #
 # After a release, name it here and start with an empty list.
-compare with v1.8.6
+compare with v1.9.0
 
-The sign-in page says whether the email was sent (#16)
-    POST /api/v1/auth/magic-link: json.message changed
+Hosts can count children separately
+    *childCountEnabled added
+    *child_count_enabled added
+    GET /api/v1/rsvp/event/{id}/stats: json.data.*Adults added
+    GET /api/v1/rsvp/event/{id}/stats: json.data.*Children added
+    *: json.*children added
+    rows of attendees: children added
+    email to a host: New RSVP — *: *lines gone and * new:* + Party
+    email to a host: New RSVP — *: html, 0 lines gone and 5 new: +*
+    email to a host: New RSVP — *: plain, * lines gone and 1 new:* + Party: *
+    GET /api/v1/rsvp/event/{id}/export: text, *Adults,Children,*
+    GET /api/v1/rsvp/event/{id}/export?status=attending: text, *Adults,Children,*
 
-Expired sessions and sign-in links are erased every hour
-    rows of magic_links: *
-    rows of sessions: *
+Guests can name the people they bring
+    stop: * /api/v1/rsvp/public/*: json.data.people[] entries added
+    *namedGuestsEnabled added
+    *named_guests_enabled added
+    *.perPerson added
+    *per_person added
+    rows of party_people: new
+    GET /api/v1/rsvp/event/{id}/export?rows=people: *
+    GET /api/v1/auth/me/export: json.people added
 
-An import checks every row on the server and tells the outcome of each
-    POST /api/v1/rsvp/event/{id}/import: json.data.rows[] entries added
-    stop: POST /api/v1/rsvp/event/{id}/import: json.data.imported changed
+The account export includes all answers
+    GET /api/v1/auth/me/export: json.answers added
+    GET /api/v1/auth/me/export: json.answers[] entries added
 
-A guest who was typed in is marked as such
-    GET /api/v1/rsvp/event/{id}: json.data[].importSource changed
-    GET /api/v1/auth/me/export: json.attendees[].import_source changed
-    rows of attendees: import_source changed
+The setup of a new instance is recorded
+    rows of instance_config: *
 
-Guests are matched by email in any letter case
-    stop: POST /api/v1/rsvp/event/{id}/import/preview: json.data.duplicates changed
-    stop: email to a guest: Your RSVP Link — …: new
+A required answer is asked for even when a guest sends no answers at all
+    stop: P* /api/v1/rsvp/public/*: json.error added
 
-A host who gives a guest the address of another one is told why it fails
-    PATCH /api/v1/rsvp/event/{id}/{id}: status changed
-    PATCH /api/v1/rsvp/event/{id}/{id}: json.error changed
-    PATCH /api/v1/rsvp/event/{id}/{id}: json.message changed
+Guests who cannot come need not answer required questions
+    stop: P* /api/v1/rsvp/public/*: json.error gone
 
-Deleted events are erased after their retention time
-    stop: RULE nothing survives the retention time: broken only in the old version
-    stop: * /api/v1/*{id}*: json.error added
-    stop: * /api/v1/*/{token}: json.error added
+Of a missing and a wrong answer, the message may name the other one
+    POST /api/v1/rsvp/public/{share}: json.message changed
 
-Every upload gets a new name, because a copy of the event may show the old one
-    POST /api/v1/invite/event/{id}/image: json.data.url changed
-    *: json.*customData changed
-    *: json.*custom_data changed
-    rows of invite_cards: custom_data changed
-    uploaded files: *
+When a party gets smaller, the next guests on the waitlist move up
+    stop: email to a guest: A spot opened up! — …: new
 
-A series remembers how many events it created
-    rows of event_series: occurrences_created added
-    GET /api/v1/auth/me/export: json.series[].occurrences_created added
+Nobody moves up from the waitlist by themselves after the event has started
+    stop: GET /api/v1/rsvp/public/token/{token}: json.data.waitlistPosition added
+    stop: GET /api/v1/rsvp/event/{id}/stats: json.data.waitlisted changed

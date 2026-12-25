@@ -94,6 +94,7 @@ type event struct {
 	questions  []question
 	keptDays   int
 	reminders  int
+	named      bool // guests name the people they bring
 }
 
 type question struct {
@@ -168,7 +169,7 @@ func New(seed int64) *Party {
 		p := Person{Name: name, Email: fmt.Sprintf("guest%02d@%s.example", i, pick(w, []string{"mail", "Post", "web"})), Phone: fmt.Sprintf("+1415555%04d", 100+i)}
 		w.People = append(w.People, p)
 	}
-	w.Texts = slices.Concat(titles, places[1:], said, []string{"5  3, ok", "Bob", "Mallory", "Late Guest", "Typed In", "Again", "Renamed", "Every time"})
+	w.Texts = slices.Concat(titles, places[1:], said, []string{"5  3, ok", "Bob", "Mallory", "Late Guest", "Typed In", "Again", "Renamed", "Every time", "Little Tim", "Aunt Jo", "no milk, please"})
 
 	w.as(ann, "fills in her profile", "PATCH /api/v1/auth/me", m{"name": "Ann O'Host", "timezone": "Europe/Berlin"})
 	a := w.create("A", ann)
@@ -217,6 +218,9 @@ func (w *writer) create(key string, h *host) *event {
 	if w.chance(0.5) {
 		e.keptDays = 1 + w.r.IntN(12)
 		body["retentionDays"] = e.keptDays
+	}
+	if key == "B" && w.chance(0.25) {
+		e.named, body["childCountEnabled"], body["namedGuestsEnabled"] = true, true, true
 	}
 	w.as(h, "plans party "+key, "POST /api/v1/events", body, key+".id", "data.id", key+".share", "data.shareToken")
 	if w.chance(0.5) {
@@ -336,8 +340,20 @@ func (w *writer) answer(e *event, g Person) {
 	if w.chance(0.5) {
 		body["phone"] = g.Phone
 	}
+	if e.named {
+		body["people"] = w.party(body["plusOnes"].(int))
+	}
 	w.add(Step{Who: g.Name, Say: "answers the public invitation " + e.key, Call: "POST /api/v1/rsvp/public/{" + e.key + ".share}", Body: body})
 	e.guests = append(e.guests, g)
+}
+
+// party names the people a guest brings, who may be children.
+func (w *writer) party(plusOnes int) []m {
+	people := []m{{"name": "", "child": false}}
+	for range plusOnes {
+		people = append(people, m{"name": pick(w, []string{"", "Little Tim", "=Aunt Jo"}), "child": w.chance(0.5), "dietaryNotes": pick(w, []string{"", "no milk, please"})})
+	}
+	return people
 }
 
 // token is the name of a guest's own link, from where that guest has it.
@@ -374,7 +390,10 @@ func (w *writer) happening(e *event) {
 	case n < 22:
 		body := m{"rsvpStatus": status}
 		if w.chance(0.5) {
-			body["plusOnes"] = w.r.IntN(5)
+			n := w.r.IntN(5)
+			if body["plusOnes"] = n; e.named {
+				body["people"] = w.party(n)
+			}
 		}
 		if w.chance(0.3) {
 			body["answers"] = w.answers(e)
@@ -537,7 +556,7 @@ func (w *writer) look(e *event, all bool) {
 	id := "{" + e.key + ".id}"
 	for _, call := range []string{"/rsvp/event/" + id, "/rsvp/event/" + id + "/stats", "/rsvp/event/" + id + "/export", "/reminders/event/" + id, "/notifications/event/" + id,
 		"/events", "/events/" + id, "/messages/event/" + id, "/comments/event/" + id, "/events/" + id + "/questions", "/events/" + id + "/cohosts", "/invite/event/" + id,
-		"/notifications/event/" + id + "/stats", "/rsvp/event/" + id + "/export?status=attending", "/events/series/{S.id}", "/admin/stats"}[:pick(w, []int{5, 16})] {
+		"/notifications/event/" + id + "/stats", "/rsvp/event/" + id + "/export?status=attending", "/rsvp/event/" + id + "/export?rows=people", "/events/series/{S.id}", "/admin/stats"}[:pick(w, []int{5, 17})] {
 		w.as(e.host, "looks around", "GET /api/v1"+call, nil)
 	}
 	share := "{" + e.key + ".share}"

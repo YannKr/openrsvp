@@ -102,14 +102,19 @@ func (p *player) watchHandover(r *http.Request, s Step) {
 // checkHeads counts the guests again and compares with what the host is told.
 func (p *player) checkHeads(id, text string) {
 	want := map[string]int{}
-	for _, a := range p.query("SELECT event_id, rsvp_status, plus_ones FROM attendees") {
+	for _, a := range p.query("SELECT * FROM attendees") {
 		if a["event_id"] == id {
 			n, _ := strconv.Atoi(a["plus_ones"])
 			want[a["rsvp_status"]]++
+			children, _ := strconv.Atoi(a["children"]) // none before v1.10
 			want[a["rsvp_status"]+"Headcount"] += 1 + n
+			want[a["rsvp_status"]+"Adults"] += 1 + n - children
+			want[a["rsvp_status"]+"Children"] += children
 			want["total"]++
 			if a["rsvp_status"] != "declined" && a["rsvp_status"] != "waitlisted" {
 				want["totalHeadcount"] += 1 + n
+				want["totalAdults"] += 1 + n - children
+				want["totalChildren"] += children
 			}
 		}
 	}
@@ -256,7 +261,7 @@ func (p *player) checkGone(rule string, before snapshot, roots map[string]bool) 
 			}
 		}
 	}
-	for _, table := range []string{"events", "attendees", "messages", "event_comments", "event_questions", "attendee_answers", "reminders", "invite_cards", "webhooks", "event_series"} {
+	for _, table := range []string{"events", "attendees", "messages", "event_comments", "event_questions", "attendee_answers", "reminders", "invite_cards", "webhooks", "event_series", "party_people"} {
 		left := map[string]bool{}
 		for _, row := range after[table] {
 			left[row["id"]] = true
