@@ -56,6 +56,11 @@ func main() {
 		logger.Fatal().Err(err).Msg("failed to run migrations")
 	}
 	logger.Info().Msg("migrations applied")
+	if altered, err := database.AlteredParts(db); err != nil {
+		logger.Warn().Err(err).Msg("could not compare the database with its migrations")
+	} else if len(altered) > 0 {
+		logger.Warn().Strs("parts", altered).Msg("these parts of the database are missing or were changed by hand: OpenRSVP may not work correctly until they are as the migrations in internal/database/migrations create them")
+	}
 
 	// --- Server ---
 	srv := server.New(cfg, db, logger)

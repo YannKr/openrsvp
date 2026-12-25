@@ -16,8 +16,8 @@ import (
 //go:embed migrations/sqlite/*.sql migrations/postgres/*.sql
 var migrationsFS embed.FS
 
-// RunMigrations applies all pending database migrations. Without an error, the
-// schema is complete.
+// RunMigrations applies all pending database migrations. Without an error, every
+// migration has run; AlteredParts tells what was changed by hand since.
 func RunMigrations(db DB) error {
 	source, err := iofs.New(migrationsFS, "migrations/"+db.Dialect())
 	if err != nil {

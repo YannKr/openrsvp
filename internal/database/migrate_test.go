@@ -3,10 +3,12 @@ package database_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -105,6 +107,9 @@ func assertComplete(t *testing.T, want []string, db database.DB) {
 	assert.Equal(t, files[len(files)-1].version, version)
 	assert.False(t, dirty)
 	assert.Equal(t, want, dump(t, db))
+	altered, err := database.AlteredParts(db)
+	require.NoError(t, err)
+	assert.Empty(t, altered)
 }
 
 // An upgrade by an older version could stop at three moments: before the
@@ -180,15 +185,20 @@ func TestRunMigrationsRepairsOldPostgresDatabases(t *testing.T) {
 	assertComplete(t, dump(t, fresh), db)
 }
 
-func TestRunMigrationsRetriesAFailedMigration(t *testing.T) {
-	db := migrated(t, 13, false)
-	ctx := context.Background()
+func insertDuplicateGuests(t *testing.T, db database.DB) {
+	t.Helper()
 	_, err := db.Underlying().Exec(`
 		INSERT INTO organizers (id, email, created_at, updated_at) VALUES ('o', 'o@example.com', '', '');
 		INSERT INTO events (id, organizer_id, title, event_date, share_token, created_at, updated_at) VALUES ('e', 'o', '', '', 's', '', '');
 		INSERT INTO attendees (id, event_id, name, email, rsvp_token, created_at, updated_at)
 			VALUES ('a', 'e', '', 'twice@example.com', 'a', '', ''), ('b', 'e', '', 'twice@example.com', 'b', '', '');`)
 	require.NoError(t, err)
+}
+
+func TestRunMigrationsRetriesAFailedMigration(t *testing.T) {
+	db := migrated(t, 13, false)
+	ctx := context.Background()
+	insertDuplicateGuests(t, db)
 
 	for range 2 {
 		require.ErrorContains(t, database.RunMigrations(db), "14")
@@ -197,7 +207,7 @@ func TestRunMigrationsRetriesAFailedMigration(t *testing.T) {
 		assert.False(t, dirty)
 	}
 
-	_, err = db.ExecContext(ctx, "DELETE FROM attendees WHERE id = 'b'")
+	_, err := db.ExecContext(ctx, "DELETE FROM attendees WHERE id = 'b'")
 	require.NoError(t, err)
 	require.NoError(t, database.RunMigrations(db))
 	assertComplete(t, dump(t, testutil.NewTestDB(t)), db)
@@ -211,15 +221,115 @@ func TestRunMigrationsRefusesANewerDatabase(t *testing.T) {
 	require.ErrorContains(t, database.RunMigrations(db), "newer version")
 }
 
-// Extra things an operator added are none of our business.
-func TestRunMigrationsAcceptsExtras(t *testing.T) {
-	db := testutil.NewTestDB(t)
-	_, err := db.Underlying().Exec(`
-		CREATE TABLE my_notes (id TEXT);
-		CREATE INDEX my_index ON events(title);
-		DROP INDEX idx_events_status;`)
+// Operators change their database by hand. That is no skipped migration, so the
+// server starts, before and after an upgrade, and says what is different.
+func TestRunMigrationsAcceptsChangesByHand(t *testing.T) {
+	const (
+		emailIndex  = "unique index idx_attendees_event_email"
+		statusCheck = "check events.status"
+		allowed     = "'draft','published','cancelled','archived','retention_warning'"
+	)
+	type change struct {
+		sql     string
+		altered []string
+	}
+	changes := map[string]change{
+		"own table":         {"CREATE TABLE my_notes (status TEXT CHECK(status IN ('a')))", nil},
+		"own column":        {"ALTER TABLE events ADD COLUMN my_note TEXT", nil},
+		"own indexes":       {"CREATE INDEX a ON events(title); CREATE UNIQUE INDEX b ON events(id, title)", nil},
+		"own view":          {"CREATE VIEW my_events AS SELECT * FROM events", nil},
+		"no ordinary index": {"DROP INDEX idx_events_status", nil},
+		"no unique index":   {"DROP INDEX idx_attendees_event_email", []string{emailIndex}},
+		// Exactly what a skipped migration 14 looks like, so they are added again.
+		"no guest indexes":    {"DROP INDEX idx_attendees_event_email; DROP INDEX idx_attendees_event_phone", nil},
+		"renamed index":       {"DROP INDEX idx_attendees_event_email; CREATE UNIQUE INDEX mine ON attendees(event_id, email) WHERE email != ''", []string{emailIndex}},
+		"no notification col": {"ALTER TABLE notification_log DROP COLUMN clicked_at", []string{"column notification_log.clicked_at"}},
+	}
+	sqlite := map[string]change{
+		"quoted check":     {rewriteTable("events", "CHECK(status IN", `CHECK("status" IN`), nil},
+		"lower case check": {rewriteTable("events", "CHECK(status IN", "check (status in "), nil},
+		"no check":         {rewriteTable("events", "CHECK(status IN ("+allowed+"))", ""), []string{statusCheck}},
+		"table of a missing module": {`PRAGMA writable_schema=ON;
+			INSERT INTO sqlite_master VALUES ('table', 'search', 'search', 0, 'CREATE VIRTUAL TABLE search USING no_such_module(a)');
+			PRAGMA writable_schema=RESET`, nil},
+	}
+	postgres := map[string]change{
+		"no check":       {"ALTER TABLE events DROP CONSTRAINT events_status_check", []string{statusCheck}},
+		"narrower check": {"ALTER TABLE events ADD CONSTRAINT a CHECK (status IN ('draft','published'))", []string{statusCheck}},
+		// The order of the rows must not matter, so one name before and one after.
+		"wider checks": {`ALTER TABLE events ADD CONSTRAINT a CHECK (status IN (` + allowed + `, 'x'));
+			ALTER TABLE events ADD CONSTRAINT z CHECK (status IN (` + allowed + `, 'y'))`, nil},
+		"other checks": {`ALTER TABLE events ADD CONSTRAINT a CHECK (status <> 'x');
+			ALTER TABLE events ADD CONSTRAINT z CHECK (status = 'draft' OR title <> '')`, nil},
+		"check not valid": {`ALTER TABLE events DROP CONSTRAINT events_status_check;
+			ALTER TABLE events ADD CONSTRAINT events_status_check CHECK (status IN (` + allowed + `)) NOT VALID`, nil},
+		"varchar":             {"ALTER TABLE events ALTER COLUMN status TYPE varchar(40)", nil},
+		"varchar, one value":  {"ALTER TABLE event_cohosts ALTER COLUMN role TYPE varchar(40)", nil},
+		"unique constraint":   {"DROP INDEX idx_attendees_event_email; ALTER TABLE attendees ADD CONSTRAINT mine UNIQUE (event_id, email)", []string{emailIndex}},
+		"check as in varchar": {"ALTER TABLE events DROP CONSTRAINT events_status_check; ALTER TABLE events ALTER COLUMN status TYPE varchar(40); ALTER TABLE events ADD CHECK (status IN (" + allowed + "))", nil},
+	}
+
+	dialect := testutil.NewEmptyTestDB(t).Dialect()
+	maps.Copy(changes, map[string]map[string]change{"sqlite": sqlite, "postgres": postgres}[dialect])
+	files := migrationFiles(t, dialect)
+	for name, tc := range changes {
+		for _, version := range []int{32, files[len(files)-1].version} {
+			t.Run(fmt.Sprintf("%s at %d", name, version), func(t *testing.T) {
+				db := migrated(t, version, false)
+				_, err := db.Underlying().Exec(tc.sql)
+				require.NoError(t, err)
+				require.NoError(t, database.RunMigrations(db))
+				altered, err := database.AlteredParts(db)
+				require.NoError(t, err)
+				assert.Equal(t, tc.altered, altered)
+			})
+		}
+	}
+}
+
+func rewriteTable(name, old, replacement string) string {
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	return fmt.Sprintf(`PRAGMA writable_schema=ON;
+		UPDATE sqlite_master SET sql = replace(sql, %s, %s) WHERE name = %s;
+		PRAGMA writable_schema=RESET`, quote(old), quote(replacement), quote(name))
+}
+
+// Changes by hand must not hide a skipped migration, nor stop its repair.
+func TestRunMigrationsRepairsAnAlteredDatabase(t *testing.T) {
+	for _, tc := range []struct {
+		version int
+		dirty   bool
+		skip    int
+	}{{32, false, 30}, {32, false, 32}, {32, true, 32}, {33, true, 33}, {33, true, 0}} {
+		t.Run(fmt.Sprint(tc), func(t *testing.T) {
+			db := migrated(t, tc.version, tc.dirty, tc.skip)
+			_, err := db.Underlying().Exec("ALTER TABLE events ADD COLUMN my_note TEXT; DROP INDEX idx_attendees_event_phone")
+			require.NoError(t, err)
+			require.NoError(t, database.RunMigrations(db))
+			altered, err := database.AlteredParts(db)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"unique index idx_attendees_event_phone"}, altered)
+			_, dirty := recorded(t, db)
+			assert.False(t, dirty)
+		})
+	}
+}
+
+// Older versions skipped migration 14 when a guest was there twice. The server
+// did start with that, so it still does.
+func TestRunMigrationsStartsWithDuplicateGuests(t *testing.T) {
+	db := migrated(t, 32, false, 14, 22)
+	insertDuplicateGuests(t, db)
+	err := database.RunMigrations(db)
+	if db.Dialect() == "sqlite" {
+		require.ErrorContains(t, err, "000022_") // See TestRunMigrationsAfterSkippedMigration.
+		return
+	}
 	require.NoError(t, err)
-	require.NoError(t, database.RunMigrations(db))
+	altered, err := database.AlteredParts(db)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"unique index idx_attendees_event_email", "unique index idx_attendees_event_phone"}, altered)
+	assert.Equal(t, []string{"a", "b"}, queryStrings(t, db, "SELECT id FROM attendees ORDER BY id"))
 }
 
 func TestSeriesOccurrencesCreatedMigration(t *testing.T) {
