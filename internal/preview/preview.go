@@ -117,6 +117,7 @@ func (h *Handler) load(ctx context.Context, ev *event.Event) (*party, error) {
 	p.card = Card{
 		Template: design.TemplateID, Primary: design.PrimaryColor, Secondary: design.SecondaryColor,
 		Heading: oneLine(design.Heading, 200), Title: p.title, Date: p.when, Place: p.place,
+		Plain: withoutDecorations(design.CustomData),
 	}
 	stamp := ""
 	if name := uploadName(design.CustomData); name != "" {

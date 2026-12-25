@@ -20,6 +20,9 @@ type Card struct {
 	Title     string
 	Date      string
 	Place     string
+	// Plain leaves out the template's motifs. Empty for most cards, so that
+	// their pictures keep their address.
+	Plain bool `json:",omitempty"`
 }
 
 type rect struct{ x0, y0, x1, y1 float64 }
@@ -109,7 +112,11 @@ func paintCard(card Card, backdrop *image.RGBA) *image.RGBA {
 	} else {
 		th.background(c, p, s)
 	}
-	th.motifs(c, p, s)
+	motifs := th.motifs
+	if card.Plain {
+		motifs = fallbackTheme.motifs // Just a frame.
+	}
+	motifs(c, p, s)
 	th.text(c, card, p, s)
 	return c.img
 }
