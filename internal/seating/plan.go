@@ -15,6 +15,7 @@ const (
 	maxSeats       = 500
 	maxRules       = 500
 	maxRulePeople  = 100
+	maxAllRules    = 5000 // people in all rules together
 	maxTableName   = 60
 	maxPlanPeople  = 2000
 	maxIDLen       = 60
@@ -52,6 +53,7 @@ func (plan *Plan) check() error {
 		t.X, t.Y = min(max(t.X, 0), roomPercentage), min(max(t.Y, 0), roomPercentage)
 	}
 	seen = map[string]bool{}
+	all := 0
 	for i := range plan.Rules {
 		r := &plan.Rules[i]
 		if r.ID == "" || len(r.ID) > maxIDLen || seen[r.ID] {
@@ -63,6 +65,9 @@ func (plan *Plan) check() error {
 		}
 		if len(r.People) > maxRulePeople {
 			return errcode.Validationf("a wish can be about at most %d people", maxRulePeople)
+		}
+		if all += len(r.People); all > maxAllRules {
+			return errcode.Validationf("all wishes together can name at most %d people", maxAllRules)
 		}
 	}
 	for _, status := range plan.Include {

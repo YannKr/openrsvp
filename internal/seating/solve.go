@@ -501,7 +501,7 @@ func (p *problem) search(ctx context.Context, pieces []piece, home []int, steps 
 		hard.anneal(ctx, 4, 0.05, progress, func() { copy(from, hard.at) })
 
 		at := p.unpack(pieces, from)
-		p.exchange(at, home)
+		p.exchange(ctx, at, home)
 		if s := p.score(at, home); best == nil || s.compare(bestScore) < 0 {
 			best, bestScore = at, s
 		}
@@ -532,7 +532,7 @@ func (p *problem) unpack(pieces []piece, from []int32) []int {
 
 // exchange lets two people of a divided party change places when that is better.
 // A cut decides how many go where, not who.
-func (p *problem) exchange(at, home []int) {
+func (p *problem) exchange(ctx context.Context, at, home []int) {
 	parties := map[int][]int{}
 	for i, who := range p.people {
 		if !who.fixed {
@@ -545,6 +545,9 @@ func (p *problem) exchange(at, home []int) {
 	}
 	for party := range len(p.people) {
 		people := parties[party]
+		if ctx.Err() != nil {
+			return
+		}
 		for x, a := range people {
 			for _, b := range people[:x] {
 				if at[a] == at[b] || p.people[a].little != p.people[b].little {

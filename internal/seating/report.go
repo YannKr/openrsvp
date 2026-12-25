@@ -94,10 +94,6 @@ func (plan *Plan) issues(guests []Guest) []Issue {
 		}
 		return group
 	}
-	apart := map[[2]int]bool{}
-	for _, pair := range p.apart {
-		apart[pair], apart[[2]int{pair[1], pair[0]}] = true, true
-	}
 	for _, r := range plan.Rules {
 		if r.Kind != RuleApart {
 			continue
@@ -198,7 +194,7 @@ func (plan *Plan) issues(guests []Guest) []Issue {
 			continue // Who has no place yet is in another issue.
 		}
 		add(IssueTogether, fmt.Sprintf("%s wish to sit together, but are at %d tables.", named(group), len(tables)),
-			p.whyNotTogether(group, parties, apart, largest, people), group, "", r.ID)
+			p.whyNotTogether(group, parties, largest, people), group, "", r.ID)
 	}
 
 	if who, wanted, places := flagged(func(who person) bool { return who.front }, func(t Table) bool { return t.Front }); len(who) > 0 {
@@ -222,7 +218,7 @@ func (plan *Plan) issues(guests []Guest) []Issue {
 
 // whyNotTogether says why a group cannot be at one table, or "" when nothing is
 // certain.
-func (p *problem) whyNotTogether(group []int, parties map[int][]int, apart map[[2]int]bool, largest int, people []Guest) string {
+func (p *problem) whyNotTogether(group []int, parties map[int][]int, largest int, people []Guest) string {
 	come := map[int]bool{} // the group with their parties
 	for _, i := range group {
 		for _, j := range parties[p.people[i].party] {
@@ -231,11 +227,9 @@ func (p *problem) whyNotTogether(group []int, parties map[int][]int, apart map[[
 			}
 		}
 	}
-	for i := range len(people) {
-		for j := range i {
-			if apart[[2]int{i, j}] && come[i] && come[j] {
-				return fmt.Sprintf("%s and %s should be kept apart.", people[j].Name, people[i].Name)
-			}
+	for _, pair := range p.apart {
+		if a, b := min(pair[0], pair[1]), max(pair[0], pair[1]); come[a] && come[b] {
+			return fmt.Sprintf("%s and %s should be kept apart.", people[a].Name, people[b].Name)
 		}
 	}
 	if len(come) > largest {
