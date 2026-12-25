@@ -161,26 +161,28 @@ func TestSignUpWhileDeclining(t *testing.T) {
 
 func TestShrinkWhileGuestsSignUp(t *testing.T) {
 	for range 5 {
-		e := setup(t, 40)
-		list := e.create(signup.SaveItem{Name: "Chairs", Needed: 40}, signup.SaveItem{Name: "Cups", Needed: 40})
-		smaller := request(list)
-		smaller.Items[0].Needed = 5
-		smaller.Items = smaller.Items[:1] // and Cups go
-		errs := atOnce(41, func(i int) error {
-			if i == 40 {
-				return e.svc.Save(context.Background(), "e", list.ID, smaller)
+		t.Run("", func(t *testing.T) { // closes the database after each round
+			e := setup(t, 40)
+			list := e.create(signup.SaveItem{Name: "Chairs", Needed: 40}, signup.SaveItem{Name: "Cups", Needed: 40})
+			smaller := request(list)
+			smaller.Items[0].Needed = 5
+			smaller.Items = smaller.Items[:1] // and Cups go
+			errs := atOnce(41, func(i int) error {
+				if i == 40 {
+					return e.svc.Save(context.Background(), "e", list.ID, smaller)
+				}
+				return e.svc.SignUp(context.Background(), "e", list.Items[i%2].ID, fmt.Sprintf("g%d", i), signup.Request{Quantity: 1})
+			})
+			assert.True(t, errs[40] == nil || errcode.IsValidation(errs[40]), "%v", errs[40])
+			for _, i := range e.list().Items {
+				assert.LessOrEqual(t, i.Taken, i.Needed)
 			}
-			return e.svc.SignUp(context.Background(), "e", list.Items[i%2].ID, fmt.Sprintf("g%d", i), signup.Request{Quantity: 1})
+			if errs[40] == nil {
+				assert.Len(t, e.list().Items, 1)
+			} else {
+				assert.Equal(t, 40, e.list().Items[0].Taken+e.list().Items[1].Taken)
+			}
 		})
-		assert.True(t, errs[40] == nil || errcode.IsValidation(errs[40]), "%v", errs[40])
-		for _, i := range e.list().Items {
-			assert.LessOrEqual(t, i.Taken, i.Needed)
-		}
-		if errs[40] == nil {
-			assert.Len(t, e.list().Items, 1)
-		} else {
-			assert.Equal(t, 40, e.list().Items[0].Taken+e.list().Items[1].Taken)
-		}
 	}
 }
 
@@ -322,39 +324,41 @@ func TestGuestSeesNamesOnlyWithTheGuestList(t *testing.T) {
 
 func TestDeclineWhileTheListGoes(t *testing.T) {
 	for round := range 20 {
-		e := setup(t, 12)
-		var items []signup.SaveItem
-		for i := range 12 {
-			items = append(items, signup.SaveItem{Name: fmt.Sprint("i", i), Needed: 20})
-		}
-		list := e.create(items...)
-		for g := range 12 {
-			for _, i := range rand.Perm(12) {
-				require.NoError(t, e.svc.SignUp(t.Context(), "e", list.Items[i].ID, fmt.Sprint("g", g), signup.Request{Quantity: 1}))
+		t.Run("", func(t *testing.T) { // closes the database after each round
+			e := setup(t, 12)
+			var items []signup.SaveItem
+			for i := range 12 {
+				items = append(items, signup.SaveItem{Name: fmt.Sprint("i", i), Needed: 20})
 			}
-		}
-		for i, err := range atOnce(13, func(i int) error {
-			ctx, id := context.Background(), fmt.Sprint("g", i)
-			switch {
-			case i == 12 && round%2 == 0:
-				return e.svc.Delete(ctx, "e", list.ID)
-			case i == 12:
-				_, err := e.db.ExecContext(ctx, "DELETE FROM events WHERE id = 'e'")
-				return err
-			case i%3 == 0:
-				return e.guests.Delete(ctx, id)
-			case i%3 == 1:
-				return e.status(id, "declined")
-			}
-			for _, item := range list.Items {
-				if err := e.svc.SignUp(ctx, "e", item.ID, id, signup.Request{Quantity: 3}); err != nil && !errors.Is(err, signup.ErrNotFound) {
-					return err
+			list := e.create(items...)
+			for g := range 12 {
+				for _, i := range rand.Perm(12) {
+					require.NoError(t, e.svc.SignUp(t.Context(), "e", list.Items[i].ID, fmt.Sprint("g", g), signup.Request{Quantity: 1}))
 				}
 			}
-			return nil
-		}) {
-			assert.NoError(t, err, "%d", i)
-		}
+			for i, err := range atOnce(13, func(i int) error {
+				ctx, id := context.Background(), fmt.Sprint("g", i)
+				switch {
+				case i == 12 && round%2 == 0:
+					return e.svc.Delete(ctx, "e", list.ID)
+				case i == 12:
+					_, err := e.db.ExecContext(ctx, "DELETE FROM events WHERE id = 'e'")
+					return err
+				case i%3 == 0:
+					return e.guests.Delete(ctx, id)
+				case i%3 == 1:
+					return e.status(id, "declined")
+				}
+				for _, item := range list.Items {
+					if err := e.svc.SignUp(ctx, "e", item.ID, id, signup.Request{Quantity: 3}); err != nil && !errors.Is(err, signup.ErrNotFound) {
+						return err
+					}
+				}
+				return nil
+			}) {
+				assert.NoError(t, err, "%d", i)
+			}
+		})
 	}
 }
 
