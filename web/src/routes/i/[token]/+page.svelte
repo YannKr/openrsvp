@@ -10,6 +10,9 @@
 	import AddToCalendar from '#lib/components/ui/AddToCalendar.svelte';
 	import GuestFeedback from '#lib/components/GuestFeedback.svelte';
 	import EventDescription from '#lib/components/EventDescription.svelte';
+	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
+	import PartyEditor from '#lib/components/PartyEditor.svelte';
+	import { newMember, partyPayload, type PartyMember } from '#lib/utils/party.js';
 
 	interface PublicInviteData {
 		event: PublicEvent;
@@ -38,8 +41,15 @@
 	let rsvpStatus = $state<'attending' | 'maybe' | 'declined'>('attending');
 	let dietaryNotes = $state('');
 	let plusOnes = $state(0);
+	let childCount = $state(0);
+	let members: PartyMember[] = $state([newMember()]);
 	let answers: Record<string, string> = $state({});
 	let honeypot = $state('');
+
+	// The event asks for each person in a party, and some questions with them.
+	const namesAsked = $derived(eventData?.namedGuestsEnabled ?? false);
+	const personQuestions = $derived(eventQuestions.filter((q) => q.perPerson));
+	const partyQuestions = $derived(namesAsked ? eventQuestions.filter((q) => !q.perPerson) : eventQuestions);
 	let submitting = $state(false);
 	let submitError = $state('');
 	let submitted = $state(false);
@@ -230,6 +240,13 @@
 			return;
 		}
 
+		// The party size is meaningless for a decline, so do not check or send it.
+		const declined = rsvpStatus === 'declined';
+		if (!declined && plusOnes < 0) {
+			submitError = 'Please enter at least one adult or child.';
+			return;
+		}
+
 		submitting = true;
 		submitError = '';
 
@@ -240,10 +257,17 @@
 				phone: normalizedPhone || undefined,
 				rsvpStatus,
 				dietaryNotes: dietaryNotes.trim() || undefined,
-				plusOnes
+				plusOnes: declined ? 0 : plusOnes
 			};
-			if (Object.keys(answers).length > 0) {
+			if (eventData?.childCountEnabled && !declined) {
+				payload.children = childCount;
+			}
+			// Sent also when empty: that tells the server that the guest saw the questions.
+			if (eventQuestions.length > 0) {
 				payload.answers = answers;
+			}
+			if (namesAsked && !declined) {
+				Object.assign(payload, partyPayload(members, true));
 			}
 			const result = await api.post<{ data: { rsvpToken: string } }>(`/rsvp/public/${token}`, payload);
 			rsvpToken = result.data.rsvpToken;
@@ -331,6 +355,7 @@
 		<!-- Invite Card -->
 		<div class="w-full max-w-lg mb-8 sm:mb-10">
 			<InviteCardPreview
+				opening={token}
 				templateId={inviteData.templateId}
 				heading={inviteData.heading}
 				body={inviteData.body}
@@ -623,7 +648,17 @@
 							</div>
 						</fieldset>
 
-						{#if rsvpStatus !== 'declined'}
+						{#if rsvpStatus !== 'declined' && namesAsked}
+							<PartyEditor
+								bind:members
+								guestName={name}
+								bind:dietaryNotes
+								bind:answers
+								questions={personQuestions}
+								countChildren={eventData?.childCountEnabled ?? false}
+								idPrefix="rsvp"
+							/>
+						{:else if rsvpStatus !== 'declined'}
 							<!-- Dietary Notes -->
 							<div>
 								<label for="rsvp-dietary" class="block text-sm font-medium text-neutral-700 mb-1.5">
@@ -639,27 +674,31 @@
 							</div>
 
 							<!-- Plus Ones -->
-							<div>
-								<label for="rsvp-plusones" class="block text-sm font-medium text-neutral-700 mb-1.5">
-									Additional Guests
-								</label>
-								<div class="flex items-center gap-3">
-									<input
-										id="rsvp-plusones"
-										type="number"
-										min="0"
-										max="10"
-										bind:value={plusOnes}
-										class="w-20 rounded-md border border-neutral-300 px-3 py-2.5 text-neutral-900 text-center focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
-									/>
-									<span class="text-sm text-neutral-500">additional guest{plusOnes !== 1 ? 's' : ''}</span>
+							{#if eventData?.childCountEnabled}
+								<PartySizeInput bind:plusOnes={plusOnes} bind:childCount={childCount} idPrefix="rsvp" />
+							{:else}
+								<div>
+									<label for="rsvp-plusones" class="block text-sm font-medium text-neutral-700 mb-1.5">
+										Additional Guests
+									</label>
+									<div class="flex items-center gap-3">
+										<input
+											id="rsvp-plusones"
+											type="number"
+											min="0"
+											max="10"
+											bind:value={plusOnes}
+											class="w-20 rounded-md border border-neutral-300 px-3 py-2.5 text-neutral-900 text-center focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
+										/>
+										<span class="text-sm text-neutral-500">additional guest{plusOnes !== 1 ? 's' : ''}</span>
+									</div>
 								</div>
-							</div>
+							{/if}
 						{/if}
 
 						<!-- Custom Questions -->
-						{#if eventQuestions.length > 0}
-							<QuestionRenderer questions={eventQuestions} bind:answers />
+						{#if partyQuestions.length > 0}
+							<QuestionRenderer questions={partyQuestions} bind:answers optional={rsvpStatus === 'declined'} />
 						{/if}
 
 						<!-- Error -->

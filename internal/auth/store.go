@@ -68,10 +68,15 @@ func (s *Store) CreateOrganizer(ctx context.Context, email string) (*Organizer, 
 	id := uuid.Must(uuid.NewV7()).String()
 	now := time.Now().UTC().Format(time.RFC3339)
 
-	_, err := s.db.ExecContext(ctx,
-		"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-		id, email, "", now, now,
-	)
+	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+			id, email, "", now, now,
+		); err != nil {
+			return err
+		}
+		return markNewAccount(ctx, tx, id)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create organizer: %w", err)
 	}
@@ -332,14 +337,16 @@ func (s *Store) ExportOrganizerData(ctx context.Context, organizerID string) (*E
 
 		// Child tables keyed directly by event_id.
 		eventChildren := map[string]*[]map[string]any{
-			"SELECT * FROM attendees WHERE event_id IN " + in:        &doc.Attendees,
-			"SELECT * FROM event_questions WHERE event_id IN " + in:  &doc.Questions,
-			"SELECT * FROM event_comments WHERE event_id IN " + in:   &doc.Comments,
-			"SELECT * FROM messages WHERE event_id IN " + in:         &doc.Messages,
-			"SELECT * FROM webhooks WHERE event_id IN " + in:         &doc.Webhooks,
-			"SELECT * FROM reminders WHERE event_id IN " + in:        &doc.Reminders,
-			"SELECT * FROM invite_cards WHERE event_id IN " + in:     &doc.InviteCards,
-			"SELECT * FROM notification_log WHERE event_id IN " + in: &doc.NotificationLog,
+			"SELECT * FROM attendees WHERE event_id IN " + in:                                                             &doc.Attendees,
+			"SELECT * FROM party_people WHERE attendee_id IN (SELECT id FROM attendees WHERE event_id IN " + in + ")":     &doc.People,
+			"SELECT * FROM event_questions WHERE event_id IN " + in:                                                       &doc.Questions,
+			"SELECT * FROM attendee_answers WHERE attendee_id IN (SELECT id FROM attendees WHERE event_id IN " + in + ")": &doc.Answers,
+			"SELECT * FROM event_comments WHERE event_id IN " + in:                                                        &doc.Comments,
+			"SELECT * FROM messages WHERE event_id IN " + in:                                                              &doc.Messages,
+			"SELECT * FROM webhooks WHERE event_id IN " + in:                                                              &doc.Webhooks,
+			"SELECT * FROM reminders WHERE event_id IN " + in:                                                             &doc.Reminders,
+			"SELECT * FROM invite_cards WHERE event_id IN " + in:                                                          &doc.InviteCards,
+			"SELECT * FROM notification_log WHERE event_id IN " + in:                                                      &doc.NotificationLog,
 		}
 		for query, dest := range eventChildren {
 			rows, err := queryRows(ctx, s.db, query, args...)
@@ -375,6 +382,8 @@ func (s *Store) DeleteOrganizerCascade(ctx context.Context, organizerID string) 
 	}{
 		// attendee_answers -> attendees -> events
 		{"DELETE FROM attendee_answers WHERE attendee_id IN (SELECT id FROM attendees WHERE event_id IN " + ev + ")", []any{organizerID}},
+		// party_people -> attendees -> events
+		{"DELETE FROM party_people WHERE attendee_id IN (SELECT id FROM attendees WHERE event_id IN " + ev + ")", []any{organizerID}},
 		// webhook_deliveries -> webhooks -> events
 		{"DELETE FROM webhook_deliveries WHERE webhook_id IN (SELECT id FROM webhooks WHERE event_id IN " + ev + ")", []any{organizerID}},
 		// event_comments -> events

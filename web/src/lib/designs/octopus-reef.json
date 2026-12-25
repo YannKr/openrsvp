@@ -1,0 +1,138 @@
+{
+  "id": "octopus-reef",
+  "name": "Octopus party",
+  "occasions": [
+    "kids-birthday",
+    "birthday",
+    "pool",
+    "school"
+  ],
+  "words": [
+    "octopus",
+    "ocean",
+    "sea",
+    "under the sea",
+    "underwater",
+    "fish",
+    "coral",
+    "reef",
+    "beach",
+    "swim",
+    "swimming",
+    "pool party",
+    "aquarium",
+    "bubble",
+    "tentacle",
+    "marine",
+    "summer",
+    "seaweed",
+    "starfish",
+    "splash",
+    "mermaid",
+    "kid",
+    "boy",
+    "girl",
+    "party hat",
+    "animal",
+    "water",
+    "dive",
+    "snorkel",
+    "blue"
+  ],
+  "look": "A smiling octopus in a party hat holds up a big sign with its curling arms above a coral reef.",
+  "colorways": [
+    {
+      "name": "Deep blue",
+      "d": [
+        "#12315C",
+        "#215A8E",
+        "#F26B4E",
+        "#53B6B2",
+        "#F7BE4B",
+        "#FFF1DA"
+      ],
+      "ink": "#12315C",
+      "accent": "#C2412A",
+      "paper": "#FFF1DA"
+    },
+    {
+      "name": "Lagoon pink",
+      "d": [
+        "#0E4A52",
+        "#17707A",
+        "#EE7FA0",
+        "#8ED3C0",
+        "#FFCF56",
+        "#FFF6EA"
+      ],
+      "ink": "#0E4A52",
+      "accent": "#B8366A",
+      "paper": "#FFF6EA"
+    },
+    {
+      "name": "Violet tide",
+      "d": [
+        "#2C1B57",
+        "#4A3390",
+        "#F29A38",
+        "#6FA8DC",
+        "#FF7F8E",
+        "#FDF0E4"
+      ],
+      "ink": "#2C1B57",
+      "accent": "#B0480F",
+      "paper": "#FDF0E4"
+    },
+    {
+      "name": "Kelp forest",
+      "d": [
+        "#123B33",
+        "#1F6352",
+        "#9C7BD0",
+        "#7FBF7A",
+        "#F6C34C",
+        "#F8F3DF"
+      ],
+      "ink": "#123B33",
+      "accent": "#6C45A8",
+      "paper": "#F8F3DF"
+    }
+  ],
+  "text": {
+    "box": [
+      104,
+      330,
+      292,
+      276
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "fredoka",
+      "weight": 600,
+      "case": "none",
+      "max": 21
+    },
+    "title": {
+      "font": "fredoka",
+      "weight": 700,
+      "case": "none",
+      "max": 46
+    },
+    "details": {
+      "font": "fredoka",
+      "weight": 500,
+      "case": "none",
+      "max": 17
+    }
+  },
+  "wide": {
+    "box": [
+      634,
+      110,
+      462,
+      410
+    ],
+    "align": "center"
+  }
+}

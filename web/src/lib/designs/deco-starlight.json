@@ -1,0 +1,144 @@
+{
+  "id": "deco-starlight",
+  "name": "Starlight gala",
+  "occasions": [
+    "fundraiser",
+    "school",
+    "book-club",
+    "graduation",
+    "dinner",
+    "retirement",
+    "anniversary",
+    "any"
+  ],
+  "words": [
+    "gala",
+    "fundraiser",
+    "library",
+    "book",
+    "book club",
+    "reading",
+    "school",
+    "benefit",
+    "charity",
+    "auction",
+    "ball",
+    "black tie",
+    "formal",
+    "elegant",
+    "art deco",
+    "gatsby",
+    "twenties",
+    "gold",
+    "moon",
+    "star",
+    "night",
+    "story",
+    "literature",
+    "graduation",
+    "award",
+    "dinner",
+    "new year",
+    "author",
+    "poetry",
+    "evening"
+  ],
+  "neutral": true,
+  "look": "An open golden book on a stack of volumes shines under an art-deco arch with a crescent moon and stars.",
+  "colorways": [
+    {
+      "name": "Emerald and gold",
+      "d": [
+        "#0C2B2A",
+        "#164541",
+        "#F8E7B0",
+        "#D9AC55",
+        "#A97428",
+        "#FBF3DC"
+      ],
+      "ink": "#FBF3DC",
+      "accent": "#EBC878",
+      "paper": "#0C2B2A"
+    },
+    {
+      "name": "Midnight",
+      "d": [
+        "#111B3A",
+        "#22315F",
+        "#F7E9C0",
+        "#DDB468",
+        "#A67B35",
+        "#FBF5E6"
+      ],
+      "ink": "#FBF5E6",
+      "accent": "#EACB85",
+      "paper": "#111B3A"
+    },
+    {
+      "name": "Bordeaux",
+      "d": [
+        "#3A0F1E",
+        "#5C1C30",
+        "#FBE0C4",
+        "#E0A47C",
+        "#AC6A48",
+        "#FFF1E4"
+      ],
+      "ink": "#FFF1E4",
+      "accent": "#F0BE98",
+      "paper": "#3A0F1E"
+    },
+    {
+      "name": "Ivory",
+      "d": [
+        "#FAF4E6",
+        "#22314F",
+        "#D0A24A",
+        "#B28233",
+        "#8A6020",
+        "#2B2A33"
+      ],
+      "ink": "#2B2A33",
+      "accent": "#8A5E1B",
+      "paper": "#FAF4E6"
+    }
+  ],
+  "text": {
+    "box": [
+      62,
+      448,
+      376,
+      214
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "upper",
+      "max": 14,
+      "spacing": 0.12
+    },
+    "title": {
+      "font": "dm-serif",
+      "weight": 400,
+      "case": "none",
+      "max": 52
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 500,
+      "case": "none",
+      "max": 16.5
+    }
+  },
+  "wide": {
+    "box": [
+      630,
+      90,
+      490,
+      450
+    ],
+    "align": "center"
+  }
+}

@@ -36,6 +36,8 @@
 	let contactRequirement = $state('email');
 	let showHeadcount = $state(false);
 	let showGuestList = $state(false);
+	let childCountEnabled = $state(false);
+	let namedGuestsEnabled = $state(false);
 	let rsvpDeadline = $state('');
 	let maxCapacity = $state('');
 	let waitlistEnabled = $state(false);
@@ -115,6 +117,8 @@
 				contactRequirement,
 				showHeadcount,
 				showGuestList,
+				childCountEnabled,
+				namedGuestsEnabled,
 				retentionDays: parseInt(retentionDays)
 			};
 			if (endDate) body.endDate = datetimeLocalToUTC(endDate, timezone);
@@ -239,6 +243,30 @@
 						options={filteredContactOptions}
 					/>
 
+					<label class="flex items-start gap-3 cursor-pointer">
+						<input
+							type="checkbox"
+							bind:checked={childCountEnabled}
+							class="mt-0.5 rounded border-neutral-300 text-primary focus:ring-primary/40"
+						/>
+						<div>
+							<span class="text-sm text-neutral-700">Count adults and children separately</span>
+							<p class="text-xs text-neutral-400">Guests enter the number of adults and children, and you see a total for each group.</p>
+						</div>
+					</label>
+
+					<label class="flex items-start gap-3 cursor-pointer">
+						<input
+							type="checkbox"
+							bind:checked={namedGuestsEnabled}
+							class="mt-0.5 rounded border-neutral-300 text-primary focus:ring-primary/40"
+						/>
+						<div>
+							<span class="text-sm text-neutral-700">Ask who is coming</span>
+							<p class="text-xs text-neutral-400">Guests can name each person they bring, with a diet or allergy note. Good for seated dinners and weddings.</p>
+						</div>
+					</label>
+
 					<fieldset class="pt-2">
 						<legend class="text-sm font-medium text-neutral-700 mb-3">Guest Visibility</legend>
 						<p class="text-xs text-neutral-400 mb-3">Control what attendance info is shown on the public invite page.</p>
@@ -358,6 +386,18 @@
 							<div class="py-3 sm:grid sm:grid-cols-3 sm:gap-4">
 								<dt class="text-sm font-medium text-neutral-500">Contact Requirement</dt>
 								<dd class="mt-1 text-sm text-neutral-900 sm:col-span-2 sm:mt-0">{contactRequirementOptions.find(o => o.value === contactRequirement)?.label}</dd>
+							</div>
+						{/if}
+						{#if childCountEnabled}
+							<div class="py-3 sm:grid sm:grid-cols-3 sm:gap-4">
+								<dt class="text-sm font-medium text-neutral-500">Guest Count</dt>
+								<dd class="mt-1 text-sm text-neutral-900 sm:col-span-2 sm:mt-0">Adults and children counted separately</dd>
+							</div>
+						{/if}
+						{#if namedGuestsEnabled}
+							<div class="py-3 sm:grid sm:grid-cols-3 sm:gap-4">
+								<dt class="text-sm font-medium text-neutral-500">Guest Names</dt>
+								<dd class="mt-1 text-sm text-neutral-900 sm:col-span-2 sm:mt-0">Guests can name each person they bring</dd>
 							</div>
 						{/if}
 						{#if showHeadcount || showGuestList}

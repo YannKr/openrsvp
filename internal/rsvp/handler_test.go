@@ -909,3 +909,29 @@ func TestExportCSV_NullEmailPhone(t *testing.T) {
 	// The data row should contain the attendee with empty phone field.
 	assert.Contains(t, lines[1], "nophone@example.com,,attending")
 }
+
+func TestExportCSV_ChildCount(t *testing.T) {
+	h, svc, eventSvc, org := setupRSVPHandler(t)
+	shareToken, eventID := publishEvent(t, eventSvc, org.ID)
+	ctx := context.Background()
+
+	enabled := true
+	_, err := eventSvc.Update(ctx, eventID, org.ID, event.UpdateEventRequest{ChildCountEnabled: &enabled})
+	require.NoError(t, err)
+	_, err = svc.SubmitRSVP(ctx, shareToken, rsvp.RSVPRequest{
+		Name: "Alice", Email: sp("alice@example.com"), RSVPStatus: "attending", PlusOnes: 4, Children: 3,
+	})
+	require.NoError(t, err)
+	_, err = svc.SubmitRSVP(ctx, shareToken, rsvp.RSVPRequest{
+		Name: "Bob", Email: sp("bob@example.com"), RSVPStatus: "declined",
+	})
+	require.NoError(t, err)
+
+	rr := testutil.DoRequest(t, h, "GET", "/event/"+eventID+"/export", nil)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	body := rr.Body.String()
+	assert.Contains(t, body, "Plus Ones,RSVP Date,Adults,Children")
+	assert.Regexp(t, `Alice,.*,4,[^,]+,2,3\n`, body)
+	assert.Regexp(t, `Bob,.*,0,[^,]+,0,0\n`, body)
+}

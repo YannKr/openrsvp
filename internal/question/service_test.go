@@ -176,16 +176,19 @@ func TestValidateAnswers_RequiredMissing(t *testing.T) {
 	require.NoError(t, err)
 
 	// Submit without answering the required question.
-	err = svc.ValidateAndSaveAnswers(ctx, attendeeID, eventID, map[string]string{})
+	err = svc.ValidateAnswers(ctx, attendeeID, eventID, map[string]string{}, true)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "answer required")
 
 	// Submit with an empty answer.
-	err = svc.ValidateAndSaveAnswers(ctx, attendeeID, eventID, map[string]string{
+	err = svc.ValidateAnswers(ctx, attendeeID, eventID, map[string]string{
 		q.ID: "",
-	})
+	}, true)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "answer required")
+
+	// Somebody who does not come need not answer.
+	assert.NoError(t, svc.ValidateAnswers(ctx, attendeeID, eventID, map[string]string{q.ID: ""}, false))
 }
 
 func TestValidateAnswers_InvalidOption(t *testing.T) {

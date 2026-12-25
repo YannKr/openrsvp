@@ -1,0 +1,146 @@
+{
+  "id": "cyanotype-garden",
+  "name": "Garden sun print",
+  "occasions": [
+    "wedding",
+    "engagement",
+    "anniversary",
+    "dinner",
+    "any"
+  ],
+  "words": [
+    "wedding",
+    "botanical",
+    "modern",
+    "cyanotype",
+    "sun print",
+    "blue",
+    "fern",
+    "wildflower",
+    "queen anne lace",
+    "cow parsley",
+    "ginkgo",
+    "leaf",
+    "garden",
+    "meadow",
+    "nature",
+    "minimalist",
+    "rustic",
+    "bride",
+    "groom",
+    "marriage",
+    "ceremony",
+    "rehearsal dinner",
+    "elopement",
+    "engagement",
+    "boda",
+    "jardín",
+    "compromiso",
+    "mariage",
+    "fiançailles",
+    "fleur",
+    "hochzeit",
+    "verlobung",
+    "blume",
+    "garten"
+  ],
+  "quiet": "Prussian blue",
+  "neutral": true,
+  "look": "A blue sun print of a tall fern and a head of wild lace flower, white where they kept the light away, their stems tied with one thread.",
+  "colorways": [
+    {
+      "name": "Prussian blue",
+      "d": [
+        "#123A63",
+        "#2A6A9C",
+        "#EAF3F4",
+        "#8FBAD2",
+        "#F0B9A0",
+        "#F7F3EA"
+      ],
+      "ink": "#F4F7F4",
+      "accent": "#F0B9A0",
+      "paper": "#123A63"
+    },
+    {
+      "name": "Van Dyke brown",
+      "d": [
+        "#3F251A",
+        "#7C4E34",
+        "#F9EFDF",
+        "#C89F7C",
+        "#EBC67A",
+        "#F6ECDC"
+      ],
+      "ink": "#FBF2E4",
+      "accent": "#EBC67A",
+      "paper": "#3F251A"
+    },
+    {
+      "name": "Moss",
+      "d": [
+        "#1E3B31",
+        "#437259",
+        "#F2F4E6",
+        "#9CBB9D",
+        "#F2C2A0",
+        "#F6F3E8"
+      ],
+      "ink": "#F5F6EA",
+      "accent": "#F2C2A0",
+      "paper": "#1E3B31"
+    },
+    {
+      "name": "Pressed on ivory",
+      "d": [
+        "#F2ECDF",
+        "#D5DFD3",
+        "#2E5348",
+        "#86A595",
+        "#B5532F",
+        "#FFFDF8"
+      ],
+      "ink": "#26463D",
+      "accent": "#A84A28",
+      "paper": "#F2ECDF"
+    }
+  ],
+  "text": {
+    "box": [
+      58,
+      58,
+      300,
+      240
+    ],
+    "align": "left",
+    "paper": false,
+    "heading": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 16
+    },
+    "title": {
+      "font": "fraunces",
+      "weight": 300,
+      "case": "none",
+      "max": 58,
+      "spacing": -0.02
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 500,
+      "case": "none",
+      "max": 16
+    }
+  },
+  "wide": {
+    "box": [
+      80,
+      90,
+      440,
+      450
+    ],
+    "align": "left"
+  }
+}

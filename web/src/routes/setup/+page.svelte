@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { api } from '#lib/api/client.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { getTimezoneOptions } from '#lib/utils/timezones.js';
@@ -43,8 +44,8 @@
 	onMount(async () => {
 		try {
 			// Public endpoint: tells us whether this is a first-run instance.
-			const status = await api.get<ApiResponse<{ configured: boolean }>>('/setup/status');
-			configured = status.data.configured;
+			const status = await api.get<{ configured: boolean }>('/setup/status');
+			configured = status.configured;
 		} catch {
 			// Non-fatal: fall back to first-run framing if status is unavailable.
 		}
@@ -90,8 +91,10 @@
 				allowSignups: allowSignups,
 				supportEmail: supportEmail.trim()
 			});
-			configured = true;
 			toast.success('Instance configured');
+			// The first time, go on to the events. Later this is a settings page.
+			if (!configured) goto('/events');
+			configured = true;
 		} catch (e: unknown) {
 			const apiErr = e as { status?: number; message?: string };
 			if (apiErr.status === 401 || apiErr.status === 403) {

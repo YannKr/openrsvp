@@ -69,6 +69,7 @@ type meta struct {
 	description string
 	url         string
 	image       string
+	imageType   string
 	imageAlt    string
 }
 
@@ -86,7 +87,7 @@ func (m meta) tags() []byte {
 	tag("property", "og:description", m.description)
 	tag("property", "og:url", m.url)
 	tag("property", "og:image", m.image)
-	tag("property", "og:image:type", "image/png")
+	tag("property", "og:image:type", m.imageType)
 	tag("property", "og:image:width", strconv.Itoa(Width))
 	tag("property", "og:image:height", strconv.Itoa(Height))
 	tag("property", "og:image:alt", m.imageAlt)

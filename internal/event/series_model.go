@@ -21,6 +21,8 @@ type EventSeries struct {
 	ContactRequirement      string     `json:"contactRequirement"`
 	ShowHeadcount           bool       `json:"showHeadcount"`
 	ShowGuestList           bool       `json:"showGuestList"`
+	ChildCountEnabled       bool       `json:"childCountEnabled"`
+	NamedGuestsEnabled      bool       `json:"namedGuestsEnabled"`
 	RSVPDeadlineOffsetHours *int       `json:"rsvpDeadlineOffsetHours,omitempty"`
 	MaxCapacity             *int       `json:"maxCapacity,omitempty"`
 	CreatedAt               time.Time  `json:"createdAt"`
@@ -43,6 +45,8 @@ type CreateSeriesRequest struct {
 	ContactRequirement      *string `json:"contactRequirement,omitempty"`
 	ShowHeadcount           *bool   `json:"showHeadcount,omitempty"`
 	ShowGuestList           *bool   `json:"showGuestList,omitempty"`
+	ChildCountEnabled       *bool   `json:"childCountEnabled,omitempty"`
+	NamedGuestsEnabled      *bool   `json:"namedGuestsEnabled,omitempty"`
 	RSVPDeadlineOffsetHours *int    `json:"rsvpDeadlineOffsetHours,omitempty"`
 	MaxCapacity             *int    `json:"maxCapacity,omitempty"`
 }
@@ -61,6 +65,8 @@ type UpdateSeriesRequest struct {
 	ContactRequirement      *string `json:"contactRequirement,omitempty"`
 	ShowHeadcount           *bool   `json:"showHeadcount,omitempty"`
 	ShowGuestList           *bool   `json:"showGuestList,omitempty"`
+	ChildCountEnabled       *bool   `json:"childCountEnabled,omitempty"`
+	NamedGuestsEnabled      *bool   `json:"namedGuestsEnabled,omitempty"`
 	RSVPDeadlineOffsetHours *int    `json:"rsvpDeadlineOffsetHours,omitempty"`
 	MaxCapacity             *int    `json:"maxCapacity,omitempty"`
 }

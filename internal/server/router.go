@@ -18,13 +18,27 @@ import (
 	"github.com/yannkr/openrsvp/internal/security"
 )
 
+// unless applies a middleware to every request that skip does not name.
+func unless(skip func(*http.Request) bool, mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		wrapped := mw(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if skip(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			wrapped.ServeHTTP(w, r)
+		})
+	}
+}
+
 // routes builds and returns the chi router with all middleware and routes.
 func (s *Server) routes() *chi.Mux {
 	r := chi.NewRouter()
 
 	// --- Middleware ---
 	// Set baseline security headers on every response.
-	r.Use(security.SecurityHeadersMiddleware())
+	r.Use(security.SecurityHeadersMiddleware(s.cfg.RelaxedHost))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{s.cfg.BaseURL},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -33,7 +47,8 @@ func (s *Server) routes() *chi.Mux {
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
-	r.Use(middleware.Compress(5, "text/html", "text/css", "application/javascript", "application/json", "image/svg+xml", "text/plain"))
+	// Go serves .js files as text/javascript.
+	r.Use(middleware.Compress(5, "text/html", "text/css", "text/javascript", "application/javascript", "application/json", "image/svg+xml", "text/plain"))
 	r.Use(zerologMiddleware(s.logger))
 	r.Use(middleware.Recoverer)
 	// Only trust X-Forwarded-For / X-Real-IP when TRUSTED_PROXIES is
@@ -54,7 +69,12 @@ func (s *Server) routes() *chi.Mux {
 	// --- API v1 ---
 	r.Route("/api/v1", func(api chi.Router) {
 		// General rate limiting applies to API routes only (not static SPA files).
-		api.Use(security.RateLimitMiddleware(s.securityMw.GeneralRateLimiter))
+		// Not for the setup code while there is one: behind a proxy all visitors
+		// can share one address, and one of them must not stop the owner.
+		entersSetupCode := func(r *http.Request) bool {
+			return r.URL.Path == "/api/v1/auth/setup" && s.authService.WaitsForOwner()
+		}
+		api.Use(unless(entersSetupCode, security.RateLimitMiddleware(s.securityMw.GeneralRateLimiter)))
 		// Limit request body size to 1 MB for API routes, 4 MB for multipart
 		// uploads (the upload handlers set their own, smaller limits).
 		api.Use(security.BodyLimitMiddleware(1<<20, 4<<20))
@@ -210,8 +230,10 @@ func (s *Server) mountStaticFiles(r *chi.Mux) {
 				info, statErr := f.Stat()
 				_ = f.Close()
 				if statErr == nil && !info.IsDir() {
-					// Vite-hashed assets are safe to cache forever.
-					if strings.HasPrefix(r.URL.Path, "/_app/immutable/") {
+					// Vite-hashed assets are safe to cache forever, and so
+					// are drawings asked for with the app's version.
+					if strings.HasPrefix(r.URL.Path, "/_app/immutable/") ||
+						strings.HasPrefix(r.URL.Path, "/designs/") && r.URL.Query().Get("v") != "" {
 						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 					} else {
 						w.Header().Set("Cache-Control", "no-cache")

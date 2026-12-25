@@ -1,0 +1,30 @@
+# documentation: https://github.com/YannKr/openrsvp#readme
+# slogan: Invitations and RSVPs without ads
+# category: productivity
+# tags: invitations,rsvp,events,party,evite
+# logo: svgs/openrsvp.svg
+# port: 8080
+
+services:
+  openrsvp:
+    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:REPLACE_WITH_DIGEST
+    environment:
+      - SERVICE_URL_OPENRSVP_8080
+      - ENV=production
+      - BASE_URL=${SERVICE_URL_OPENRSVP}
+      # Only the proxy of Coolify can reach this container
+      - TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - SMTP_FROM=${SMTP_FROM}
+    volumes:
+      - openrsvp-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 20s
+      retries: 10
+volumes:
+  openrsvp-data:

@@ -1,0 +1,141 @@
+{
+  "id": "caps-take-flight",
+  "name": "Caps take flight",
+  "occasions": [
+    "graduation",
+    "school",
+    "any"
+  ],
+  "words": [
+    "graduation",
+    "graduate",
+    "grad",
+    "cap",
+    "mortarboard",
+    "tassel",
+    "gown",
+    "diploma",
+    "degree",
+    "class",
+    "commencement",
+    "high school",
+    "college",
+    "university",
+    "senior",
+    "kindergarten graduation",
+    "phd",
+    "bird",
+    "swallow",
+    "wings",
+    "fly",
+    "future",
+    "congrats",
+    "congratulations",
+    "success",
+    "graduación",
+    "birrete",
+    "fiesta de graduación",
+    "remise de diplôme",
+    "diplômé",
+    "abschluss",
+    "abitur",
+    "abschlussfeier"
+  ],
+  "look": "Graduates seen from behind throw their caps into the air, and the caps grow wings and fly off as birds.",
+  "colorways": [
+    {
+      "name": "Morning print",
+      "d": [
+        "#23306B",
+        "#FF6B6B",
+        "#FFC93C",
+        "#4A86D9",
+        "#9ED8CF",
+        "#FFF7E8"
+      ],
+      "ink": "#23306B",
+      "accent": "#D43C4B",
+      "paper": "#FFF7E8"
+    },
+    {
+      "name": "Orchard",
+      "d": [
+        "#1F4438",
+        "#F2784B",
+        "#F7C548",
+        "#3F9A78",
+        "#CFE3B4",
+        "#FFFAEC"
+      ],
+      "ink": "#1F4438",
+      "accent": "#BF4A1F",
+      "paper": "#FFFAEC"
+    },
+    {
+      "name": "Grape and gold",
+      "d": [
+        "#3B1F5E",
+        "#F0609B",
+        "#FFC84A",
+        "#7D6BE0",
+        "#D9CCF7",
+        "#FCF8FF"
+      ],
+      "ink": "#3B1F5E",
+      "accent": "#BF2F72",
+      "paper": "#FCF8FF"
+    },
+    {
+      "name": "After dark",
+      "d": [
+        "#3D50A6",
+        "#FF7A66",
+        "#FFCB52",
+        "#4F93E6",
+        "#33508C",
+        "#1F2F62"
+      ],
+      "ink": "#FFF7E8",
+      "accent": "#FFCB52",
+      "paper": "#1F2F62"
+    }
+  ],
+  "text": {
+    "box": [
+      50,
+      250,
+      400,
+      196
+    ],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "upper",
+      "max": 16,
+      "spacing": 0.1
+    },
+    "title": {
+      "font": "dm-serif",
+      "weight": 400,
+      "case": "none",
+      "max": 48
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 16
+    }
+  },
+  "wide": {
+    "box": [
+      44,
+      110,
+      470,
+      400
+    ],
+    "align": "center"
+  }
+}

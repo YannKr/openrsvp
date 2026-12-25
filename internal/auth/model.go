@@ -53,6 +53,12 @@ type VerifyRequest struct {
 	Token string `json:"token"`
 }
 
+// SetupRequest is the request body for the first sign-in to a new instance.
+type SetupRequest struct {
+	Code  string `json:"code"`
+	Email string `json:"email"`
+}
+
 // AuthResponse is returned after successful authentication. Token goes out
 // only in the HttpOnly session cookie, never in the JSON body.
 type AuthResponse struct {
@@ -69,7 +75,9 @@ type ExportDocument struct {
 	Events          []map[string]any `json:"events"`
 	Series          []map[string]any `json:"series"`
 	Attendees       []map[string]any `json:"attendees"`
+	People          []map[string]any `json:"people"`
 	Questions       []map[string]any `json:"questions"`
+	Answers         []map[string]any `json:"answers"`
 	Comments        []map[string]any `json:"comments"`
 	Messages        []map[string]any `json:"messages"`
 	Webhooks        []map[string]any `json:"webhooks"`

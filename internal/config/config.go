@@ -26,6 +26,12 @@ type Config struct {
 	MagicLinkExpiry time.Duration
 	SessionExpiry   time.Duration
 	BaseURL         string
+	// AllowHTTP lets people sign in on a page opened over plain http://, for a
+	// server on a home network. See RelaxedHost.
+	AllowHTTP bool
+	// SetupCode replaces the random code that signs in the owner of a new
+	// instance. App stores that show a generated password set it.
+	SetupCode string
 
 	// Notifications
 	NotificationEmailProvider string
@@ -199,6 +205,8 @@ func Load() (*Config, error) {
 		MagicLinkExpiry: magicLinkExpiry,
 		SessionExpiry:   sessionExpiry,
 		BaseURL:         baseURL,
+		AllowHTTP:       getEnv("ALLOW_HTTP", "false") == "true",
+		SetupCode:       getEnv("SETUP_CODE", ""),
 
 		NotificationEmailProvider: getEnv("NOTIFICATION_EMAIL_PROVIDER", "smtp"),
 		NotificationSMSProvider:   getEnv("NOTIFICATION_SMS_PROVIDER", ""),
@@ -323,10 +331,33 @@ func (c *Config) IsDevelopment() bool {
 	return c.Env == "development"
 }
 
-// SecureCookies reports whether session cookies carry the Secure flag. Browsers
-// drop such a cookie on a page opened over plain http://, localhost excepted.
-func (c *Config) SecureCookies() bool {
+// SecureCookies reports whether the session cookie carries the Secure flag for a
+// page of the given origin. Browsers drop such a cookie on a page opened over
+// plain http://, localhost excepted.
+func (c *Config) SecureCookies(origin string) bool {
+	if u, err := url.Parse(origin); err == nil && strings.EqualFold(u.Scheme, "http") && c.RelaxedHost(u.Host) {
+		return false
+	}
 	return !c.IsDevelopment()
+}
+
+// RelaxedHost reports whether ALLOW_HTTP applies to a host, with or without a
+// port. It does not apply to the host of an https:// BASE_URL: that site has
+// TLS, and opening it over http:// is a mistake or an attack.
+func (c *Config) RelaxedHost(host string) bool {
+	if !c.AllowHTTP {
+		return false
+	}
+	base, err := url.Parse(c.BaseURL)
+	if err != nil || !strings.EqualFold(base.Scheme, "https") {
+		return true
+	}
+	u, err := url.Parse("//" + host)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	name := func(h string) string { return strings.TrimSuffix(strings.ToLower(h), ".") }
+	return name(u.Hostname()) != name(base.Hostname())
 }
 
 // ValidBaseURL reports whether BASE_URL is an address that a browser can open.
@@ -339,7 +370,7 @@ func (c *Config) ValidBaseURL() bool {
 // InsecureBaseURL reports whether the links in emails lead to a page where the
 // browser drops the session cookie, so that nobody stays signed in.
 func (c *Config) InsecureBaseURL() bool {
-	return c.SecureCookies() && IsPlainHTTP(c.BaseURL)
+	return c.SecureCookies(c.BaseURL) && IsPlainHTTP(c.BaseURL)
 }
 
 // IsPlainHTTP reports whether a URL uses http:// on a host that is not this

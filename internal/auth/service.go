@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,6 +73,8 @@ type Service struct {
 	emailMu        sync.Mutex // guards the last answer of checkEmail
 	emailCheckedAt time.Time
 	emailErr       error
+
+	setup setupState
 }
 
 // NewService creates a new auth Service.
@@ -82,6 +85,7 @@ func NewService(store *Store, cfg *config.Config, logger zerolog.Logger) *Servic
 		logger:    logger,
 		emailWait: emailWait,
 	}
+	s.setup.out = os.Stderr
 	s.allowSignups.Store(cfg.AllowSignups)
 	return s
 }
@@ -296,14 +300,10 @@ func (s *Service) VerifyMagicLink(ctx context.Context, rawToken string) (*AuthRe
 		return nil, ErrInvalidToken
 	}
 
-	// Generate a new session token.
-	sessionTokenBytes := make([]byte, 32)
-	if _, err := rand.Read(sessionTokenBytes); err != nil {
-		return nil, fmt.Errorf("generate session token: %w", err)
+	sessionTokenHex, sessionHash, err := newSessionToken()
+	if err != nil {
+		return nil, err
 	}
-
-	sessionTokenHex := hex.EncodeToString(sessionTokenBytes)
-	sessionHash := hashToken(sessionTokenHex)
 
 	expiresAt := time.Now().UTC().Add(s.cfg.SessionExpiry)
 
@@ -332,24 +332,43 @@ func (s *Service) VerifyMagicLink(ctx context.Context, rawToken string) (*AuthRe
 		return nil, fmt.Errorf("find organizer: %w", err)
 	}
 
+	// An admin from ADMIN_EMAILS runs this instance, so it needs no owner. The
+	// sign-in of anybody else must not close the setup.
+	closesSetup := s.cfg.IsAdminEmail(organizer.Email)
+	if closesSetup {
+		if _, err := closeSetup(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit tx: %w", err)
 	}
+	if closesSetup {
+		s.setupClosed()
+	}
 
 	// Sync admin status from ADMIN_EMAILS env var on every login.
-	shouldBeAdmin := s.cfg.IsAdminEmail(organizer.Email)
-	if organizer.IsAdmin != shouldBeAdmin {
-		if err := s.store.SetAdminStatus(ctx, organizer.ID, shouldBeAdmin); err != nil {
-			s.logger.Error().Err(err).Str("organizer_id", organizer.ID).Msg("failed to sync admin status")
-		} else {
-			organizer.IsAdmin = shouldBeAdmin
-		}
+	if err := s.syncAdmin(ctx, organizer); err != nil {
+		// The person is signed in. The next request tries again.
+		s.logger.Error().Err(err).Str("organizer_id", organizer.ID).Msg("failed to read the admin status")
+		organizer.IsAdmin = false
 	}
 
 	return &AuthResponse{
 		Token:     sessionTokenHex,
 		Organizer: organizer,
 	}, nil
+}
+
+// newSessionToken returns a random session token and the hash to store.
+func newSessionToken() (token, hash string, err error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", "", fmt.Errorf("generate session token: %w", err)
+	}
+	token = hex.EncodeToString(raw)
+	return token, hashToken(token), nil
 }
 
 // ValidateSession validates a raw session token and returns the associated
@@ -379,12 +398,8 @@ func (s *Service) ValidateSession(ctx context.Context, rawToken string) (*Organi
 
 	// Sync admin status on every session validation so that changes to
 	// ADMIN_EMAILS take effect without requiring re-login.
-	if shouldBeAdmin := s.cfg.IsAdminEmail(organizer.Email); organizer.IsAdmin != shouldBeAdmin {
-		if err := s.store.SetAdminStatus(ctx, organizer.ID, shouldBeAdmin); err != nil {
-			s.logger.Error().Err(err).Str("organizer_id", organizer.ID).Msg("failed to sync admin status")
-		} else {
-			organizer.IsAdmin = shouldBeAdmin
-		}
+	if err := s.syncAdmin(ctx, organizer); err != nil {
+		return nil, err
 	}
 
 	return organizer, nil

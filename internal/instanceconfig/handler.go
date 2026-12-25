@@ -21,6 +21,7 @@ type Handler struct {
 	// in effect, so a save applies without a restart.
 	getAllowSignups func() bool
 	setAllowSignups func(bool)
+	baseURL         string
 }
 
 // NewHandler creates a new setup Handler.
@@ -38,6 +39,12 @@ func NewHandler(service *Service, authMiddleware func(http.Handler) http.Handler
 func (h *Handler) SetAllowSignupsHooks(get func() bool, set func(bool)) {
 	h.getAllowSignups = get
 	h.setAllowSignups = set
+}
+
+// SetBaseURL sets the BASE_URL that GET /config reports, so that the browser of
+// an admin can compare it with the address in use.
+func (h *Handler) SetBaseURL(baseURL string) {
+	h.baseURL = baseURL
 }
 
 // Routes returns a chi.Router with the setup wizard routes.
@@ -80,6 +87,7 @@ func (h *Handler) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	if h.getAllowSignups != nil {
 		settings.AllowSignups = h.getAllowSignups()
 	}
+	settings.BaseURL = h.baseURL
 	writeJSON(w, http.StatusOK, map[string]any{"data": settings})
 }
 

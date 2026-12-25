@@ -1,0 +1,24 @@
+configuration:
+  base_url:
+    name: Address
+    description: The address your guests open, such as https://rsvp.example.com. Links in emails start with it. Empty means http://homeassistant.local:8125
+  smtp_host:
+    name: SMTP server
+    description: Your email provider's server, such as smtp.example.com. OpenRSVP needs it to email invitations and sign-in links
+  smtp_port:
+    name: SMTP port
+    description: Usually 587 or 465
+  smtp_username:
+    name: SMTP username
+    description: Often your email address
+  smtp_password:
+    name: SMTP password
+    description: Gmail, iCloud and others need an app password
+  smtp_from:
+    name: Sender address
+    description: Such as party@example.com
+  signin_link_for:
+    name: Show a sign-in link for
+    description: Only if you are signed out and email does not work. Enter your email address and restart. The Log tab then shows a link that works for 15 minutes. Empty this field afterwards
+network:
+  8080/tcp: Web page

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
+	import { copyText } from '#lib/utils/clipboard.js';
 	import { toast } from '#lib/stores/toast.js';
 	import type { Event, RSVPStats } from '#lib/types/index.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
@@ -15,7 +16,7 @@
 
 	let loading = $state(true);
 	let event: Event | null = $state(null);
-	let stats: RSVPStats = $state({ attending: 0, attendingHeadcount: 0, maybe: 0, maybeHeadcount: 0, declined: 0, pending: 0, waitlisted: 0, total: 0, totalHeadcount: 0 });
+	let stats: RSVPStats = $state({ attending: 0, attendingHeadcount: 0, attendingAdults: 0, attendingChildren: 0, maybe: 0, maybeHeadcount: 0, maybeAdults: 0, maybeChildren: 0, declined: 0, pending: 0, waitlisted: 0, total: 0, totalHeadcount: 0, totalAdults: 0, totalChildren: 0 });
 	let copied = $state(false);
 	let qrDataUrl = $state('');
 	let shareUrl = $state('');
@@ -25,7 +26,7 @@
 			const [eventResult, statsResult] = await Promise.all([
 				api.get<{ data: Event }>(`/events/${eventId}`),
 				api.get<{ data: RSVPStats }>(`/rsvp/event/${eventId}/stats`).catch(() => ({
-					data: { attending: 0, attendingHeadcount: 0, maybe: 0, maybeHeadcount: 0, declined: 0, pending: 0, waitlisted: 0, total: 0, totalHeadcount: 0 }
+					data: { attending: 0, attendingHeadcount: 0, attendingAdults: 0, attendingChildren: 0, maybe: 0, maybeHeadcount: 0, maybeAdults: 0, maybeChildren: 0, declined: 0, pending: 0, waitlisted: 0, total: 0, totalHeadcount: 0, totalAdults: 0, totalChildren: 0 }
 				}))
 			]);
 			event = eventResult.data;
@@ -53,7 +54,7 @@
 
 	async function copyLink() {
 		try {
-			await navigator.clipboard.writeText(shareUrl);
+			await copyText(shareUrl);
 			copied = true;
 			toast.success('Link copied to clipboard!');
 			setTimeout(() => (copied = false), 2000);

@@ -33,12 +33,16 @@ func (s *Store) Create(ctx context.Context, q *Question) error {
 	if q.Required {
 		requiredInt = 1
 	}
+	perPersonInt := 0
+	if q.PerPerson {
+		perPersonInt = 1
+	}
 
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO event_questions (id, event_id, label, type, options, required, sort_order, deleted, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+		`INSERT INTO event_questions (id, event_id, label, type, options, required, per_person, sort_order, deleted, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
 		q.ID, q.EventID, q.Label, q.Type, string(optionsJSON),
-		requiredInt, q.SortOrder, now, now,
+		requiredInt, perPersonInt, q.SortOrder, now, now,
 	)
 	if err != nil {
 		return fmt.Errorf("create question: %w", err)
@@ -55,7 +59,7 @@ func (s *Store) Create(ctx context.Context, q *Question) error {
 // by sort_order ascending.
 func (s *Store) FindByEventID(ctx context.Context, eventID string) ([]*Question, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, event_id, label, type, options, required, sort_order, deleted, created_at, updated_at
+		`SELECT id, event_id, label, type, options, required, per_person, sort_order, deleted, created_at, updated_at
 		 FROM event_questions WHERE event_id = ? AND deleted = 0 ORDER BY sort_order ASC`,
 		eventID,
 	)
@@ -82,7 +86,7 @@ func (s *Store) FindByEventID(ctx context.Context, eventID string) ([]*Question,
 // FindByID retrieves a single question by ID.
 func (s *Store) FindByID(ctx context.Context, id string) (*Question, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, event_id, label, type, options, required, sort_order, deleted, created_at, updated_at
+		`SELECT id, event_id, label, type, options, required, per_person, sort_order, deleted, created_at, updated_at
 		 FROM event_questions WHERE id = ?`, id,
 	)
 	return scanQuestion(row)
@@ -101,11 +105,15 @@ func (s *Store) Update(ctx context.Context, q *Question) error {
 	if q.Required {
 		requiredInt = 1
 	}
+	perPersonInt := 0
+	if q.PerPerson {
+		perPersonInt = 1
+	}
 
 	_, err = s.db.ExecContext(ctx,
-		`UPDATE event_questions SET label = ?, type = ?, options = ?, required = ?, sort_order = ?, updated_at = ?
+		`UPDATE event_questions SET label = ?, type = ?, options = ?, required = ?, per_person = ?, sort_order = ?, updated_at = ?
 		 WHERE id = ?`,
-		q.Label, q.Type, string(optionsJSON), requiredInt, q.SortOrder, now, q.ID,
+		q.Label, q.Type, string(optionsJSON), requiredInt, perPersonInt, q.SortOrder, now, q.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("update question: %w", err)
@@ -274,12 +282,12 @@ func (s *Store) FindAnswersByEventID(ctx context.Context, eventID string) (map[s
 func scanQuestion(row *sql.Row) (*Question, error) {
 	var q Question
 	var optionsStr string
-	var requiredInt, deletedInt int
+	var requiredInt, perPersonInt, deletedInt int
 	var createdAt, updatedAt string
 
 	err := row.Scan(
 		&q.ID, &q.EventID, &q.Label, &q.Type, &optionsStr,
-		&requiredInt, &q.SortOrder, &deletedInt, &createdAt, &updatedAt,
+		&requiredInt, &perPersonInt, &q.SortOrder, &deletedInt, &createdAt, &updatedAt,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -288,29 +296,29 @@ func scanQuestion(row *sql.Row) (*Question, error) {
 		return nil, fmt.Errorf("scan question: %w", err)
 	}
 
-	return parseQuestion(&q, optionsStr, requiredInt, deletedInt, createdAt, updatedAt)
+	return parseQuestion(&q, optionsStr, requiredInt, perPersonInt, deletedInt, createdAt, updatedAt)
 }
 
 // scanQuestionRow scans a single row from sql.Rows into a Question.
 func scanQuestionRow(rows *sql.Rows) (*Question, error) {
 	var q Question
 	var optionsStr string
-	var requiredInt, deletedInt int
+	var requiredInt, perPersonInt, deletedInt int
 	var createdAt, updatedAt string
 
 	err := rows.Scan(
 		&q.ID, &q.EventID, &q.Label, &q.Type, &optionsStr,
-		&requiredInt, &q.SortOrder, &deletedInt, &createdAt, &updatedAt,
+		&requiredInt, &perPersonInt, &q.SortOrder, &deletedInt, &createdAt, &updatedAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("scan question row: %w", err)
 	}
 
-	return parseQuestion(&q, optionsStr, requiredInt, deletedInt, createdAt, updatedAt)
+	return parseQuestion(&q, optionsStr, requiredInt, perPersonInt, deletedInt, createdAt, updatedAt)
 }
 
-// parseQuestion populates derived fields (Options, Required, Deleted, timestamps).
-func parseQuestion(q *Question, optionsStr string, requiredInt, deletedInt int, createdAt, updatedAt string) (*Question, error) {
+// parseQuestion populates derived fields (Options, Required, PerPerson, Deleted, timestamps).
+func parseQuestion(q *Question, optionsStr string, requiredInt, perPersonInt, deletedInt int, createdAt, updatedAt string) (*Question, error) {
 	if optionsStr != "" {
 		if err := json.Unmarshal([]byte(optionsStr), &q.Options); err != nil {
 			return nil, fmt.Errorf("parse options: %w", err)
@@ -321,6 +329,7 @@ func parseQuestion(q *Question, optionsStr string, requiredInt, deletedInt int, 
 	}
 
 	q.Required = requiredInt != 0
+	q.PerPerson = perPersonInt != 0
 	q.Deleted = deletedInt != 0
 
 	var err error

@@ -4,9 +4,22 @@
 	interface Props {
 		questions: EventQuestion[];
 		answers: Record<string, string>;
+		/** Tells several forms with the same questions apart. */
+		idPrefix?: string;
+		/** Somebody who does not come need not answer. */
+		optional?: boolean;
 	}
 
-	let { questions, answers = $bindable({}) }: Props = $props();
+	let { questions: asked, answers = $bindable({}), idPrefix = 'question', optional = false }: Props = $props();
+
+	const questions = $derived(optional ? asked.map((q) => ({ ...q, required: false })) : asked);
+
+	/** Browsers know no required group of checkboxes, so the first box asks for one. */
+	function needsChoice(box: HTMLInputElement, missing: boolean) {
+		const update = (missing: boolean) => box.setCustomValidity(missing ? 'Please choose at least one option.' : '');
+		update(missing);
+		return { update };
+	}
 
 	function handleTextInput(questionId: string, value: string) {
 		answers = { ...answers, [questionId]: value };
@@ -16,10 +29,11 @@
 		answers = { ...answers, [questionId]: value };
 	}
 
-	function handleCheckboxChange(questionId: string, option: string, checked: boolean) {
+	function handleCheckboxChange({ id: questionId, options }: EventQuestion, option: string, checked: boolean) {
 		let current: string[] = [];
 		try {
-			current = JSON.parse(answers[questionId] || '[]');
+			// Nobody can uncheck an option that the host has removed since.
+			current = (JSON.parse(answers[questionId] || '[]') as string[]).filter((v) => options.includes(v));
 		} catch {
 			current = [];
 		}
@@ -48,14 +62,14 @@
 		{#each questions as question (question.id)}
 			<div>
 				{#if question.type === 'text'}
-					<label for="question-{question.id}" class="block text-sm font-medium text-neutral-700 mb-1.5">
+					<label for="{idPrefix}-{question.id}" class="block text-sm font-medium text-neutral-700 mb-1.5">
 						{question.label}
 						{#if question.required}
 							<span class="text-error">*</span>
 						{/if}
 					</label>
 					<input
-						id="question-{question.id}"
+						id="{idPrefix}-{question.id}"
 						type="text"
 						value={answers[question.id] || ''}
 						oninput={(e) => handleTextInput(question.id, (e.target as HTMLInputElement).value)}
@@ -77,7 +91,7 @@
 								<label class="flex items-center gap-3 cursor-pointer">
 									<input
 										type="radio"
-										name="question-{question.id}"
+										name="{idPrefix}-{question.id}"
 										value={option}
 										checked={answers[question.id] === option}
 										onchange={() => handleRadioChange(question.id, option)}
@@ -98,12 +112,13 @@
 							{/if}
 						</legend>
 						<div class="space-y-2 mt-1">
-							{#each question.options as option}
+							{#each question.options as option, i}
 								<label class="flex items-center gap-3 cursor-pointer">
 									<input
 										type="checkbox"
 										checked={isCheckboxChecked(question.id, option)}
-										onchange={(e) => handleCheckboxChange(question.id, option, (e.target as HTMLInputElement).checked)}
+										use:needsChoice={i === 0 && question.required && !question.options.some((o) => isCheckboxChecked(question.id, o))}
+										onchange={(e) => handleCheckboxChange(question, option, (e.target as HTMLInputElement).checked)}
 										class="rounded border-neutral-300 text-primary focus:ring-primary/40"
 									/>
 									<span class="text-sm text-neutral-700">{option}</span>

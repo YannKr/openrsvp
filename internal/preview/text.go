@@ -3,6 +3,7 @@ package preview
 import (
 	_ "embed"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -57,35 +58,46 @@ func (c charset) has(r rune) bool { _, ok := c.glyphs[r]; return ok }
 // ligatures and private symbols after it.
 const lastRune = 0x2FFF
 
-// family is a font with the one that fills its gaps.
-type family struct{ main, spare charset }
+// family is a font with the ones that fill its gaps, in order. A font can come
+// in several files that each have some of its letters.
+type family [][]charset
+
+func (f family) has(r rune) bool {
+	return slices.ContainsFunc(f, func(sets []charset) bool { return hasRune(sets, r) })
+}
+
+func hasRune(sets []charset, r rune) bool {
+	return slices.ContainsFunc(sets, func(c charset) bool { return c.has(r) })
+}
+
+func parse(b []byte) charset {
+	f, err := sfnt.Parse(b)
+	if err != nil {
+		panic("preview: embedded font: " + err.Error())
+	}
+	c := charset{f, map[rune]outline{}}
+	var buf sfnt.Buffer
+	upm := fixed.I(int(f.UnitsPerEm()))
+	for r := ' '; r <= lastRune; r++ {
+		i, err := f.GlyphIndex(&buf, r)
+		if err != nil || i == 0 {
+			continue
+		}
+		if adv, err := f.GlyphAdvance(&buf, i, upm, font.HintingNone); err == nil {
+			c.glyphs[r] = outline{i, float64(adv) / float64(upm)}
+		}
+	}
+	return c
+}
 
 var families = sync.OnceValue(func() map[weight]family {
-	parse := func(b []byte) charset {
-		f, err := sfnt.Parse(b)
-		if err != nil {
-			panic("preview: embedded font: " + err.Error())
-		}
-		c := charset{f, map[rune]outline{}}
-		var buf sfnt.Buffer
-		upm := fixed.I(int(f.UnitsPerEm()))
-		for r := ' '; r <= lastRune; r++ {
-			i, err := f.GlyphIndex(&buf, r)
-			if err != nil || i == 0 {
-				continue
-			}
-			if adv, err := f.GlyphAdvance(&buf, i, upm, font.HintingNone); err == nil {
-				c.glyphs[r] = outline{i, float64(adv) / float64(upm)}
-			}
-		}
-		return c
-	}
-	goBold := parse(gobold.TTF)
+	one := func(b []byte) []charset { return []charset{parse(b)} }
+	goBold := one(gobold.TTF)
 	return map[weight]family{
-		medium:    {parse(jakartaMedium), parse(gomedium.TTF)},
-		bold:      {parse(jakartaBold), goBold},
-		extraBold: {parse(jakartaExtraBold), goBold},
-		italic:    {parse(jakartaItalic), parse(gomediumitalic.TTF)},
+		medium:    {one(jakartaMedium), one(gomedium.TTF)},
+		bold:      {one(jakartaBold), goBold},
+		extraBold: {one(jakartaExtraBold), goBold},
+		italic:    {one(jakartaItalic), one(gomediumitalic.TTF)},
 	}
 })
 
@@ -95,7 +107,7 @@ var families = sync.OnceValue(func() map[weight]family {
 // half a word misleads. The result is empty when no letter or digit is left.
 func drawable(s string) string {
 	fam := families()[bold]
-	covered := func(r rune) bool { return fam.main.has(r) || fam.spare.has(r) }
+	covered := fam.has
 	var words []string
 	for _, word := range strings.Fields(norm.NFC.String(strings.ToValidUTF8(s, ""))) {
 		var b strings.Builder
@@ -135,15 +147,27 @@ func drawable(s string) string {
 type typeface struct {
 	weight   weight
 	tracking float64
-	spare    bool // Use the spare font for everything.
+	design   family // The font of an illustrated design, instead of the weight's.
+	first    int    // The font of the family to set the text in.
+}
+
+func (t typeface) family() family {
+	if t.design != nil {
+		return t.design
+	}
+	return families()[t.weight]
 }
 
 // covering returns the typeface to set all of s in. Letters from two fonts in
-// one text look broken, so one missing letter moves the whole text to the
-// spare font. A missing symbol moves only itself.
+// one text look broken, so one missing letter moves the whole text to the next
+// font. A missing symbol moves only itself.
 func (t typeface) covering(s string) typeface {
-	fam := families()[t.weight]
-	t.spare = strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) && !fam.main.has(r) })
+	fam := t.family()
+	for t.first = 0; t.first < len(fam)-1; t.first++ {
+		if !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) && !hasRune(fam[t.first], r) }) {
+			break
+		}
+	}
 	return t
 }
 
@@ -155,20 +179,17 @@ type glyph struct {
 
 // layout places the glyphs of one line at size 1 and returns its width.
 func (t typeface) layout(s string) ([]glyph, float64) {
-	fam := families()[t.weight]
-	if t.spare {
-		fam.main = fam.spare
-	}
+	fam := t.family()
+	sets := slices.Concat(append(slices.Clone(fam[t.first:]), fam[:t.first]...)...)
 	var buf sfnt.Buffer
 	var out []glyph
 	x := 0.0
 	for _, r := range s {
-		set := fam.main
-		if !set.has(r) {
-			if set = fam.spare; !set.has(r) {
-				continue
-			}
+		i := slices.IndexFunc(sets, func(c charset) bool { return c.has(r) })
+		if i < 0 {
+			continue
 		}
+		set := sets[i]
 		g := set.glyphs[r]
 		if n := len(out); n > 0 && out[n-1].font == set.font {
 			upm := fixed.I(int(set.font.UnitsPerEm()))
@@ -223,6 +244,11 @@ func (t typeface) path(s string, x, y, size float64) path {
 	return p
 }
 
+// words splits text at its spaces. No-break spaces hold words together.
+func words(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ' ' })
+}
+
 // phrase is a text with its words measured at size 1.
 type phrase struct {
 	face   typeface
@@ -232,7 +258,7 @@ type phrase struct {
 }
 
 func (t typeface) measure(s string) phrase {
-	p := phrase{face: t, words: strings.Fields(s), space: t.width("n n") - 2*t.width("n")}
+	p := phrase{face: t, words: words(s), space: t.width("n n") - 2*t.width("n")}
 	for _, w := range p.words {
 		p.widths = append(p.widths, t.width(w))
 	}

@@ -134,7 +134,7 @@ func setCSRFCookie(w http.ResponseWriter, r *http.Request, token string) {
 		Value:    token,
 		Path:     "/",
 		HttpOnly: false, // JS needs to read the cookie
-		Secure:   isSecureRequest(r),
+		Secure:   IsSecureRequest(r),
 		SameSite: http.SameSiteStrictMode,
 	})
 }
@@ -237,9 +237,9 @@ func csrfError(w http.ResponseWriter) {
 	})
 }
 
-// isSecureRequest returns true when the request was made over HTTPS,
+// IsSecureRequest returns true when the request was made over HTTPS,
 // indicating that cookies should be marked Secure.
-func isSecureRequest(r *http.Request) bool {
+func IsSecureRequest(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
 	}

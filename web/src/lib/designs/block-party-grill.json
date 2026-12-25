@@ -1,0 +1,141 @@
+{
+  "id": "block-party-grill",
+  "name": "Block party grill",
+  "occasions": [
+    "bbq",
+    "reunion",
+    "birthday",
+    "fundraiser",
+    "housewarming",
+    "any"
+  ],
+  "words": [
+    "barbecue",
+    "bbq",
+    "barbeque",
+    "grill",
+    "cookout",
+    "block party",
+    "street party",
+    "neighborhood",
+    "neighbour",
+    "sausage",
+    "hot dog",
+    "burger",
+    "corn",
+    "smoke",
+    "summer",
+    "backyard",
+    "dog",
+    "bunting",
+    "picnic",
+    "fourth of july",
+    "labor day",
+    "memorial day",
+    "potluck",
+    "family",
+    "beer",
+    "outdoor",
+    "house",
+    "food",
+    "linocut",
+    "retro"
+  ],
+  "look": "A bold linocut of a smoking kettle grill on a street of houses, with bunting above and a hopeful dog beside it.",
+  "colorways": [
+    {
+      "name": "Hot coals",
+      "d": [
+        "#1E1A1C",
+        "#D63B24",
+        "#F0A92B",
+        "#F8EDD6",
+        "#2F7A5A",
+        "#F8EDD6"
+      ],
+      "ink": "#1E1A1C",
+      "accent": "#C5321C",
+      "paper": "#F8EDD6"
+    },
+    {
+      "name": "Cool evening",
+      "d": [
+        "#14263F",
+        "#2C7DA0",
+        "#F6B23C",
+        "#F6EFDC",
+        "#D9482B",
+        "#F6EFDC"
+      ],
+      "ink": "#14263F",
+      "accent": "#C23C20",
+      "paper": "#F6EFDC"
+    },
+    {
+      "name": "Garden green",
+      "d": [
+        "#1C2A20",
+        "#3E8E5A",
+        "#F3C044",
+        "#F7F1DC",
+        "#D8502F",
+        "#F7F1DC"
+      ],
+      "ink": "#1C2A20",
+      "accent": "#2A7244",
+      "paper": "#F7F1DC"
+    },
+    {
+      "name": "Sunset pink",
+      "d": [
+        "#3A1632",
+        "#E2577A",
+        "#F9B24A",
+        "#FFF0E2",
+        "#2D8C8C",
+        "#FFF0E2"
+      ],
+      "ink": "#3A1632",
+      "accent": "#BF3059",
+      "paper": "#FFF0E2"
+    }
+  ],
+  "text": {
+    "box": [
+      50,
+      454,
+      400,
+      204
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "bebas",
+      "weight": 400,
+      "case": "upper",
+      "max": 26,
+      "spacing": 0.06
+    },
+    "title": {
+      "font": "bebas",
+      "weight": 400,
+      "case": "upper",
+      "max": 70
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 17
+    }
+  },
+  "wide": {
+    "box": [
+      712,
+      70,
+      420,
+      490
+    ],
+    "align": "center"
+  }
+}

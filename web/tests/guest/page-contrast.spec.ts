@@ -94,6 +94,14 @@ const states: State[] = [
 		await page.getByText('That did not work.').waitFor();
 		await page.getByRole('button', { name: 'New Message' }).click();
 	}],
+	['/i, naming the party', async (page, theme) => {
+		await invite({ event: { namedGuestsEnabled: true, childCountEnabled: true } })(page, theme);
+		await page.getByRole('button', { name: 'Add a child' }).click();
+	}],
+	['/r, a named party', manage({
+		event: { namedGuestsEnabled: true, childCountEnabled: true },
+		attendee: { plusOnes: 1, children: 1, people: [{ id: 'a', name: '', child: false, dietaryNotes: '' }, { id: 'b', name: 'Tom', child: true, dietaryNotes: 'Nuts' }] }
+	})],
 	['/unsubscribe, confirm', (page, theme) => unsubscribe(page, theme, '/unsubscribe?token=t', link)],
 	['/unsubscribe, bad link', (page, theme) => unsubscribe(page, theme, '/unsubscribe')],
 	['/unsubscribe, done', async (page, theme) => {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/yannkr/openrsvp/internal/config"
 	"github.com/yannkr/openrsvp/internal/errcode"
+	"github.com/yannkr/openrsvp/internal/security"
 )
 
 // Handler provides HTTP handlers for authentication endpoints.
@@ -34,7 +35,9 @@ func NewHandler(service *Service, cfg *config.Config, logger zerolog.Logger) *Ha
 // An optional loginRateLimit middleware is applied only to the login
 // endpoints (magic-link, verify) to prevent brute-force attacks without
 // penalising session management calls (/me, /logout) that the SPA
-// issues on every page load.
+// issues on every page load. The setup code has its own brake, because a limit
+// per address would let one visitor keep the owner out where all visitors
+// share the address of a proxy.
 func (h *Handler) Routes(loginRateLimit ...func(http.Handler) http.Handler) chi.Router {
 	r := chi.NewRouter()
 
@@ -48,6 +51,9 @@ func (h *Handler) Routes(loginRateLimit ...func(http.Handler) http.Handler) chi.
 		r.Post("/magic-link", h.handleMagicLink)
 		r.Post("/verify", h.handleVerify)
 	}
+
+	r.Get("/setup", h.handleSetupStatus)
+	r.Post("/setup", h.handleSetup)
 
 	r.Post("/logout", h.handleLogout)
 	r.With(RequireAuth(h.service)).Get("/me", h.handleMe)
@@ -123,20 +129,7 @@ func (h *Handler) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The browser would drop the Secure session cookie on this page. Say so
-	// before the link is used up, instead of a sign-in that does not last. The
-	// browser fills in Origin, so this holds behind any proxy.
-	if origin := r.Header.Get("Origin"); h.cfg.SecureCookies() && config.IsPlainHTTP(origin) {
-		h.logger.Error().Str("page", origin).Str("base_url", h.cfg.BaseURL).
-			Msg("sign-in refused: the page was opened over http://, and with ENV=production browsers keep the sign-in only over https://. " +
-				"Open the site at its https:// address and set BASE_URL to that. " +
-				"For a test on your own network, ENV=development works without TLS, but writes sign-in links to the log")
-		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "insecure_connection",
-			"message": "This page was opened over http://, but signing in to this site only works over https://. " +
-				"Your link is still good: open it again with https:// at the start. " +
-				"If that does not work, the person who runs this site finds the reason in the server log.",
-		})
+	if h.refuseInsecure(w, r, "Your link is still good: open it again with https:// at the start. ") {
 		return
 	}
 
@@ -159,11 +152,43 @@ func (h *Handler) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.startSession(w, r, resp)
+}
+
+// refuseInsecure answers a sign-in from a page where the browser would drop the
+// Secure session cookie. It says so before the link or code is used up, instead
+// of a sign-in that does not last. The browser fills in Origin, so this holds
+// behind any proxy.
+func (h *Handler) refuseInsecure(w http.ResponseWriter, r *http.Request, advice string) bool {
+	origin := r.Header.Get("Origin")
+	if !h.secureCookies(r) || !config.IsPlainHTTP(origin) {
+		return false
+	}
+	h.logger.Error().Str("page", origin).Str("base_url", h.cfg.BaseURL).
+		Msg("sign-in refused: the page was opened over http://, and with ENV=production browsers keep the sign-in only over https://. " +
+			"Open the site at its https:// address and set BASE_URL to that. " +
+			"On your own network, ALLOW_HTTP=true lets people sign in without TLS")
+	writeJSON(w, http.StatusBadRequest, map[string]string{
+		"error": "insecure_connection",
+		"message": "This page was opened over http://, but signing in to this site only works over https://. " + advice +
+			"If that does not work, the person who runs this site finds the reason in the server log.",
+	})
+	return true
+}
+
+// secureCookies reports whether the cookies of this answer carry the Secure flag.
+// A request over https:// always gets it, whatever page it comes from.
+func (h *Handler) secureCookies(r *http.Request) bool {
+	return h.cfg.SecureCookies(r.Header.Get("Origin")) || (!h.cfg.IsDevelopment() && security.IsSecureRequest(r))
+}
+
+// startSession sends the session cookie of a new sign-in.
+func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, resp *AuthResponse) {
 	// Set the session cookie. MaxAge mirrors the server-side session
 	// lifetime so the browser-side cookie does not outlive the database
 	// record (otherwise the cookie sits around looking valid while every
 	// authenticated request 401s).
-	secure := h.cfg.SecureCookies()
+	secure := h.secureCookies(r)
 	http.SetCookie(w, &http.Cookie{
 		Name:     "session",
 		Value:    resp.Token,
@@ -187,6 +212,86 @@ func (h *Handler) handleVerify(w http.ResponseWriter, r *http.Request) {
 	})
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleSetupStatus handles GET /api/v1/auth/setup. It is public, so that the
+// sign-in page of a new instance can ask for the setup code.
+func (h *Handler) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
+	open, inUse := h.service.SetupOpen(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]bool{"needsCode": open, "inUse": inUse}})
+}
+
+// handleSetup handles POST /api/v1/auth/setup.
+func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
+	var req SetupRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if h.refuseInsecure(w, r, "Open this page again with https:// at the start. ") {
+		return
+	}
+
+	// Look at the session only with the right code, so that nobody can make the
+	// database work without one.
+	if open, _ := h.service.SetupOpen(r.Context()); !open {
+		h.answerSetup(w, r, nil, ErrSetupClosed)
+		return
+	}
+	if err := h.service.CheckSetupCode(r.Context(), req.Code); err != nil {
+		h.answerSetup(w, r, nil, err)
+		return
+	}
+
+	// Somebody who is signed in can make that account the owner.
+	var current *Organizer
+	if token := extractToken(r); token != "" {
+		var err error
+		if current, err = h.service.ValidateSession(r.Context(), token); err != nil && !errors.Is(err, ErrSessionNotFound) {
+			h.answerSetup(w, r, nil, err)
+			return
+		}
+	}
+
+	resp, err := h.service.ClaimSetup(r.Context(), current, req.Code, req.Email)
+	h.answerSetup(w, r, resp, err)
+}
+
+func (h *Handler) answerSetup(w http.ResponseWriter, r *http.Request, resp *AuthResponse, err error) {
+	switch {
+	case err == nil:
+		h.startSession(w, r, resp)
+	case errors.Is(err, ErrInvalidEmail):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_email", "message": "Please enter a valid email address."})
+	case errors.Is(err, ErrWrongSetupCode):
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"error":   "wrong_code",
+			"message": "This is not the current setup code. A code from the log works for an hour, so look for the newest one there.",
+		})
+	case errors.Is(err, ErrManyWrongCodes):
+		w.Header().Set("Retry-After", "2")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{
+			"error":   "wrong_code",
+			"message": "This is not the current setup code. Somebody is trying many wrong codes at the moment. The right one still works.",
+		})
+	case errors.Is(err, ErrSetupClosed):
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error":   "setup_closed",
+			"message": "This site has an owner already, so the setup code no longer works. Sign in with your email address.",
+		})
+	case errors.Is(err, ErrAccountExists):
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error":   "account_exists",
+			"message": "Somebody has signed in with this address before. If that was you, sign in with a link first, then come back here and enter the code. Or use a different address.",
+		})
+	default:
+		ref := errcode.Ref()
+		h.logger.Error().Err(err).Str("error_code", ref).Msg("failed to set up the first account")
+		writeJSON(w, http.StatusInternalServerError, map[string]string{
+			"error":   "internal_error",
+			"message": "Something went wrong on this site (ref: " + ref + ").",
+		})
+	}
 }
 
 // handleLogout handles POST /api/v1/auth/logout.
@@ -215,7 +320,7 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   h.cfg.SecureCookies(),
+		Secure:   h.secureCookies(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -313,7 +418,7 @@ func (h *Handler) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   h.cfg.SecureCookies(),
+		Secure:   h.secureCookies(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
