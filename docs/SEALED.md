@@ -1,6 +1,6 @@
 # Sealed events
 
-Status: experimental, new in v1.10.0. No outside expert has reviewed this design or its code yet. Do not rely on it where a leak would put somebody in danger.
+Status: experimental, new in v1.11.0. No outside expert has reviewed this design or its code yet. Do not rely on it where a leak would put somebody in danger.
 
 An ordinary event is readable for the server, because the server sends mail, counts seats and builds lists. In a sealed event the browser locks the private parts first. The server stores them and hands them out, and has no key to open them.
 

@@ -12,6 +12,7 @@ web/build
 *.db-wal
 *.db-shm
 tmp/
+.replay/
 .worktrees/
 .gstack/
 _bmad/

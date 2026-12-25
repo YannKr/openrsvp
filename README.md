@@ -108,6 +108,8 @@ make build
 
 ### 🗄️ Database & Migrations
 
+`make replay` plays a few hundred invented parties against the last release and your version, and shows every difference that people would notice, for example before you merge a dependency update. See [tests/replay](tests/replay/README.md).
+
 The full test suite runs against both SQLite and PostgreSQL in CI. Migrations live in per-dialect directories, `internal/database/migrations/sqlite` and `internal/database/migrations/postgres`, because some schema changes (for example CHECK-constraint edits) differ between the two engines. When you add a migration, add it to both directories. Each one runs in a single transaction together with its version number, so it must not contain `BEGIN`, `COMMIT`, or a statement that cannot run inside a transaction.
 
 ### 📁 Project Structure
@@ -583,7 +585,21 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 ## 📝 Changelog
 
-### v1.10.0 (unreleased)
+### v1.11.0 (unreleased)
+
+**Sealed events (experimental):**
+- For a private party, create a sealed event. The browser locks the place, the description, the guests' names, answers, diets and messages before they leave the device, and the server stores what it has no key to read. The title and the date stay readable
+- The host opens the guest list with a passphrase, on any device. The page suggests a random one and refuses weak ones. A recovery code to print helps when the passphrase is forgotten. If both are lost, nobody can open the list
+- Guests answer without an account and change their answer with their own link
+- This helps against a stolen database or backup. It does not stop an operator who sends altered code. The page and [docs/SEALED.md](docs/SEALED.md) say what a dishonest server can still do. No outside expert has reviewed it yet
+- Sealed events have no email, text messages, reminders, guest limit, waitlist, questions, comments, co-hosts, webhooks, series, seating plan, invitation designs or link previews. They need `https://`
+
+### v1.10.0 (2026-12-25)
+
+**Upgrade notes:**
+- **Make a backup first.** v1.9.0 does not start with a database that this version has used
+- When a party gets smaller at a full event, the next guests on the waitlist now move up and get an email. Before, this happened only when somebody left
+- API clients: a required question also needs an answer when the list of answers is empty. Clients that leave out `answers` work as before
 
 **Who is coming:**
 - Count adults and children separately. When you turn this on for an event, guests say how many children they bring, and the guest list, the totals, the CSV file and the email to the host show both numbers. By hindseb (#29, issue #28)
@@ -597,15 +613,9 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 - When guests cancel or join, it suggests the fewest moves and leaves what you placed by hand. Everything can be undone
 - Print or download the seating chart, a list by name, place cards and a sheet for the caterer with the diet notes and answers at each table
 
-**Sealed events (experimental):**
-- For a private party, create a sealed event. The browser locks the place, the description, the guests' names, answers, diets and messages before they leave the device, and the server stores what it has no key to read. The title and the date stay readable
-- The host opens the guest list with a passphrase, on any device. The page suggests a random one and refuses weak ones. A recovery code to print helps when the passphrase is forgotten. If both are lost, nobody can open the list
-- Guests answer without an account and change their answer with their own link
-- This helps against a stolen database or backup. It does not stop an operator who sends altered code. The page and [docs/SEALED.md](docs/SEALED.md) say what a dishonest server can still do. No outside expert has reviewed it yet
-- Sealed events have no email, text messages, reminders, guest limit, waitlist, questions, comments, co-hosts, webhooks, series, seating plan, invitation designs or link previews. They need `https://`
-
 **Guests:**
 - Guests can clear their diet note
+- Giving a guest a phone number that another guest already has now says so, instead of a server error
 - When a party gets smaller, the next guests on the waitlist move up, as they do when somebody cancels. Nobody moves up by themselves after the event has started
 - A required question with checkboxes now needs at least one choice. Guests who cannot come need not answer required questions, and guests who replied before a question was there can still change to "Can't make it"
 

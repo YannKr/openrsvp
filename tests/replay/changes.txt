@@ -1,0 +1,68 @@
+# What this version does differently from the last release, on purpose.
+#
+# Each change starts with its reason. Below it, indented, are the differences it
+# explains, as `make replay` prints them; * stands for anything. "stop:" means
+# that a party becomes another story there: the rest of it is not compared.
+#
+# After a release, name it here and start with an empty list.
+compare with v1.9.0
+
+Hosts can count children separately
+    *childCountEnabled added
+    *child_count_enabled added
+    GET /api/v1/rsvp/event/{id}/stats: json.data.*Adults added
+    GET /api/v1/rsvp/event/{id}/stats: json.data.*Children added
+    *: json.*children added
+    rows of attendees: children added
+    email to a host: New RSVP — *: *lines gone and * new:* + Party
+    email to a host: New RSVP — *: html, 0 lines gone and 5 new: +*
+    email to a host: New RSVP — *: plain, * lines gone and 1 new:* + Party: *
+    GET /api/v1/rsvp/event/{id}/export: text, *Adults,Children,*
+    GET /api/v1/rsvp/event/{id}/export?status=attending: text, *Adults,Children,*
+
+Guests can name the people they bring
+    stop: * /api/v1/rsvp/public/*: json.data.people[] entries added
+    *namedGuestsEnabled added
+    *named_guests_enabled added
+    *.perPerson added
+    *per_person added
+    rows of party_people: new
+    GET /api/v1/rsvp/event/{id}/export?rows=people: *
+    GET /api/v1/auth/me/export: json.people added
+
+The account export includes all answers
+    GET /api/v1/auth/me/export: json.answers added
+    GET /api/v1/auth/me/export: json.answers[] entries added
+    rows of attendee_answers: id changed
+
+The setup of a new instance is recorded
+    rows of instance_config: *
+
+A required answer is asked for even when a guest sends an empty list of answers
+    stop: P* /api/v1/rsvp/public/*: json.error added
+
+Guests who cannot come need not answer required questions
+    stop: P* /api/v1/rsvp/public/*: json.error gone
+
+Of a missing and a wrong answer, the message may name the other one
+    POST /api/v1/rsvp/public/{share}: json.message changed
+
+When a party gets smaller, the next guests on the waitlist move up
+    stop: email to a guest: A spot opened up! — …: new
+
+Nobody moves up from the waitlist by themselves after the event has started
+    stop: GET /api/v1/rsvp/public/token/{token}: json.data.waitlistPosition added
+    stop: GET /api/v1/rsvp/event/{id}/stats: json.data.waitlisted changed
+
+Hosts see what each guest answered in the guest list
+    GET /api/v1/rsvp/event/{id}: json.data[].answers* added
+    GET /api/v1/rsvp/event/{id}: json.data[] entries added
+
+Hosts can plan who sits where
+    rows of seating_plans: new
+    GET /api/v1/auth/me/export: json.seatingPlans added
+
+A phone number that another guest has is refused with a message, no longer with a server error
+    PATCH /api/v1/rsvp/event/{id}/{id}: status changed
+    PATCH /api/v1/rsvp/event/{id}/{id}: json.error changed
+    PATCH /api/v1/rsvp/event/{id}/{id}: json.message changed

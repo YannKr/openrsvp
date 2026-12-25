@@ -1697,3 +1697,23 @@ func TestUpdateByTokenFirstReplyFromPending(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "waitlisted", bob.RSVPStatus)
 }
+
+func TestOrganizerCannotGiveTwoGuestsOnePhone(t *testing.T) {
+	svc, eventSvc, authStore := setupRSVP(t)
+	ctx := context.Background()
+	org, err := authStore.CreateOrganizer(ctx, "phones@example.com")
+	require.NoError(t, err)
+	ev := createPublishedEvent(t, eventSvc, org.ID)
+	var guests []*Attendee
+	for _, phone := range []string{"+14155550101", "+14155550102"} {
+		a, err := svc.SubmitRSVP(ctx, ev.ShareToken, RSVPRequest{Name: "Guest", Email: strPtr(phone[1:] + "@example.com"), Phone: strPtr(phone), RSVPStatus: "attending"})
+		require.NoError(t, err)
+		guests = append(guests, a)
+	}
+	// Also in another spelling.
+	_, err = svc.UpdateAttendeeAsOrganizer(ctx, ev.ID, guests[1].ID, OrganizerUpdateAttendeeRequest{Phone: strPtr("+1 (415) 555-0101")})
+	require.ErrorContains(t, err, "another guest already has this phone number")
+	// The guest's own number is fine.
+	_, err = svc.UpdateAttendeeAsOrganizer(ctx, ev.ID, guests[0].ID, OrganizerUpdateAttendeeRequest{Phone: strPtr("+14155550101")})
+	require.NoError(t, err)
+}
