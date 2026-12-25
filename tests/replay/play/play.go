@@ -330,7 +330,11 @@ func (p *player) describe(answer *http.Response, text string) []string {
 	case strings.HasPrefix(kind, "application/json"):
 		lines = append(lines, jsonLines(p.names.in(text))...)
 	case strings.HasPrefix(kind, "text/"):
-		lines = append(lines, textLines("text", p.names.in(text))...)
+		content := textLines("text", p.names.in(text))
+		if strings.HasPrefix(kind, "text/csv") && p.postgres() {
+			slices.Sort(content[1:]) // See inOrder. SQLite happens to keep the order of insertion.
+		}
+		lines = append(lines, content...)
 	default:
 		lines = append(lines, fmt.Sprintf("content = %d bytes, checksum %08x", len(text), crc32.ChecksumIEEE([]byte(text))))
 	}

@@ -1,7 +1,9 @@
 package play
 
 import (
+	"cmp"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -59,30 +61,70 @@ func (n *names) in(text string) string {
 	})
 }
 
-// inOrder sorts the answers of a guest by question. The server stores them in the
-// random order of a Go map and shows them as stored.
+// inOrder gives list entries of the same second a fixed order. The server sorts
+// by a time in seconds, so the order of such entries is left to the database, and
+// for the answers of a guest to the random order of a Go map.
 func inOrder(text string) string {
-	const start = `"answers":`
-	at := strings.Index(text, start+"[")
-	if at < 0 {
+	d := json.NewDecoder(strings.NewReader(text))
+	start, err := d.Token()
+	if err != nil || start != json.Delim('[') && start != json.Delim('{') {
 		return text
 	}
-	at += len(start)
-	var answers []json.RawMessage
-	d := json.NewDecoder(strings.NewReader(text[at:]))
-	if d.Decode(&answers) != nil {
+	type entry struct{ text, time, id string }
+	var entries []entry
+	for d.More() {
+		key := ""
+		if start == json.Delim('{') {
+			k, err := d.Token()
+			if err != nil {
+				return text
+			}
+			key = fmt.Sprintf("%q:", k)
+		}
+		var raw json.RawMessage
+		if d.Decode(&raw) != nil {
+			return text
+		}
+		e := entry{text: key + inOrder(string(raw))}
+		if at := created.FindStringSubmatch(string(raw)); at != nil && key == "" {
+			e.time, e.id = at[2], cmp.Or(field(raw, "questionId"), field(raw, "id"), field(raw, "ID"))
+			if at[1] == "created_at" {
+				e.time = "any" // The download of all data has no order at all.
+			}
+		}
+		entries = append(entries, e)
+	}
+	if _, err := d.Token(); err != nil {
 		return text
 	}
-	question := func(a json.RawMessage) string {
-		_, id, _ := strings.Cut(string(a), `"questionId":`)
-		return id
+	for from := 0; from < len(entries); {
+		to := from + 1
+		for to < len(entries) && entries[to].time == entries[from].time {
+			to++
+		}
+		if entries[from].time != "" {
+			slices.SortStableFunc(entries[from:to], func(a, b entry) int { return strings.Compare(a.id, b.id) })
+		}
+		from = to
 	}
-	slices.SortFunc(answers, func(a, b json.RawMessage) int { return strings.Compare(question(a), question(b)) })
-	sorted, err := json.Marshal(answers)
-	if err != nil {
-		return text
+	parts := make([]string, len(entries))
+	for i, e := range entries {
+		parts[i] = e.text
 	}
-	return text[:at] + string(sorted) + text[at+int(d.InputOffset()):]
+	open, end := "[", "]"
+	if start == json.Delim('{') {
+		open, end = "{", "}"
+	}
+	return open + strings.Join(parts, ",") + end + text[d.InputOffset():]
+}
+
+var created = regexp.MustCompile(`"(createdAt|CreatedAt|created_at)":"([^"]*)"`)
+
+func field(object json.RawMessage, name string) string {
+	var fields map[string]any
+	_ = json.Unmarshal(object, &fields)
+	value, _ := fields[name].(string)
+	return value
 }
 
 func (n *names) roughly(text string) string {
