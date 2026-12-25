@@ -3,6 +3,7 @@ package preview
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
@@ -321,6 +322,9 @@ func TestPicture(t *testing.T) {
 	card.CustomData = `{"backgroundImage":"/api/v1/uploads/bg.jpg"}`
 	require.NoError(t, f.cards.Upsert(ctx, card))
 	fresh("background")
+	card.CustomData = `{"backgroundImage":"/api/v1/uploads/bg.jpg","decorations":false}`
+	require.NoError(t, f.cards.Upsert(ctx, card))
+	fresh("decorations")
 	checkPicture(t, f.get(f.imageURL("/i/share123")).Body.Bytes())
 }
 
@@ -410,6 +414,26 @@ func TestDrawable(t *testing.T) {
 			assert.NotZero(t, g.index, "a box in %q", got)
 		}
 	}
+}
+
+func TestWithoutDecorations(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{}`: false, ``: false, `not json`: false, `null`: false,
+		`{"decorations":true}`: false, `{"decorations":"no"}`: false,
+		`{"decorations":false}`: true,
+	} {
+		assert.Equal(t, want, withoutDecorations(in), in)
+	}
+	// Turning them off changes what is drawn; the text stays.
+	card := Card{Template: "garden-picnic", Title: "Party"}
+	full := paintCard(card, nil)
+	card.Plain = true
+	plain := paintCard(card, nil)
+	assert.NotEqual(t, full.Pix, plain.Pix)
+	// A card with decorations is described as before, so its address is too.
+	data, err := json.Marshal(Card{})
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "Plain")
 }
 
 func TestUploadName(t *testing.T) {

@@ -107,10 +107,19 @@
 		{ value: 'Arial', label: 'Arial (Clean)' }
 	];
 
+	// Emojis, confetti and the like. On unless the host turned them off.
+	let showDecorations = $state(true);
+
+	// Values this page does not know, saved through the API, are kept.
+	let otherCustomData: Record<string, unknown> = $state({});
+
+	// JSON.stringify leaves out undefined values.
 	const customDataJSON = $derived(
-		backgroundImageUrl
-			? JSON.stringify({ backgroundImage: backgroundImageUrl })
-			: '{}'
+		JSON.stringify({
+			...otherCustomData,
+			backgroundImage: backgroundImageUrl || undefined,
+			decorations: showDecorations ? undefined : false
+		})
 	);
 
 	onMount(async () => {
@@ -131,14 +140,17 @@
 				secondaryColor = invite.secondaryColor || secondaryColor;
 				font = invite.font || font;
 
-				// Load existing background image from customData
+				// Load the background image and the decorations switch from customData
 				try {
 					const cd = typeof invite.customData === 'string'
 						? JSON.parse(invite.customData || '{}')
 						: invite.customData || {};
-					if (cd.backgroundImage) {
-						backgroundImageUrl = cd.backgroundImage;
+					const { backgroundImage, decorations, ...others } = cd;
+					if (backgroundImage) {
+						backgroundImageUrl = backgroundImage;
 					}
+					showDecorations = decorations !== false;
+					otherCustomData = others;
 				} catch {
 					// ignore parse errors
 				}
@@ -324,6 +336,16 @@
 						</div>
 
 						<Select label="Font" name="font" bind:value={font} options={fontOptions} />
+
+						<label class="flex items-center gap-3 cursor-pointer">
+							<input
+								type="checkbox"
+								name="showDecorations"
+								bind:checked={showDecorations}
+								class="rounded border-neutral-300 text-primary focus:ring-primary/40"
+							/>
+							<span class="text-sm text-neutral-700">Show decorations (emojis, confetti)</span>
+						</label>
 
 						<!-- Background Image Upload -->
 						<div class="space-y-2">
