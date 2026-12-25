@@ -1,0 +1,2 @@
+# What this version does differently from the last release, on purpose.
+compare with v1.8.6
