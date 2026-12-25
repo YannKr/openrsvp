@@ -16,16 +16,20 @@
 	let emailError = $state('');
 	let operatorHelp = $state(false);
 
-	// On a new instance the owner signs in with the setup code, because email
-	// does not work yet.
+	// An instance without an owner waits for the person with the setup code. The
+	// form for it comes first until somebody uses the instance. After that most
+	// visitors want the email form, and a link leads to the other one.
+	let hasNoOwner = $state(false);
 	let setup = $state(false);
 	let code = $state('');
 	let codeError = $state('');
 
 	onMount(async () => {
 		try {
-			const status = await api.get<ApiResponse<{ needsCode: boolean }>>('/auth/setup');
-			setup = status.data.needsCode;
+			const { data } =
+				await api.get<ApiResponse<{ needsCode: boolean; inUse: boolean }>>('/auth/setup');
+			hasNoOwner = data.needsCode;
+			setup = data.needsCode && !data.inUse;
 		} catch {
 			// The email form still works.
 		}
@@ -46,8 +50,8 @@
 			goto(result.organizer.isAdmin ? '/setup' : '/events');
 		} catch (err: unknown) {
 			const apiErr = err as { error?: string; message?: string };
-			if (apiErr.error === 'setup_closed') setup = false;
-			if (apiErr.error === 'invalid_email') emailError = apiErr.message ?? '';
+			if (apiErr.error === 'setup_closed') setup = hasNoOwner = false;
+			if (['invalid_email', 'account_exists'].includes(apiErr.error ?? '')) emailError = apiErr.message ?? '';
 			else if (setup) codeError = apiErr.message || 'This did not work. Please try again.';
 			else toast.error(apiErr.message ?? '');
 		} finally {
@@ -100,7 +104,7 @@
 				{setup ? 'Welcome! Let’s set up your site' : 'Sign in to your account'}
 			</h1>
 			<p class="mt-2 text-neutral-600">
-				{setup ? 'You are the first one here' : 'Enter your email to receive a magic link'}
+				{setup ? 'Whoever has the setup code becomes the admin' : 'Enter your email to receive a magic link'}
 			</p>
 		</div>
 
@@ -123,7 +127,9 @@
 						bind:value={email}
 						placeholder="you@example.com"
 						error={emailError}
-						helper="This becomes your account."
+						helper={$currentUser
+							? `You are signed in as ${$currentUser.email}. Enter that address to keep this account.`
+							: 'This becomes your account.'}
 						required
 					/>
 					<Button type="submit" {loading} class="w-full">Start</Button>
@@ -135,7 +141,7 @@
 						class="text-sm text-primary hover:text-primary-hover"
 						onclick={() => (setup = false)}
 					>
-						Email works already? Get a sign-in link
+						Sign in with an email link instead
 					</button>
 				</div>
 			{:else if sent}
@@ -223,6 +229,15 @@
 				</form>
 
 				<div class="mt-6 text-center">
+					{#if hasNoOwner}
+						<button
+							type="button"
+							class="mb-3 text-sm text-primary hover:text-primary-hover"
+							onclick={() => (setup = true)}
+						>
+							Is this your site? Enter the setup code
+						</button><br />
+					{/if}
 					<a href="/" class="text-sm text-primary hover:text-primary-hover">
 						Back to home
 					</a>

@@ -12,6 +12,7 @@ import (
 
 	"github.com/yannkr/openrsvp/internal/config"
 	"github.com/yannkr/openrsvp/internal/errcode"
+	"github.com/yannkr/openrsvp/internal/security"
 )
 
 // Handler provides HTTP handlers for authentication endpoints.
@@ -34,7 +35,9 @@ func NewHandler(service *Service, cfg *config.Config, logger zerolog.Logger) *Ha
 // An optional loginRateLimit middleware is applied only to the login
 // endpoints (magic-link, verify) to prevent brute-force attacks without
 // penalising session management calls (/me, /logout) that the SPA
-// issues on every page load.
+// issues on every page load. The setup code has its own brake, because a limit
+// per address would let one visitor keep the owner out where all visitors
+// share the address of a proxy.
 func (h *Handler) Routes(loginRateLimit ...func(http.Handler) http.Handler) chi.Router {
 	r := chi.NewRouter()
 
@@ -43,15 +46,14 @@ func (h *Handler) Routes(loginRateLimit ...func(http.Handler) http.Handler) chi.
 			rl.Use(loginRateLimit[0])
 			rl.Post("/magic-link", h.handleMagicLink)
 			rl.Post("/verify", h.handleVerify)
-			rl.Post("/setup", h.handleSetup)
 		})
 	} else {
 		r.Post("/magic-link", h.handleMagicLink)
 		r.Post("/verify", h.handleVerify)
-		r.Post("/setup", h.handleSetup)
 	}
 
 	r.Get("/setup", h.handleSetupStatus)
+	r.Post("/setup", h.handleSetup)
 
 	r.Post("/logout", h.handleLogout)
 	r.With(RequireAuth(h.service)).Get("/me", h.handleMe)
@@ -159,7 +161,7 @@ func (h *Handler) handleVerify(w http.ResponseWriter, r *http.Request) {
 // behind any proxy.
 func (h *Handler) refuseInsecure(w http.ResponseWriter, r *http.Request, advice string) bool {
 	origin := r.Header.Get("Origin")
-	if !h.cfg.SecureCookies(origin) || !config.IsPlainHTTP(origin) {
+	if !h.secureCookies(r) || !config.IsPlainHTTP(origin) {
 		return false
 	}
 	h.logger.Error().Str("page", origin).Str("base_url", h.cfg.BaseURL).
@@ -174,13 +176,19 @@ func (h *Handler) refuseInsecure(w http.ResponseWriter, r *http.Request, advice 
 	return true
 }
 
+// secureCookies reports whether the cookies of this answer carry the Secure flag.
+// A request over https:// always gets it, whatever page it comes from.
+func (h *Handler) secureCookies(r *http.Request) bool {
+	return h.cfg.SecureCookies(r.Header.Get("Origin")) || (!h.cfg.IsDevelopment() && security.IsSecureRequest(r))
+}
+
 // startSession sends the session cookie of a new sign-in.
 func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, resp *AuthResponse) {
 	// Set the session cookie. MaxAge mirrors the server-side session
 	// lifetime so the browser-side cookie does not outlive the database
 	// record (otherwise the cookie sits around looking valid while every
 	// authenticated request 401s).
-	secure := h.cfg.SecureCookies(r.Header.Get("Origin"))
+	secure := h.secureCookies(r)
 	http.SetCookie(w, &http.Cookie{
 		Name:     "session",
 		Value:    resp.Token,
@@ -209,7 +217,8 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, resp *Aut
 // handleSetupStatus handles GET /api/v1/auth/setup. It is public, so that the
 // sign-in page of a new instance can ask for the setup code.
 func (h *Handler) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]bool{"needsCode": h.service.SetupOpen()}})
+	open, inUse := h.service.SetupOpen(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]bool{"needsCode": open, "inUse": inUse}})
 }
 
 // handleSetup handles POST /api/v1/auth/setup.
@@ -223,7 +232,17 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.service.ClaimSetup(r.Context(), req.Code, req.Email)
+	// Somebody who is signed in can make that account the owner.
+	var current *Organizer
+	if token := extractToken(r); token != "" {
+		var err error
+		if current, err = h.service.ValidateSession(r.Context(), token); err != nil && !errors.Is(err, ErrSessionNotFound) {
+			h.setupFailed(w, err)
+			return
+		}
+	}
+
+	resp, err := h.service.ClaimSetup(r.Context(), current, req.Code, req.Email)
 	switch {
 	case err == nil:
 		h.startSession(w, r, resp)
@@ -237,16 +256,25 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrSetupClosed):
 		writeJSON(w, http.StatusConflict, map[string]string{
 			"error":   "setup_closed",
-			"message": "Somebody has signed in to this site already, so the setup code no longer works. Sign in with your email address.",
+			"message": "This site has an owner already, so the setup code no longer works. Sign in with your email address.",
+		})
+	case errors.Is(err, ErrAccountExists):
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error":   "account_exists",
+			"message": "Somebody has signed in with this address before. If that was you, sign in with a link first, then come back here and enter the code. Or use a different address.",
 		})
 	default:
-		ref := errcode.Ref()
-		h.logger.Error().Err(err).Str("error_code", ref).Msg("failed to set up the first account")
-		writeJSON(w, http.StatusInternalServerError, map[string]string{
-			"error":   "internal_error",
-			"message": "Something went wrong on this site (ref: " + ref + ").",
-		})
+		h.setupFailed(w, err)
 	}
+}
+
+func (h *Handler) setupFailed(w http.ResponseWriter, err error) {
+	ref := errcode.Ref()
+	h.logger.Error().Err(err).Str("error_code", ref).Msg("failed to set up the first account")
+	writeJSON(w, http.StatusInternalServerError, map[string]string{
+		"error":   "internal_error",
+		"message": "Something went wrong on this site (ref: " + ref + ").",
+	})
 }
 
 // handleLogout handles POST /api/v1/auth/logout.
@@ -275,7 +303,7 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   h.cfg.SecureCookies(r.Header.Get("Origin")),
+		Secure:   h.secureCookies(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -373,7 +401,7 @@ func (h *Handler) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   h.cfg.SecureCookies(r.Header.Get("Origin")),
+		Secure:   h.secureCookies(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 

@@ -147,14 +147,14 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 | `DB_DSN` | `/data/openrsvp.db` | Database connection string |
 | `UPLOADS_DIR` | `/data/uploads` | Directory for uploaded files |
 | `BASE_URL` | `http://localhost:8080` | The address that people type to open the site. Links in emails start with it. With `ENV=production` it must start with `https://`, unless `ALLOW_HTTP=true`. An admin who opens the site at another address sees a warning |
-| `ALLOW_HTTP` | `false` | `true` lets people sign in on pages opened over `http://`. Use it on a home network only: others on the same network could read along. Pages opened over `https://` stay as safe as without it |
-| `SETUP_CODE` | _(empty)_ | Your own code for the first sign-in, with at least 12 letters or digits. Without it, a random one appears in the log. It has no effect after somebody has signed in |
+| `ALLOW_HTTP` | `false` | `true` lets people sign in on pages opened over `http://`. Use it on a home network only: others on the same network can read along and use the sign-in. It does not apply to the host of an `https://` `BASE_URL`: that site still refuses to sign people in over `http://`. Requests over `https://` always get secure cookies |
+| `SETUP_CODE` | _(empty)_ | Your own setup code for a new instance, instead of the random one in the log. It needs 12 letters or digits or more. The server does not start with one that is easy to guess, such as words or `123456…`. `openssl rand -hex 16` makes a good one. Once the instance has an owner, it does nothing |
 | `NOTIFICATION_EMAIL_PROVIDER` | `smtp` | Email provider (`smtp`, `sendgrid`, `ses`) |
 | `DEFAULT_RETENTION_DAYS` | `30` | Days after event to auto-delete data. An event you delete before its date is erased this many days after the deletion |
 | `FEEDBACK_GITHUB_TOKEN` | _(empty)_ | GitHub PAT for posting feedback as Issues |
 | `FEEDBACK_GITHUB_REPO` | _(empty)_ | Target repo for Issues, e.g. `owner/repo` |
 | `FEEDBACK_EMAIL` | _(empty)_ | Email address to receive feedback (fallback) |
-| `TRUSTED_PROXIES` | _(empty)_ | Comma-separated CIDR ranges of trusted reverse proxies (e.g. `10.0.0.0/8,172.16.0.0/12`). When set, `X-Forwarded-For` / `X-Real-IP` headers are trusted to determine client IP. When empty (default), only `RemoteAddr` is used, which prevents IP spoofing. **Set this when running behind a reverse proxy (Nginx, Caddy, etc.)** |
+| `TRUSTED_PROXIES` | _(empty)_ | Comma-separated CIDR ranges of trusted reverse proxies (e.g. `10.0.0.0/8,172.16.0.0/12`). When set, `X-Forwarded-For` / `X-Real-IP` headers are trusted to determine client IP. When empty (default), only `RemoteAddr` is used, which prevents IP spoofing. Without it, all visitors behind a proxy count as one, so one of them can use up the sign-in limit for everybody. **Set this when running behind a reverse proxy (Nginx, Caddy, etc.)** |
 | `WEBHOOK_SECRET` | _(empty)_ | Shared secret for the SendGrid and SES delivery webhooks. It must be 32 characters or more. `openssl rand -hex 32` gives 64 characters, which is a good value. Give the provider the webhook URL with `?token=<secret>` appended. While this value is empty, the webhook routes answer `404` for every request. **The token travels in the URL, so reverse-proxy access logs record it. Rotate the secret if you share those logs.** |
 | `MAX_COHOSTS_PER_EVENT` | `10` | Maximum number of co-hosts allowed per event |
 | `NOTIFICATION_WORKERS` | `5` | Number of emails and texts sent at the same time (1 to 100). Mail providers limit parallel connections, so check their limit before you raise it |
@@ -467,7 +467,7 @@ docker compose exec openrsvp openrsvp signin-link you@example.com
 
 Only people who can run commands on the server can do this. With `ENV=production`, sign-in links never appear in the log or on a page.
 
-**Setup code.** A new instance without any account shows a code in its log, and the sign-in page asks for it. The person who enters it becomes the admin. It works once and for an hour, then the log shows a new one. After the first sign-in there are no more codes, and an instance that already has accounts never shows one.
+**Setup code.** A new instance shows a code in its log, and the sign-in page asks for it. The person who enters it becomes the admin. It works once and for an hour, then the log shows a new one. This goes on until somebody uses the code or an admin from `ADMIN_EMAILS` signs in. Other people can sign in with a link meanwhile, and that changes nothing. If you did that yourself, stay signed in, open `/auth/login` and enter the code with the same address. An instance that already has accounts, events or settings never shows a code.
 
 **You are signed out right after signing in, or the page says that it was opened over http://.** With `ENV=production`, browsers keep the session cookie only over HTTPS. Set up a [reverse proxy](#reverse-proxy-nginx) with a certificate, set `BASE_URL` to the `https://` address and open the site there. To use OpenRSVP on your own network without HTTPS, set `ALLOW_HTTP=true`.
 

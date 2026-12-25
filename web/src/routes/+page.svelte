@@ -9,8 +9,9 @@
 	// instance to the first sign-in.
 	onMount(async () => {
 		try {
-			const status = await api.get<ApiResponse<{ needsCode: boolean }>>('/auth/setup');
-			if (status.data.needsCode) goto('/auth/login', { replaceState: true });
+			const { data } =
+				await api.get<ApiResponse<{ needsCode: boolean; inUse: boolean }>>('/auth/setup');
+			if (data.needsCode && !data.inUse) goto('/auth/login', { replaceState: true });
 		} catch {
 			// Show the page.
 		}

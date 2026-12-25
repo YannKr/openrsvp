@@ -332,21 +332,27 @@ func (s *Service) VerifyMagicLink(ctx context.Context, rawToken string) (*AuthRe
 		return nil, fmt.Errorf("find organizer: %w", err)
 	}
 
+	// An admin from ADMIN_EMAILS runs this instance, so it needs no owner. The
+	// sign-in of anybody else must not close the setup.
+	closesSetup := s.cfg.IsAdminEmail(organizer.Email)
+	if closesSetup {
+		if _, err := closeSetup(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit tx: %w", err)
 	}
-
-	// Somebody can sign in, so the setup code has done its job.
-	s.closeSetup(ctx)
+	if closesSetup {
+		s.setupClosed()
+	}
 
 	// Sync admin status from ADMIN_EMAILS env var on every login.
-	shouldBeAdmin := s.isAdmin(organizer)
-	if organizer.IsAdmin != shouldBeAdmin {
-		if err := s.store.SetAdminStatus(ctx, organizer.ID, shouldBeAdmin); err != nil {
-			s.logger.Error().Err(err).Str("organizer_id", organizer.ID).Msg("failed to sync admin status")
-		} else {
-			organizer.IsAdmin = shouldBeAdmin
-		}
+	if err := s.syncAdmin(ctx, organizer); err != nil {
+		// The person is signed in. The next request tries again.
+		s.logger.Error().Err(err).Str("organizer_id", organizer.ID).Msg("failed to read the admin status")
+		organizer.IsAdmin = false
 	}
 
 	return &AuthResponse{
@@ -392,12 +398,8 @@ func (s *Service) ValidateSession(ctx context.Context, rawToken string) (*Organi
 
 	// Sync admin status on every session validation so that changes to
 	// ADMIN_EMAILS take effect without requiring re-login.
-	if shouldBeAdmin := s.isAdmin(organizer); organizer.IsAdmin != shouldBeAdmin {
-		if err := s.store.SetAdminStatus(ctx, organizer.ID, shouldBeAdmin); err != nil {
-			s.logger.Error().Err(err).Str("organizer_id", organizer.ID).Msg("failed to sync admin status")
-		} else {
-			organizer.IsAdmin = shouldBeAdmin
-		}
+	if err := s.syncAdmin(ctx, organizer); err != nil {
+		return nil, err
 	}
 
 	return organizer, nil

@@ -53,6 +53,7 @@ type Server struct {
 	notifHandler          *notification.Handler
 	notifService          *notification.Service
 	authService           *auth.Service
+	setupErr              error                       // stops Start
 	checkEmail            func(context.Context) error // nil without an email provider
 	statsHandler          *stats.Handler
 	suppressionHandler    *suppression.Handler
@@ -1026,12 +1027,9 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	authService.SetAllowSignups(cfg.AllowSignups)
 	instanceConfigHandler.SetBaseURL(cfg.BaseURL)
 	instanceConfigHandler.SetAllowSignupsHooks(authService.AllowSignups, authService.SetAllowSignups)
-	// A new instance signs its owner in with a code. Without it there is still
-	// `openrsvp signin-link`, so a problem here does not stop the start.
-	waitsForOwner, err := authService.LoadSetup(context.Background())
-	if err != nil {
-		logger.Error().Err(err).Msg("failed to read whether this instance is new")
-	}
+	// Start returns an error from here, because a server that does not know its
+	// owner must not run.
+	waitsForOwner, setupErr := authService.LoadSetup(context.Background())
 	if !cfg.AllowSignups && len(cfg.AdminEmails) == 0 && !waitsForOwner {
 		logger.Warn().Msg("ALLOW_SIGNUPS is false and ADMIN_EMAILS is empty: only existing organizers can sign in")
 	}
@@ -1060,6 +1058,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		notifHandler:          notifHandler,
 		notifService:          notifService,
 		authService:           authService,
+		setupErr:              setupErr,
 		checkEmail:            startupCheck,
 		statsHandler:          statsHandler,
 		suppressionHandler:    suppressionHandler,
@@ -1088,6 +1087,10 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 // Start begins listening and blocks until the provided context is cancelled.
 // It performs a graceful shutdown when the context is done.
 func (s *Server) Start(ctx context.Context) error {
+	if s.setupErr != nil {
+		return s.setupErr
+	}
+
 	// Start sending queued messages, including any left from the last run.
 	s.notifService.Start()
 
@@ -1099,7 +1102,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.scheduler.Start(ctx)
 
 	// Show the setup code of a new instance in the log.
-	s.authService.SetupOpen()
+	s.authService.SetupOpen(ctx)
 
 	errCh := make(chan error, 1)
 

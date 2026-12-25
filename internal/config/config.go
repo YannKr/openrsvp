@@ -27,7 +27,7 @@ type Config struct {
 	SessionExpiry   time.Duration
 	BaseURL         string
 	// AllowHTTP lets people sign in on a page opened over plain http://, for a
-	// server on a home network. Over https:// the cookies stay Secure.
+	// server on a home network. See RelaxedHost.
 	AllowHTTP bool
 	// SetupCode replaces the random code that signs in the owner of a new
 	// instance. App stores that show a generated password set it.
@@ -335,10 +335,29 @@ func (c *Config) IsDevelopment() bool {
 // page of the given origin. Browsers drop such a cookie on a page opened over
 // plain http://, localhost excepted.
 func (c *Config) SecureCookies(origin string) bool {
-	if c.AllowHTTP && strings.HasPrefix(strings.ToLower(origin), "http://") {
+	if u, err := url.Parse(origin); err == nil && strings.EqualFold(u.Scheme, "http") && c.RelaxedHost(u.Host) {
 		return false
 	}
 	return !c.IsDevelopment()
+}
+
+// RelaxedHost reports whether ALLOW_HTTP applies to a host, with or without a
+// port. It does not apply to the host of an https:// BASE_URL: that site has
+// TLS, and opening it over http:// is a mistake or an attack.
+func (c *Config) RelaxedHost(host string) bool {
+	if !c.AllowHTTP {
+		return false
+	}
+	base, err := url.Parse(c.BaseURL)
+	if err != nil || !strings.EqualFold(base.Scheme, "https") {
+		return true
+	}
+	u, err := url.Parse("//" + host)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	name := func(h string) string { return strings.TrimSuffix(strings.ToLower(h), ".") }
+	return name(u.Hostname()) != name(base.Hostname())
 }
 
 // ValidBaseURL reports whether BASE_URL is an address that a browser can open.

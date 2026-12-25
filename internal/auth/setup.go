@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -12,76 +11,114 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/google/uuid"
-
-	"github.com/yannkr/openrsvp/internal/database"
 )
 
-// The setup code signs in the owner of a new instance before email works. It is
-// written to the log, which only people who run the server can read, and works
-// until somebody has signed in for the first time. Knowing that a server is
-// new is therefore not enough to take it over from the internet. An instance
-// that has accounts when it first sees this code never gets one.
+// The setup code makes one person the owner, and so the admin, of a new
+// instance. It is written to the log, which only people who run the server can
+// read. Knowing that a server is new is not enough to take it over.
+//
+// The setup stays open until somebody uses the code or an admin from
+// ADMIN_EMAILS signs in. Anybody else who signs in changes nothing: with open
+// signups, a stranger could otherwise keep the owner out. So there can be
+// accounts of strangers when the owner arrives, and the code never signs in to
+// an account that somebody else may use.
+//
+// An instance that has accounts, events or settings when it first starts with
+// this code never gets a setup.
 
 var (
 	// ErrSetupClosed means that the instance already has an owner.
 	ErrSetupClosed = errors.New("setup is closed")
 	// ErrWrongSetupCode means that the code is wrong or no longer valid.
 	ErrWrongSetupCode = errors.New("wrong setup code")
+	// ErrAccountExists means that the address belongs to an account that the
+	// person is not signed in to.
+	ErrAccountExists = errors.New("account exists")
 )
 
 const (
 	setupCodeTTL = time.Hour
-	// minSetupCodeLen is the shortest SETUP_CODE that is accepted. It never
-	// expires, so it must be too long to guess.
-	minSetupCodeLen = 12
+	// freeTries wrong codes per minute, from everybody together, cost nothing.
+	// After that every try waits, right or wrong, up to maxSetupWait. Nobody is
+	// refused: behind a proxy all visitors can share one address, and the owner
+	// must get in while somebody else tries codes. Codes are too long to guess
+	// anyway, this only makes it slower still.
+	freeTries    = 10
+	maxSetupWait = 2 * time.Second
+	// setupRecheck is how long SetupOpen trusts what it read. Another process
+	// on the same database may have closed the setup.
+	setupRecheck = time.Second
 	// setupAlphabet has 32 characters and leaves out I, L, O and U, which are
 	// easy to misread. normalizeCode reads them as what they look like.
 	setupAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 	// Keys in instance_config.
-	keySetup   = "setup" // "open" until the first sign-in, then "done"
+	keySetup   = "setup" // "open" since updated_at, or "done" for good
 	keyOwnerID = "owner_id"
 )
 
 type setupState struct {
 	mu      sync.Mutex // guards all fields
-	open    bool
+	open    bool       // once false, it stays false
+	inUse   bool       // somebody has signed in without the code
+	checked time.Time  // when open and inUse were read
 	code    string
 	expires time.Time // zero for SETUP_CODE
-	ownerID string    // the organizer who used the setup code
+	ownerID string    // the organizer who used the code, once it was read
+	wrong   []time.Time
 	out     io.Writer
 }
 
-// LoadSetup reads whether this instance still waits for its owner, and returns
-// it. An instance is new when it has neither accounts nor settings.
+// LoadSetup finds out whether this instance waits for its owner, and returns
+// it. The server must not start after an error.
 func (s *Service) LoadSetup(ctx context.Context) (open bool, err error) {
-	open, ownerID, err := s.store.loadSetup(ctx)
-	if err != nil {
+	if err := s.store.initSetup(ctx); err != nil {
 		return false, err
 	}
 	s.setup.mu.Lock()
 	defer s.setup.mu.Unlock()
-	s.setup.open, s.setup.ownerID = open, ownerID
-	if open && s.cfg.SetupCode != "" && len(normalizeCode(s.cfg.SetupCode)) < minSetupCodeLen {
-		s.logger.Error().Msgf("SETUP_CODE is ignored: it needs %d letters or digits. A random code follows", minSetupCodeLen)
+	s.setup.open = true
+	if err := s.recheckSetup(ctx); err != nil {
+		return false, err
 	}
-	return open, nil
+	if s.setup.open && s.cfg.SetupCode != "" {
+		if reason := weakSetupCode(s.cfg.SetupCode); reason != "" {
+			return false, fmt.Errorf("SETUP_CODE is too easy to guess: %s. Use a long random one, for example from `openssl rand -hex 16`, or remove the setting to get a random code in the log", reason)
+		}
+	}
+	return s.setup.open, nil
 }
 
 // SetupOpen reports whether the instance waits for its owner. If so, the log
-// holds a code that works.
-func (s *Service) SetupOpen() bool {
+// holds a code that works. inUse reports that people already use the instance.
+func (s *Service) SetupOpen(ctx context.Context) (open, inUse bool) {
 	s.setup.mu.Lock()
 	defer s.setup.mu.Unlock()
+	if s.setup.open && time.Since(s.setup.checked) > setupRecheck {
+		if err := s.recheckSetup(ctx); err != nil {
+			s.logger.Error().Err(err).Msg("failed to read the setup state")
+		}
+	}
 	if !s.setup.open {
-		return false
+		return false, false
 	}
 	if err := s.refreshCode(); err != nil {
 		s.logger.Error().Err(err).Msg("failed to create a setup code")
 	}
-	return true
+	return true, s.setup.inUse
+}
+
+// recheckSetup reads the stored state. The caller holds the lock.
+func (s *Service) recheckSetup(ctx context.Context) error {
+	open, inUse, err := s.store.setupStatus(ctx)
+	if err != nil {
+		return err
+	}
+	s.setup.inUse, s.setup.checked = inUse, time.Now()
+	if !open {
+		s.setup.open, s.setup.code = false, ""
+	}
+	return nil
 }
 
 // refreshCode replaces a missing or expired code and shows the new one in the
@@ -91,9 +128,9 @@ func (s *Service) refreshCode() error {
 	if st.code != "" && (st.expires.IsZero() || time.Now().Before(st.expires)) {
 		return nil
 	}
-	if fixed := normalizeCode(s.cfg.SetupCode); len(fixed) >= minSetupCodeLen {
-		st.code = fixed
-		s.logger.Info().Msg("nobody has signed in yet: open OpenRSVP in your browser and enter the code from SETUP_CODE")
+	if s.cfg.SetupCode != "" { // LoadSetup has checked it
+		st.code = normalizeCode(s.cfg.SetupCode)
+		s.logger.Info().Msg("this instance has no owner yet: open OpenRSVP in your browser and enter the code from SETUP_CODE")
 		return nil
 	}
 	raw := make([]byte, 10)
@@ -109,19 +146,25 @@ func (s *Service) refreshCode() error {
 		"============================================================\n"+
 		"  Welcome to OpenRSVP. Your setup code:  %s-%s\n"+
 		"\n"+
-		"  Open OpenRSVP in your browser and enter it to sign in.\n"+
+		"  Open OpenRSVP in your browser and enter it on the sign-in page.\n"+
+		"  Whoever enters it runs this site.\n"+
 		"  It works once, for an hour. Do not share it.\n"+
 		"============================================================\n\n",
 		st.code[:5], st.code[5:])
 	return nil
 }
 
-// ClaimSetup signs in the first person, who becomes the instance admin unless
-// ADMIN_EMAILS names others.
-func (s *Service) ClaimSetup(ctx context.Context, code, email string) (*AuthResponse, error) {
+// ClaimSetup makes the person with the code the owner, who is the instance admin
+// unless ADMIN_EMAILS names others. It opens a new account for the address. If
+// there is one already, current must be it: the organizer whose session the
+// request carries, or nil.
+func (s *Service) ClaimSetup(ctx context.Context, current *Organizer, code, email string) (*AuthResponse, error) {
 	addr, err := mail.ParseAddress(strings.TrimSpace(email))
 	if err != nil {
 		return nil, ErrInvalidEmail
+	}
+	if err := s.waitForTry(ctx); err != nil {
+		return nil, err
 	}
 
 	s.setup.mu.Lock()
@@ -133,6 +176,7 @@ func (s *Service) ClaimSetup(ctx context.Context, code, email string) (*AuthResp
 		return nil, err
 	}
 	if subtle.ConstantTimeCompare([]byte(normalizeCode(code)), []byte(s.setup.code)) != 1 {
+		s.setup.wrong = append(s.setup.wrong, time.Now())
 		return nil, ErrWrongSetupCode
 	}
 
@@ -140,52 +184,113 @@ func (s *Service) ClaimSetup(ctx context.Context, code, email string) (*AuthResp
 	if err != nil {
 		return nil, err
 	}
-	organizer, err := s.store.claimSetup(ctx, strings.ToLower(addr.Address), hash, time.Now().UTC().Add(s.cfg.SessionExpiry))
+	currentID := ""
+	if current != nil {
+		currentID = current.ID
+	}
+	email = strings.ToLower(addr.Address)
+	// ADMIN_EMAILS decides alone, as in syncAdmin.
+	admin := len(s.cfg.AdminEmails) == 0 || s.cfg.IsAdminEmail(email)
+	organizer, err := s.store.claimSetup(ctx, claim{
+		email: email, currentID: currentID, admin: admin,
+		sessionHash: hash, expiresAt: time.Now().UTC().Add(s.cfg.SessionExpiry),
+	})
 	if errors.Is(err, ErrSetupClosed) {
-		s.setup.open = false // another process was faster
+		s.setup.open, s.setup.code = false, "" // another process was faster
 	}
 	if err != nil {
 		return nil, err
 	}
 	s.setup.open, s.setup.code, s.setup.ownerID = false, "", organizer.ID
-	s.logger.Info().Msg("the setup code was used and no longer works")
-
-	organizer.IsAdmin = s.adminByRule(organizer, organizer.ID)
-	if err := s.store.SetAdminStatus(ctx, organizer.ID, organizer.IsAdmin); err != nil {
-		// The next page load tries again.
-		s.logger.Error().Err(err).Str("organizer_id", organizer.ID).Msg("failed to sync admin status")
-	}
+	s.logger.Info().Str("organizer_id", organizer.ID).Msg("the setup code was used and no longer works")
 	return &AuthResponse{Token: token, Organizer: organizer}, nil
 }
 
-// closeSetup ends the setup after a sign-in with a link.
-func (s *Service) closeSetup(ctx context.Context) {
+// waitForTry slows down tries of codes after many wrong ones.
+func (s *Service) waitForTry(ctx context.Context) error {
 	s.setup.mu.Lock()
-	defer s.setup.mu.Unlock()
-	if !s.setup.open {
-		return
+	recent := s.setup.wrong[:0]
+	for _, t := range s.setup.wrong {
+		if time.Since(t) < time.Minute {
+			recent = append(recent, t)
+		}
 	}
-	s.setup.open, s.setup.code = false, ""
-	if err := s.store.closeSetup(ctx); err != nil && !errors.Is(err, ErrSetupClosed) {
-		s.logger.Error().Err(err).Msg("failed to store that setup is done")
+	// More of them would not make the wait longer.
+	if limit := 1000; len(recent) > limit {
+		recent = recent[len(recent)-limit:]
+	}
+	s.setup.wrong = recent
+	wait := setupWait(len(recent))
+	s.setup.mu.Unlock()
+
+	if wait == 0 {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait):
+		return nil
 	}
 }
 
-// isAdmin reports whether the organizer is an instance admin.
-func (s *Service) isAdmin(organizer *Organizer) bool {
+func setupWait(wrong int) time.Duration {
+	return min(max(0, time.Duration(wrong-freeTries+1)*50*time.Millisecond), maxSetupWait)
+}
+
+// setupClosed notes that a sign-in has closed the setup.
+func (s *Service) setupClosed() {
+	s.setup.mu.Lock()
+	defer s.setup.mu.Unlock()
+	s.setup.open, s.setup.code = false, ""
+}
+
+// syncAdmin sets whether the organizer is an instance admin, and stores a
+// change. ADMIN_EMAILS decides alone. Without it, the owner is the admin.
+func (s *Service) syncAdmin(ctx context.Context, organizer *Organizer) error {
+	admin := s.cfg.IsAdminEmail(organizer.Email)
+	if len(s.cfg.AdminEmails) == 0 {
+		ownerID, err := s.owner(ctx)
+		if err != nil {
+			return err
+		}
+		if ownerID == "" {
+			// Nobody is the admin. Leave the stored flag alone, because a
+			// missing value may come from elsewhere than a decision.
+			organizer.IsAdmin = false
+			return nil
+		}
+		admin = organizer.ID == ownerID
+	}
+	if organizer.IsAdmin == admin {
+		return nil
+	}
+	organizer.IsAdmin = admin
+	if err := s.store.SetAdminStatus(ctx, organizer.ID, admin); err != nil {
+		s.logger.Error().Err(err).Str("organizer_id", organizer.ID).Msg("failed to sync admin status")
+	}
+	return nil
+}
+
+// owner returns the ID of the organizer who used the setup code, or "". It never
+// changes once there is one, but another process may have stored it just now.
+func (s *Service) owner(ctx context.Context) (string, error) {
 	s.setup.mu.Lock()
 	ownerID := s.setup.ownerID
 	s.setup.mu.Unlock()
-	return s.adminByRule(organizer, ownerID)
-}
-
-// adminByRule: ADMIN_EMAILS decides alone. Without it, the person who used the
-// setup code is the admin.
-func (s *Service) adminByRule(organizer *Organizer, ownerID string) bool {
-	if len(s.cfg.AdminEmails) > 0 {
-		return s.cfg.IsAdminEmail(organizer.Email)
+	if ownerID != "" {
+		return ownerID, nil
 	}
-	return ownerID != "" && organizer.ID == ownerID
+	ownerID, err := s.store.ownerID(ctx)
+	if err != nil {
+		return "", err
+	}
+	s.setup.mu.Lock()
+	defer s.setup.mu.Unlock()
+	if s.setup.ownerID == "" {
+		s.setup.ownerID = ownerID
+	}
+	return s.setup.ownerID, nil
 }
 
 // normalizeCode accepts a code however it was typed.
@@ -201,88 +306,4 @@ func normalizeCode(code string) string {
 		}
 		return -1
 	}, strings.ToUpper(code))
-}
-
-// loadSetup marks a new instance as open and returns the stored state.
-func (s *Store) loadSetup(ctx context.Context) (open bool, ownerID string, err error) {
-	values := map[string]string{}
-	for _, key := range []string{keySetup, keyOwnerID} {
-		var value string
-		err := s.db.QueryRowContext(ctx, "SELECT value FROM instance_config WHERE key = ?", key).Scan(&value)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return false, "", fmt.Errorf("read setup state: %w", err)
-		}
-		values[key] = value
-	}
-	if values[keySetup] != "" {
-		return values[keySetup] == "open", values[keyOwnerID], nil
-	}
-
-	var used int
-	if err := s.db.QueryRowContext(ctx,
-		"SELECT (SELECT COUNT(*) FROM organizers) + (SELECT COUNT(*) FROM instance_config)").Scan(&used); err != nil {
-		return false, "", fmt.Errorf("look for accounts: %w", err)
-	}
-	if used > 0 {
-		return false, "", nil
-	}
-	// Remember it: a sign-in attempt creates an account even if no email goes
-	// out, and the setup must stay open after that.
-	if _, err := s.db.ExecContext(ctx,
-		"INSERT INTO instance_config (key, value, updated_at) VALUES (?, 'open', ?) ON CONFLICT (key) DO NOTHING",
-		keySetup, time.Now().UTC().Format(time.RFC3339)); err != nil {
-		return false, "", fmt.Errorf("store setup state: %w", err)
-	}
-	return true, "", nil
-}
-
-func (s *Store) closeSetup(ctx context.Context) error {
-	return database.InTx(ctx, s.db, closeSetupTx)
-}
-
-// closeSetupTx returns ErrSetupClosed if somebody else closed the setup first.
-func closeSetupTx(ctx context.Context, tx database.Tx) error {
-	result, err := tx.ExecContext(ctx,
-		"UPDATE instance_config SET value = 'done', updated_at = ? WHERE key = ? AND value = 'open'",
-		time.Now().UTC().Format(time.RFC3339), keySetup)
-	if err != nil {
-		return fmt.Errorf("close setup: %w", err)
-	}
-	if rows, err := result.RowsAffected(); err != nil {
-		return fmt.Errorf("close setup: %w", err)
-	} else if rows == 0 {
-		return ErrSetupClosed
-	}
-	return nil
-}
-
-// claimSetup closes the setup and signs the owner in, all or nothing.
-func (s *Store) claimSetup(ctx context.Context, email, sessionHash string, expiresAt time.Time) (*Organizer, error) {
-	var organizer *Organizer
-	err := database.InTx(ctx, s.db, closeSetupTx, func(ctx context.Context, tx database.Tx) error {
-		now := time.Now().UTC().Format(time.RFC3339)
-		// The account exists if the owner tried to sign in by email before.
-		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, '', ?, ?) ON CONFLICT (email) DO NOTHING",
-			uuid.Must(uuid.NewV7()).String(), email, now, now); err != nil {
-			return fmt.Errorf("create organizer: %w", err)
-		}
-		var err error
-		if organizer, err = scanOrganizer(tx.QueryRowContext(ctx,
-			"SELECT id, email, name, timezone, is_admin, created_at, updated_at FROM organizers WHERE email = ?", email)); err != nil {
-			return err
-		}
-		if _, err := s.CreateSessionTx(ctx, tx, sessionHash, organizer.ID, expiresAt); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO instance_config (key, value, updated_at) VALUES (?, ?, ?)", keyOwnerID, organizer.ID, now); err != nil {
-			return fmt.Errorf("store owner: %w", err)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return organizer, nil
 }

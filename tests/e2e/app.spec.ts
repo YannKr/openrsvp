@@ -53,7 +53,7 @@ test.describe.serial('OpenRSVP E2E', () => {
 		await page.goto('/auth/login');
 		// A new instance asks for the setup code first.
 		const setup = await (await request.get('/api/v1/auth/setup')).json();
-		if (setup.data.needsCode) await page.getByRole('button', { name: /sign-in link/i }).click();
+		if (setup.data.needsCode && !setup.data.inUse) await page.getByRole('button', { name: /email link/i }).click();
 		await page.fill('input[type="email"]', `e2e-login-ui-${RUN_ID}@example.com`);
 		await page.click('button[type="submit"]');
 		await expect(

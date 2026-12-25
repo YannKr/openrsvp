@@ -18,13 +18,27 @@ import (
 	"github.com/yannkr/openrsvp/internal/security"
 )
 
+// exceptPath applies a middleware to every path but one.
+func exceptPath(path string, mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		wrapped := mw(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == path {
+				next.ServeHTTP(w, r)
+				return
+			}
+			wrapped.ServeHTTP(w, r)
+		})
+	}
+}
+
 // routes builds and returns the chi router with all middleware and routes.
 func (s *Server) routes() *chi.Mux {
 	r := chi.NewRouter()
 
 	// --- Middleware ---
 	// Set baseline security headers on every response.
-	r.Use(security.SecurityHeadersMiddleware(s.cfg.AllowHTTP))
+	r.Use(security.SecurityHeadersMiddleware(s.cfg.RelaxedHost))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{s.cfg.BaseURL},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -55,7 +69,9 @@ func (s *Server) routes() *chi.Mux {
 	// --- API v1 ---
 	r.Route("/api/v1", func(api chi.Router) {
 		// General rate limiting applies to API routes only (not static SPA files).
-		api.Use(security.RateLimitMiddleware(s.securityMw.GeneralRateLimiter))
+		// The setup code has its own brake: behind a proxy all visitors can
+		// share one address, and wrong codes of one must not stop the owner.
+		api.Use(exceptPath("/api/v1/auth/setup", security.RateLimitMiddleware(s.securityMw.GeneralRateLimiter)))
 		// Limit request body size to 1 MB for API routes, 4 MB for multipart
 		// uploads (the upload handlers set their own, smaller limits).
 		api.Use(security.BodyLimitMiddleware(1<<20, 4<<20))
