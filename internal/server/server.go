@@ -269,6 +269,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		}
 		return lists, nil
 	}, signupService.Has)
+	eventStore.SetBeforeUpdate(signupService.FollowEvent)
 	signupHandler := signup.NewHandler(signupService, authMiddleware, signup.OrganizerFromCtx(organizerFromCtx), signup.EventOwnershipChecker(checkEventOwner), logger)
 
 	// Wire up comment/guestbook layer.

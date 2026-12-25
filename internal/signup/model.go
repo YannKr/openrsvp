@@ -3,6 +3,7 @@
 package signup
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -220,4 +221,26 @@ func (i *Item) span() (start, end int, ok bool) {
 		end += day
 	}
 	return start, end, true
+}
+
+// shifted returns the times of an item some minutes later, or false if the start
+// or the end would then be on another day than now.
+func (i *Item) shifted(by int) (startsAt, endsAt string, ok bool) {
+	start, end, ok := i.span()
+	if !ok || start+by < 0 || start+by >= day {
+		return "", "", false
+	}
+	if i.EndsAt == "" {
+		return clock(start + by), "", true
+	}
+	// An end at midnight belongs to the day before.
+	if (end > day) != (end+by > day) {
+		return "", "", false
+	}
+	return clock(start + by), clock(end + by), true
+}
+
+// clock is the opposite of minutes.
+func clock(minutes int) string {
+	return fmt.Sprintf("%02d:%02d", minutes%day/60, minutes%60)
 }

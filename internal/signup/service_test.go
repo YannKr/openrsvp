@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/errcode"
+	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 	"github.com/yannkr/openrsvp/internal/signup"
 	"github.com/yannkr/openrsvp/internal/testutil"
@@ -107,7 +110,7 @@ func TestTwoHundredGuestsForTenPlaces(t *testing.T) {
 	item := e.create(signup.SaveItem{Name: "Salad", Needed: 10}).Items[0].ID
 	took := 0
 	for i, err := range atOnce(200, func(i int) error {
-		return e.svc.SignUp(context.Background(), "e", item, fmt.Sprintf("g%d", i), 1+i%2, "")
+		return e.svc.SignUp(context.Background(), "e", item, fmt.Sprintf("g%d", i), signup.Request{Quantity: 1 + i%2})
 	}) {
 		if err == nil {
 			took += 1 + i%2
@@ -124,7 +127,9 @@ func TestTwoHundredGuestsForTenPlaces(t *testing.T) {
 func TestOneGuestManyTimes(t *testing.T) {
 	e := setup(t, 1)
 	item := e.create(signup.SaveItem{Name: "Drinks", Needed: 3}).Items[0].ID
-	for _, err := range atOnce(20, func(i int) error { return e.svc.SignUp(context.Background(), "e", item, "g0", 1+i%3, "") }) {
+	for _, err := range atOnce(20, func(i int) error {
+		return e.svc.SignUp(context.Background(), "e", item, "g0", signup.Request{Quantity: 1 + i%3})
+	}) {
 		assert.NoError(t, err)
 	}
 	require.Len(t, e.list().Items[0].SignUps, 1)
@@ -138,7 +143,7 @@ func TestSignUpWhileDeclining(t *testing.T) {
 		id := fmt.Sprintf("g%d", i/3)
 		switch i % 3 {
 		case 0:
-			return e.svc.SignUp(context.Background(), "e", item, id, 1, "")
+			return e.svc.SignUp(context.Background(), "e", item, id, signup.Request{Quantity: 1})
 		case 1:
 			return e.status(id, leave[i%9/3])
 		}
@@ -165,7 +170,7 @@ func TestShrinkWhileGuestsSignUp(t *testing.T) {
 			if i == 40 {
 				return e.svc.Save(context.Background(), "e", list.ID, smaller)
 			}
-			return e.svc.SignUp(context.Background(), "e", list.Items[i%2].ID, fmt.Sprintf("g%d", i), 1, "")
+			return e.svc.SignUp(context.Background(), "e", list.Items[i%2].ID, fmt.Sprintf("g%d", i), signup.Request{Quantity: 1})
 		})
 		assert.True(t, errs[40] == nil || errcode.IsValidation(errs[40]), "%v", errs[40])
 		for _, i := range e.list().Items {
@@ -190,15 +195,15 @@ func TestPlacesComeBack(t *testing.T) {
 		func(id string) error { return e.guests.Delete(ctx, id) },
 	} {
 		id, next := fmt.Sprintf("g%d", i), fmt.Sprintf("g%d", (i+1)%4)
-		require.NoError(t, e.svc.SignUp(ctx, "e", item, id, 1, "apple"))
-		assert.EqualError(t, e.svc.SignUp(ctx, "e", item, next, 1, ""), map[bool]string{true: "Sorry, all places for “Cake” are taken.", false: "Only guests who are coming can sign up."}[i < 3])
+		require.NoError(t, e.svc.SignUp(ctx, "e", item, id, signup.Request{Quantity: 1, Note: "apple"}))
+		assert.EqualError(t, e.svc.SignUp(ctx, "e", item, next, signup.Request{Quantity: 1}), map[bool]string{true: "Sorry, all places for “Cake” are taken.", false: "Only guests who are coming can sign up."}[i < 3])
 		require.NoError(t, leave(id))
 		assert.Zero(t, e.list().Items[0].Taken)
 	}
 	// Who comes after all starts without a sign-up.
 	require.NoError(t, e.status("g0", "attending"))
 	assert.Zero(t, e.list().Items[0].Taken)
-	assert.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", 1, ""))
+	assert.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 1}))
 	// Other changes to a guest keep it.
 	require.NoError(t, e.status("g0", "attending"))
 	assert.Equal(t, 1, e.list().Items[0].Taken)
@@ -209,21 +214,21 @@ func TestSignUpIsForTheRightEvent(t *testing.T) {
 	ctx := t.Context()
 	list := e.create(signup.SaveItem{Name: "Cake", Needed: 3})
 	item := list.Items[0].ID
-	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", 2, ""))
-	assert.ErrorIs(t, e.svc.SignUp(ctx, "other", item, "g0", 1, ""), signup.ErrNotFound)
-	assert.ErrorIs(t, e.svc.SignUp(ctx, "e", "nope", "g0", 1, ""), signup.ErrNotFound)
+	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 2}))
+	assert.ErrorIs(t, e.svc.SignUp(ctx, "other", item, "g0", signup.Request{Quantity: 1}), signup.ErrNotFound)
+	assert.ErrorIs(t, e.svc.SignUp(ctx, "e", "nope", "g0", signup.Request{Quantity: 1}), signup.ErrNotFound)
 	require.NoError(t, e.guests.Create(ctx, &rsvp.Attendee{ID: "x", EventID: "other", Name: "X", RSVPStatus: "attending", RSVPToken: "x", ContactMethod: "email"}))
-	assert.ErrorIs(t, e.svc.SignUp(ctx, "other", item, "x", 1, ""), signup.ErrNotFound)
+	assert.ErrorIs(t, e.svc.SignUp(ctx, "other", item, "x", signup.Request{Quantity: 1}), signup.ErrNotFound)
 	assert.ErrorIs(t, e.svc.Save(ctx, "other", list.ID, request(list)), signup.ErrNotFound)
 	require.NoError(t, e.svc.Withdraw(ctx, "other", item, "g0"))
 	require.NoError(t, e.svc.Delete(ctx, "other", list.ID))
-	require.NoError(t, e.svc.Reorder(ctx, "other", []string{list.ID}))
+	assert.True(t, isConflict(e.svc.Reorder(ctx, "other", []string{list.ID})))
 	assert.Equal(t, 2, e.list().Items[0].Taken)
 
-	assert.EqualError(t, e.svc.SignUp(ctx, "e", item, "g0", 4, ""), "“Cake” has room for at most 3.")
-	assert.True(t, errcode.IsValidation(e.svc.SignUp(ctx, "e", item, "g0", 0, "")))
-	assert.True(t, errcode.IsValidation(e.svc.SignUp(ctx, "e", item, "g0", 1, strings.Repeat("x", 501))))
-	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", 3, " no nuts "))
+	assert.EqualError(t, e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 4}), "“Cake” has room for at most 3.")
+	assert.True(t, errcode.IsValidation(e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 0})))
+	assert.True(t, errcode.IsValidation(e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 1, Note: strings.Repeat("x", 501)})))
+	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 3, Note: " no nuts "}))
 	assert.Equal(t, "no nuts", e.list().Items[0].SignUps[0].Note)
 }
 
@@ -232,7 +237,7 @@ func TestSaveList(t *testing.T) {
 	ctx := t.Context()
 	list := e.create(signup.SaveItem{Name: "Salad", Needed: 2}, signup.SaveItem{Name: "Drinks", Needed: 3})
 	salad, drinks := list.Items[0].ID, list.Items[1].ID
-	require.NoError(t, e.svc.SignUp(ctx, "e", drinks, "g0", 2, ""))
+	require.NoError(t, e.svc.SignUp(ctx, "e", drinks, "g0", signup.Request{Quantity: 2}))
 
 	smaller := request(list)
 	smaller.Items[1].Needed = 1
@@ -254,7 +259,7 @@ func TestSaveList(t *testing.T) {
 	assert.Equal(t, drinks, got.Items[1].ID)
 	assert.Equal(t, 2, got.Items[1].Taken)
 	assert.True(t, isConflict(e.svc.Save(ctx, "e", list.ID, next)), "a co-host saved the older version")
-	assert.ErrorIs(t, e.svc.SignUp(ctx, "e", salad, "g1", 1, ""), signup.ErrNotFound)
+	assert.ErrorIs(t, e.svc.SignUp(ctx, "e", salad, "g1", signup.Request{Quantity: 1}), signup.ErrNotFound)
 
 	for want, change := range map[string]func(*signup.SaveRequest){
 		"Give the list a name.":                   func(r *signup.SaveRequest) { r.Title = " " },
@@ -283,9 +288,9 @@ func TestSameTimeIsAWarning(t *testing.T) {
 		signup.SaveItem{Name: "Salad", Needed: 2},
 	)
 	for _, i := range list.Items {
-		require.NoError(t, e.svc.SignUp(ctx, "e", i.ID, "g0", 1, ""))
+		require.NoError(t, e.svc.SignUp(ctx, "e", i.ID, "g0", signup.Request{Quantity: 1}))
 	}
-	require.NoError(t, e.svc.SignUp(ctx, "e", list.Items[1].ID, "g1", 1, ""))
+	require.NoError(t, e.svc.SignUp(ctx, "e", list.Items[1].ID, "g1", signup.Request{Quantity: 1}))
 	items := e.list().Items
 	assert.Equal(t, []string{"Tickets"}, items[0].SignUps[0].SameTimeAs)
 	for _, by := range items[1].SignUps {
@@ -302,8 +307,8 @@ func TestGuestSeesNamesOnlyWithTheGuestList(t *testing.T) {
 	e := setup(t, 2)
 	ctx := t.Context()
 	item := e.create(signup.SaveItem{Name: "Salad", Needed: 4}).Items[0].ID
-	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", 1, "mine"))
-	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g1", 2, "for the host only"))
+	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 1, Note: "mine"}))
+	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g1", signup.Request{Quantity: 2, Note: "for the host only"}))
 	lists, err := e.svc.ForGuest(ctx, &signup.Guest{ID: "g0", EventID: "e"})
 	require.NoError(t, err)
 	got := lists[0].Items[0]
@@ -313,4 +318,144 @@ func TestGuestSeesNamesOnlyWithTheGuestList(t *testing.T) {
 	lists, err = e.svc.ForGuest(ctx, &signup.Guest{ID: "g0", EventID: "e", ShowNames: true})
 	require.NoError(t, err)
 	assert.Equal(t, []signup.Other{{Name: "Guest g1", Quantity: 2}}, lists[0].Items[0].Others)
+}
+
+func TestDeclineWhileTheListGoes(t *testing.T) {
+	for round := range 20 {
+		e := setup(t, 12)
+		var items []signup.SaveItem
+		for i := range 12 {
+			items = append(items, signup.SaveItem{Name: fmt.Sprint("i", i), Needed: 20})
+		}
+		list := e.create(items...)
+		for g := range 12 {
+			for _, i := range rand.Perm(12) {
+				require.NoError(t, e.svc.SignUp(t.Context(), "e", list.Items[i].ID, fmt.Sprint("g", g), signup.Request{Quantity: 1}))
+			}
+		}
+		for i, err := range atOnce(13, func(i int) error {
+			ctx, id := context.Background(), fmt.Sprint("g", i)
+			switch {
+			case i == 12 && round%2 == 0:
+				return e.svc.Delete(ctx, "e", list.ID)
+			case i == 12:
+				_, err := e.db.ExecContext(ctx, "DELETE FROM events WHERE id = 'e'")
+				return err
+			case i%3 == 0:
+				return e.guests.Delete(ctx, id)
+			case i%3 == 1:
+				return e.status(id, "declined")
+			}
+			for _, item := range list.Items {
+				if err := e.svc.SignUp(ctx, "e", item.ID, id, signup.Request{Quantity: 3}); err != nil && !errors.Is(err, signup.ErrNotFound) {
+					return err
+				}
+			}
+			return nil
+		}) {
+			assert.NoError(t, err, "%d", i)
+		}
+	}
+}
+
+// Somebody took the guest off while the page still showed the sign-up.
+func TestChangeDoesNotSignUpAgain(t *testing.T) {
+	e := setup(t, 1)
+	ctx := t.Context()
+	item := e.create(signup.SaveItem{Name: "Cake", Needed: 3}).Items[0].ID
+	err := e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 1, Change: true})
+	assert.True(t, isConflict(err))
+	assert.EqualError(t, err, "This guest is no longer signed up for “Cake”.")
+	assert.Empty(t, e.list().Items[0].SignUps)
+	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 1}))
+	require.NoError(t, e.svc.SignUp(ctx, "e", item, "g0", signup.Request{Quantity: 2, Change: true}))
+	assert.Equal(t, 2, e.list().Items[0].Taken)
+}
+
+func TestReorderTakesOnlyListsOfTheEvent(t *testing.T) {
+	e := setup(t, 0)
+	ctx := t.Context()
+	for _, title := range []string{"A", "B", "C"} {
+		require.NoError(t, e.svc.Create(ctx, "e", signup.SaveRequest{Title: title, Items: []signup.SaveItem{{Name: "x", Needed: 1}}}))
+	}
+	order := func() (titles string, ids []string) {
+		lists, err := e.svc.Lists(ctx, "e")
+		require.NoError(t, err)
+		for _, l := range lists {
+			titles, ids = titles+l.Title, append(ids, l.ID)
+		}
+		return titles, ids
+	}
+	_, ids := order()
+	assert.True(t, errcode.IsValidation(e.svc.Reorder(ctx, "e", make([]string, 340_000))))
+	assert.True(t, errcode.IsValidation(e.svc.Reorder(ctx, "e", []string{ids[1], ids[1]})))
+	assert.True(t, isConflict(e.svc.Reorder(ctx, "e", []string{ids[1], "nope"})), "a co-host may have deleted it")
+	titles, _ := order()
+	assert.Equal(t, "ABC", titles)
+	// One that a co-host just added comes last.
+	require.NoError(t, e.svc.Reorder(ctx, "e", []string{ids[2], ids[1]}))
+	titles, _ = order()
+	assert.Equal(t, "CBA", titles)
+}
+
+func TestTimesFollowTheEvent(t *testing.T) {
+	const start = "2030-04-17T14:00:00Z" // 10 AM in New York
+	for name, tc := range map[string]struct {
+		to, zone string
+		want     string // the times of Set up, Clean up, Night watch and Lunch
+		check    []string
+	}{
+		"later":                    {"2030-04-17T18:00:00Z", "America/New_York", "13:00-14:00 18:00-19:00 22:00-01:00 16:00-", []string{"Night watch"}},
+		"another day":              {"2030-04-20T14:00:00Z", "America/New_York", "09:00-10:00 14:00-15:00 22:00-01:00 12:00-", nil},
+		"another day, earlier":     {"2030-04-20T13:30:00Z", "America/New_York", "08:30-09:30 13:30-14:30 21:30-00:30 11:30-", nil},
+		"over a clock change":      {"2030-12-17T15:00:00Z", "America/New_York", "09:00-10:00 14:00-15:00 22:00-01:00 12:00-", nil},
+		"zone with the same clock": {"2030-04-17T17:00:00Z", "America/Los_Angeles", "09:00-10:00 14:00-15:00 22:00-01:00 12:00-", nil},
+		"only the zone":            {start, "America/Los_Angeles", "06:00-07:00 11:00-12:00 22:00-01:00 09:00-", []string{"Night watch"}},
+		"past midnight":            {"2030-04-18T00:00:00Z", "America/New_York", "19:00-20:00 14:00-15:00 22:00-01:00 22:00-", []string{"Clean up", "Night watch"}},
+		"before the morning":       {"2030-04-17T04:30:00Z", "America/New_York", "09:00-10:00 04:30-05:30 22:00-01:00 02:30-", []string{"Set up", "Night watch"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setup(t, 0)
+			e.exec("UPDATE events SET event_date = ?, timezone = 'America/New_York' WHERE id = 'e'", start)
+			before := e.create(
+				signup.SaveItem{Name: "Set up", Needed: 1, StartsAt: "09:00", EndsAt: "10:00"},
+				signup.SaveItem{Name: "Clean up", Needed: 1, StartsAt: "14:00", EndsAt: "15:00"},
+				signup.SaveItem{Name: "Night watch", Needed: 1, StartsAt: "22:00", EndsAt: "01:00"},
+				signup.SaveItem{Name: "Lunch", Needed: 1, StartsAt: "12:00"},
+				signup.SaveItem{Name: "Salad", Needed: 1},
+			)
+			to, err := time.Parse(time.RFC3339, tc.to)
+			require.NoError(t, err)
+			ev := &event.Event{ID: "e", EventDate: to, Timezone: tc.zone}
+			move := func() {
+				require.NoError(t, database.InTx(t.Context(), e.db, func(ctx context.Context, tx database.Tx) error {
+					if err := e.svc.FollowEvent(ctx, tx, ev); err != nil {
+						return err
+					}
+					_, err := tx.ExecContext(ctx, "UPDATE events SET event_date = ?, timezone = ? WHERE id = 'e'", tc.to, tc.zone)
+					return err
+				}))
+			}
+			move()
+			list := e.list()
+			var got []string
+			for _, i := range list.Items[:4] {
+				got = append(got, i.StartsAt+"-"+i.EndsAt)
+			}
+			assert.Equal(t, tc.want, strings.Join(got, " "))
+			assert.Empty(t, list.Items[4].StartsAt)
+			moved := tc.want != "09:00-10:00 14:00-15:00 22:00-01:00 12:00-"
+			assert.Equal(t, moved, list.Version != before.Version, "an open editor has old times")
+			if moved {
+				require.NotNil(t, ev.MovedTasks)
+				assert.Equal(t, tc.check, ev.MovedTasks.Check)
+				assert.Equal(t, 4-len(tc.check), ev.MovedTasks.Moved)
+			} else {
+				assert.Nil(t, ev.MovedTasks)
+			}
+			// The same change again, as from a second co-host, moves nothing.
+			move()
+			assert.Equal(t, list.Items, e.list().Items)
+		})
+	}
 }

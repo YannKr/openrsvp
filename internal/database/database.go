@@ -78,3 +78,21 @@ func InTx(ctx context.Context, db DB, fns ...TxFunc) error {
 	}
 	return nil
 }
+
+// LockEvent makes the other transactions that lock the same event wait for this
+// one to end. Everything that changes who is on a sign-up list, or deletes a
+// guest or list, calls it before it touches any other row. With one lock that
+// all take first, no two of them can wait for each other. The deletion of an
+// event takes it too, because it starts with that row.
+//
+// New rows that refer to the event, such as a new guest, do not wait. With SQLite
+// a transaction is alone anyway.
+func LockEvent(ctx context.Context, db DB, tx Tx, eventID string) error {
+	if db.Dialect() != "postgres" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, "SELECT 1 FROM events WHERE id = ? FOR NO KEY UPDATE", eventID); err != nil {
+		return fmt.Errorf("lock event: %w", err)
+	}
+	return nil
+}

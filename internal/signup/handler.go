@@ -125,17 +125,12 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-type signUpRequest struct {
-	Quantity int    `json:"quantity"`
-	Note     string `json:"note"`
-}
-
 func (h *Handler) guestSignUp(r *http.Request, rsvpToken, itemID string) ([]*GuestList, error) {
-	var req signUpRequest
+	var req Request
 	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
-	return h.service.SignUpAsGuest(r.Context(), rsvpToken, itemID, req.Quantity, req.Note)
+	return h.service.SignUpAsGuest(r.Context(), rsvpToken, itemID, req)
 }
 
 func (h *Handler) guestWithdraw(r *http.Request, rsvpToken, itemID string) ([]*GuestList, error) {
@@ -173,11 +168,11 @@ func (h *Handler) delete(r *http.Request, eventID string) error {
 }
 
 func (h *Handler) signUp(r *http.Request, eventID string) error {
-	var req signUpRequest
+	var req Request
 	if err := decode(r, &req); err != nil {
 		return err
 	}
-	return h.service.SignUp(r.Context(), eventID, chi.URLParam(r, "itemId"), chi.URLParam(r, "attendeeId"), req.Quantity, req.Note)
+	return h.service.SignUp(r.Context(), eventID, chi.URLParam(r, "itemId"), chi.URLParam(r, "attendeeId"), req)
 }
 
 func (h *Handler) withdraw(r *http.Request, eventID string) error {

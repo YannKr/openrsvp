@@ -171,3 +171,80 @@ func TestReminderNamesTheSignUps(t *testing.T) {
 		}
 	}
 }
+
+// The hours of the tasks move with the party, and the reminder tells the new
+// ones.
+func TestTasksMoveWithTheEvent(t *testing.T) {
+	e := setupDelivery(t, time.Date(2035, 2, 10, 18, 0, 0, 0, time.UTC)) // 10 AM in Los Angeles
+	lists := "/api/v1/signup-lists/event/" + e.ev.ID
+	e.call(t, http.MethodPost, lists, map[string]any{"title": "Helping hands", "items": []map[string]any{
+		{"name": "Set up", "needed": 3, "startsAt": "09:00", "endsAt": "10:00"}, {"name": "Night watch", "needed": 1, "startsAt": "22:00", "endsAt": "23:00"},
+	}})
+	assert.NotContains(t, e.call(t, http.MethodPut, "/api/v1/events/"+e.ev.ID, map[string]any{"eventDate": "2035-02-11T18:00:00Z", "title": "New"}), "movedTasks")
+	assert.Contains(t, e.call(t, http.MethodPut, "/api/v1/events/"+e.ev.ID, map[string]any{"eventDate": "2035-02-10T22:00:00Z"}),
+		`"movedTasks":{"minutes":240,"moved":1,"check":["Night watch"]}`)
+	body := e.call(t, http.MethodGet, lists, nil)
+	assert.Contains(t, body, "1:00 – 2:00 PM")
+	assert.Contains(t, body, "10:00 – 11:00 PM")
+	assert.NotContains(t, e.call(t, http.MethodGet, "/api/v1/events/"+e.ev.ID, nil), "movedTasks")
+}
+
+// After the end or without a reply that says so, a guest changes nothing and
+// sees no lists.
+func TestGuestCannotWithdrawWhenItIsOver(t *testing.T) {
+	alice, _ := newHosts(t)
+	id := alice.createEvent(time.Now().Add(100 * 24 * time.Hour))
+	var ev struct{ ShareToken string }
+	alice.json(http.MethodPost, "/events/"+id+"/publish", nil, &ev)
+	alice.json(http.MethodPut, "/events/"+id, map[string]any{"showGuestList": true}, nil)
+	reply := func(name string) (a partyReply) {
+		alice.json(http.MethodPost, "/rsvp/public/"+ev.ShareToken, map[string]any{"name": name, "email": name + "@example.com", "rsvpStatus": "attending"}, &a)
+		return a
+	}
+	anna, ben := reply("Anna"), reply("Ben")
+	var lists []signupList
+	alice.json(http.MethodPost, "/signup-lists/event/"+id, map[string]any{"title": "What to bring", "items": []map[string]any{{"name": "Salad", "needed": 3}}}, &lists)
+	call := func(method string, a partyReply, body string) (int, string) {
+		rr := doJSON(alice.srv.http.Handler, method, "/api/v1/signup-lists/public/"+a.RSVPToken+"/items/"+lists[0].Items[0].ID, []byte(body))
+		return rr.Code, rr.Body.String()
+	}
+	code, body := call(http.MethodPut, anna, `{"quantity":1}`)
+	require.Equal(t, http.StatusOK, code, body)
+
+	// The host took Ben off, and his page does not know it.
+	code, body = call(http.MethodPut, ben, `{"quantity":1,"change":true}`)
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Contains(t, body, "You are no longer signed up for “Salad”.")
+
+	// The RSVP deadline does not close the lists.
+	alice.exec("UPDATE events SET rsvp_deadline = '2020-01-01T00:00:00Z' WHERE id = ?", id)
+	code, body = call(http.MethodPut, ben, `{"quantity":1}`)
+	assert.Equal(t, http.StatusOK, code, body)
+	alice.exec("UPDATE events SET rsvp_deadline = NULL WHERE id = ?", id)
+
+	alice.json(http.MethodPatch, "/rsvp/public/token/"+ben.RSVPToken, map[string]any{"rsvpStatus": "declined"}, nil)
+	code, body = call(http.MethodDelete, ben, "")
+	assert.Equal(t, http.StatusConflict, code)
+	assert.NotContains(t, body, "Anna")
+
+	for _, over := range []string{"status = 'cancelled'", "status = 'archived'", "status = 'published', event_date = '2020-01-01T00:00:00Z'"} {
+		alice.exec("UPDATE events SET "+over+" WHERE id = ?", id)
+		code, body = call(http.MethodDelete, anna, "")
+		assert.Equal(t, http.StatusConflict, code, over)
+		assert.NotContains(t, body, "Salad", over)
+	}
+	assert.Equal(t, 1, alice.count("SELECT COUNT(*) FROM signups"))
+}
+
+// PostgreSQL cannot store the character NUL.
+func TestNULInTexts(t *testing.T) {
+	alice, _ := newHosts(t)
+	id := alice.createEvent(time.Now().Add(100 * 24 * time.Hour))
+	path := "/signup-lists/event/" + id
+	var lists []signupList
+	alice.json(http.MethodPost, path, map[string]any{"title": "Fo\x00od", "items": []map[string]any{{"name": "Sal\x00ad", "note": "\x00", "needed": 3}}}, &lists)
+	assert.Equal(t, "Food", lists[0].Title)
+	assert.Equal(t, "Salad", lists[0].Items[0].Name)
+	alice.json(http.MethodPut, "/events/"+id, map[string]any{"title": "Par\x00ty", "description": "\x00"}, nil)
+	assert.Contains(t, alice.get("/events/"+id), `"title":"Party"`)
+}

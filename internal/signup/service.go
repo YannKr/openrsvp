@@ -13,6 +13,8 @@ import (
 
 	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/errcode"
+	"github.com/yannkr/openrsvp/internal/event"
+	"github.com/yannkr/openrsvp/internal/notification/templates"
 )
 
 // ErrNotFound means that the event has no such list, item or guest.
@@ -27,6 +29,7 @@ func (c Conflict) Error() string { return string(c) }
 const (
 	errChanged   Conflict = "Somebody else changed this list in the meantime. Close it and open it again to see the changes."
 	errNotComing Conflict = "Only guests who are coming can sign up."
+	errListGone  Conflict = "Somebody else deleted a list in the meantime."
 	errClosed    Conflict = "Sign-ups for this event are closed."
 )
 
@@ -46,19 +49,19 @@ type FindGuestFunc func(ctx context.Context, rsvpToken string) (*Guest, error)
 type Service struct {
 	db        database.DB
 	findGuest FindGuestFunc
-	// forUpdate and forShare end a query that locks its rows until the end of the
-	// transaction. With SQLite a transaction has the only connection, so nothing
-	// can change next to it.
-	forUpdate, forShare string
 }
 
 // NewService creates a new sign-up Service.
 func NewService(db database.DB, findGuest FindGuestFunc) *Service {
-	s := &Service{db: db, findGuest: findGuest}
-	if db.Dialect() == "postgres" {
-		s.forUpdate, s.forShare = " FOR UPDATE", " FOR SHARE"
-	}
-	return s
+	return &Service{db: db, findGuest: findGuest}
+}
+
+// change runs fn alone: nobody else changes the lists of this event, or who is
+// coming, until it is done.
+func (s *Service) change(ctx context.Context, eventID string, fn database.TxFunc) error {
+	return database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		return database.LockEvent(ctx, s.db, tx, eventID)
+	}, fn)
 }
 
 // Lists returns the lists of an event with everybody who signed up.
@@ -179,7 +182,7 @@ func (s *Service) ForGuest(ctx context.Context, g *Guest) ([]*GuestList, error) 
 
 // SignUpAsGuest is SignUp for the reader of a personal link, and returns the
 // lists after it.
-func (s *Service) SignUpAsGuest(ctx context.Context, rsvpToken, itemID string, quantity int, note string) ([]*GuestList, error) {
+func (s *Service) SignUpAsGuest(ctx context.Context, rsvpToken, itemID string, req Request) ([]*GuestList, error) {
 	g, err := s.findGuest(ctx, rsvpToken)
 	if err != nil {
 		return nil, err
@@ -187,7 +190,11 @@ func (s *Service) SignUpAsGuest(ctx context.Context, rsvpToken, itemID string, q
 	if g.EventEnded {
 		return nil, errClosed
 	}
-	if err := s.SignUp(ctx, g.EventID, itemID, g.ID, quantity, note); err != nil {
+	err = s.SignUp(ctx, g.EventID, itemID, g.ID, req)
+	var gone goneError
+	if errors.As(err, &gone) {
+		return nil, Conflict(fmt.Sprintf("You are no longer signed up for “%s”. The host may have taken you off. You can sign up again.", string(gone)))
+	} else if err != nil {
 		return nil, err
 	}
 	return s.ForGuest(ctx, g)
@@ -200,43 +207,57 @@ func (s *Service) WithdrawAsGuest(ctx context.Context, rsvpToken, itemID string)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Withdraw(ctx, g.EventID, itemID, g.ID); err != nil {
+	if g.EventEnded {
+		return nil, errClosed
+	}
+	err = s.change(ctx, g.EventID, func(ctx context.Context, tx database.Tx) error {
+		if err := checkComing(ctx, tx, g.EventID, g.ID); err != nil {
+			return err
+		}
+		return withdraw(ctx, tx, g.EventID, itemID, g.ID)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return s.ForGuest(ctx, g)
 }
 
+// Request is what a guest takes of an item.
+type Request struct {
+	Quantity int    `json:"quantity"`
+	Note     string `json:"note"`
+	// Change means that the sender saw a sign-up and changes it. If that is gone,
+	// because somebody took the guest off, the request does not bring it back.
+	Change bool `json:"change"`
+}
+
 // SignUp stores what a guest takes of an item, or changes it. There are never
 // more sign-ups than places.
-func (s *Service) SignUp(ctx context.Context, eventID, itemID, attendeeID string, quantity int, note string) error {
-	note = strings.TrimSpace(note)
+func (s *Service) SignUp(ctx context.Context, eventID, itemID, attendeeID string, req Request) error {
+	quantity, note := req.Quantity, strings.TrimSpace(req.Note)
 	if quantity < 1 || quantity > maxNeeded {
 		return errcode.Validationf("Choose how many: 1 or more.")
 	}
 	if err := checkNote(note); err != nil {
 		return err
 	}
-	return database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
-		// The locks hold until the end. A guest who declines at the same moment
-		// waits for this one, and then gives the place back; everybody else who
-		// wants this item waits and then counts this guest too.
-		var status string
-		err := tx.QueryRowContext(ctx, "SELECT rsvp_status FROM attendees WHERE id = ? AND event_id = ?"+s.forShare, attendeeID, eventID).Scan(&status)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
-			return fmt.Errorf("lock guest: %w", err)
-		}
-		if status != "attending" {
-			return errNotComing
+	return s.change(ctx, eventID, func(ctx context.Context, tx database.Tx) error {
+		if err := checkComing(ctx, tx, eventID, attendeeID); err != nil {
+			return err
 		}
 		var name string
-		var needed, others int
-		err = tx.QueryRowContext(ctx, "SELECT name, needed FROM signup_items WHERE id = ? AND list_id IN (SELECT id FROM signup_lists WHERE event_id = ?)"+s.forUpdate, itemID, eventID).Scan(&name, &needed)
+		var needed, others, own int
+		err := tx.QueryRowContext(ctx, "SELECT name, needed FROM signup_items WHERE id = ? AND list_id IN (SELECT id FROM signup_lists WHERE event_id = ?)", itemID, eventID).Scan(&name, &needed)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
-			return fmt.Errorf("lock item: %w", err)
+			return fmt.Errorf("find item: %w", err)
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM signups WHERE item_id = ? AND attendee_id = ?", itemID, attendeeID).Scan(&own); err != nil {
+			return fmt.Errorf("find sign-up: %w", err)
+		}
+		if req.Change && own == 0 {
+			return goneError(name)
 		}
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(quantity), 0) FROM signups WHERE item_id = ? AND attendee_id <> ?", itemID, attendeeID).Scan(&others); err != nil {
 			return fmt.Errorf("count sign-ups: %w", err)
@@ -256,9 +277,38 @@ func (s *Service) SignUp(ctx context.Context, eventID, itemID, attendeeID string
 	})
 }
 
+// goneError is the name of an item that the guest is no longer signed up for.
+type goneError string
+
+func (e goneError) Error() string {
+	return fmt.Sprintf("This guest is no longer signed up for “%s”.", string(e))
+}
+
+func (e goneError) Unwrap() error { return Conflict(e.Error()) }
+
+func checkComing(ctx context.Context, tx database.Tx, eventID, attendeeID string) error {
+	var status string
+	err := tx.QueryRowContext(ctx, "SELECT rsvp_status FROM attendees WHERE id = ? AND event_id = ?", attendeeID, eventID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return fmt.Errorf("find guest: %w", err)
+	}
+	if status != "attending" {
+		return errNotComing
+	}
+	return nil
+}
+
 // Withdraw takes a guest off an item. It is no error if the guest is not there.
 func (s *Service) Withdraw(ctx context.Context, eventID, itemID, attendeeID string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM signups WHERE item_id = ? AND attendee_id IN (SELECT id FROM attendees WHERE id = ? AND event_id = ?)", itemID, attendeeID, eventID)
+	return s.change(ctx, eventID, func(ctx context.Context, tx database.Tx) error {
+		return withdraw(ctx, tx, eventID, itemID, attendeeID)
+	})
+}
+
+func withdraw(ctx context.Context, tx database.Tx, eventID, itemID, attendeeID string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM signups WHERE item_id = ? AND attendee_id IN (SELECT id FROM attendees WHERE id = ? AND event_id = ?)", itemID, attendeeID, eventID)
 	if err != nil {
 		return fmt.Errorf("withdraw: %w", err)
 	}
@@ -270,7 +320,7 @@ func (s *Service) Create(ctx context.Context, eventID string, req SaveRequest) e
 	if err := req.check(); err != nil {
 		return err
 	}
-	return database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+	return s.change(ctx, eventID, func(ctx context.Context, tx database.Tx) error {
 		var count, position int
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(MAX(position) + 1, 0) FROM signup_lists WHERE event_id = ?", eventID).Scan(&count, &position); err != nil {
 			return fmt.Errorf("count lists: %w", err)
@@ -312,19 +362,18 @@ func (s *Service) Save(ctx context.Context, eventID, listID string, req SaveRequ
 	if err := req.check(); err != nil {
 		return err
 	}
-	return database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+	return s.change(ctx, eventID, func(ctx context.Context, tx database.Tx) error {
 		var version int
-		err := tx.QueryRowContext(ctx, "SELECT version FROM signup_lists WHERE id = ? AND event_id = ?"+s.forUpdate, listID, eventID).Scan(&version)
+		err := tx.QueryRowContext(ctx, "SELECT version FROM signup_lists WHERE id = ? AND event_id = ?", listID, eventID).Scan(&version)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
-			return fmt.Errorf("lock list: %w", err)
+			return fmt.Errorf("find list: %w", err)
 		}
 		if version != req.Version {
 			return errChanged
 		}
-		// Nobody can sign up for these until the end.
-		old, err := lockItems(ctx, tx, listID, s.forUpdate)
+		old, err := itemsBefore(ctx, tx, listID)
 		if err != nil {
 			return err
 		}
@@ -369,65 +418,64 @@ type itemBefore struct {
 	taken int
 }
 
-// lockItems returns the items of a list by ID with how many of each are taken.
-// The locks come first and the count after them, in a query of its own: only
-// that sees the sign-ups which the locks waited for.
-func lockItems(ctx context.Context, tx database.Tx, listID, forUpdate string) (map[string]itemBefore, error) {
-	items := map[string]itemBefore{}
-	read := func(query string, scan func(*sql.Rows) error) error {
-		rows, err := tx.QueryContext(ctx, query, listID)
-		if err != nil {
-			return fmt.Errorf("read items: %w", err)
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			if err := scan(rows); err != nil {
-				return fmt.Errorf("read items: %w", err)
-			}
-		}
-		return rows.Err()
-	}
-	err := read("SELECT id, name FROM signup_items WHERE list_id = ? ORDER BY id"+forUpdate, func(rows *sql.Rows) error {
-		var id, name string
-		err := rows.Scan(&id, &name)
-		items[id] = itemBefore{name: name}
-		return err
-	})
+// itemsBefore returns the items of a list by ID with how many of each are taken.
+func itemsBefore(ctx context.Context, tx database.Tx, listID string) (map[string]itemBefore, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT i.id, i.name, COALESCE(SUM(s.quantity), 0) FROM signup_items i
+		LEFT JOIN signups s ON s.item_id = i.id WHERE i.list_id = ? GROUP BY i.id, i.name`, listID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read items: %w", err)
 	}
-	err = read("SELECT item_id, SUM(quantity) FROM signups WHERE item_id IN (SELECT id FROM signup_items WHERE list_id = ?) GROUP BY item_id", func(rows *sql.Rows) error {
+	defer func() { _ = rows.Close() }()
+	items := map[string]itemBefore{}
+	for rows.Next() {
 		var id string
-		var taken int
-		err := rows.Scan(&id, &taken)
-		items[id] = itemBefore{name: items[id].name, taken: taken}
-		return err
-	})
-	return items, err
+		var i itemBefore
+		if err := rows.Scan(&id, &i.name, &i.taken); err != nil {
+			return nil, fmt.Errorf("read items: %w", err)
+		}
+		items[id] = i
+	}
+	return items, rows.Err()
 }
 
 // Delete removes a list with everybody on it.
 func (s *Service) Delete(ctx context.Context, eventID, listID string) error {
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM signup_lists WHERE id = ? AND event_id = ?", listID, eventID); err != nil {
-		return fmt.Errorf("delete list: %w", err)
-	}
-	return nil
+	return s.change(ctx, eventID, func(ctx context.Context, tx database.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM signup_lists WHERE id = ? AND event_id = ?", listID, eventID); err != nil {
+			return fmt.Errorf("delete list: %w", err)
+		}
+		return nil
+	})
 }
 
 // Reorder puts the lists of an event in the given order. Lists that are not
 // named, such as one that a co-host just added, come last.
-func (s *Service) Reorder(ctx context.Context, eventID string, listIDs []string) error {
-	lists, err := s.Lists(ctx, eventID)
+func (s *Service) Reorder(ctx context.Context, eventID string, order []string) error {
+	if len(order) > maxLists {
+		return errcode.Validationf("An event can have at most %d lists.", maxLists)
+	}
+	var rest []string // the lists that order does not name yet
+	err := s.each(ctx, "SELECT id FROM signup_lists WHERE event_id = ? ORDER BY position, id", eventID, func(rows *sql.Rows) error {
+		var id string
+		err := rows.Scan(&id)
+		rest = append(rest, id)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	for _, l := range lists {
-		if !slices.Contains(listIDs, l.ID) {
-			listIDs = append(listIDs, l.ID)
+	for n, id := range order {
+		if slices.Contains(order[:n], id) {
+			return errcode.Validationf("The order names a list twice.")
 		}
+		at := slices.Index(rest, id)
+		if at < 0 {
+			return errListGone
+		}
+		rest = slices.Delete(rest, at, at+1)
 	}
-	return database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
-		for n, id := range listIDs {
+	return s.change(ctx, eventID, func(ctx context.Context, tx database.Tx) error {
+		for n, id := range slices.Concat(order, rest) {
 			if _, err := tx.ExecContext(ctx, "UPDATE signup_lists SET position = ? WHERE id = ? AND event_id = ?", n, id, eventID); err != nil {
 				return fmt.Errorf("reorder lists: %w", err)
 			}
@@ -491,4 +539,82 @@ func (s *Service) Lines(ctx context.Context, eventID string) (map[string][]strin
 		}
 	}
 	return lines, nil
+}
+
+// FollowEvent moves the times on the lists along when the event is about to get
+// another time of day, as its guests see it: a party that moves from 10 AM to 2 PM
+// takes "Set up, 9 to 10 AM" with it. Another day or another way to write the same
+// time changes nothing. A time that would end up on the other side of midnight
+// stays, because the lists only know the day of the event. e.MovedTasks tells the
+// host about both.
+func (s *Service) FollowEvent(ctx context.Context, tx database.Tx, e *event.Event) error {
+	if err := database.LockEvent(ctx, s.db, tx, e.ID); err != nil {
+		return err
+	}
+	// Not what the caller read before: two hosts can save the same change.
+	var date, zone string
+	err := tx.QueryRowContext(ctx, "SELECT event_date, timezone FROM events WHERE id = ?", e.ID).Scan(&date, &zone)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("read the time of the event: %w", err)
+	}
+	before, err := time.Parse(time.RFC3339, date)
+	if err != nil {
+		return fmt.Errorf("parse the time of the event: %w", err)
+	}
+	by := minuteOfDay(e.EventDate, e.Timezone) - minuteOfDay(before, zone)
+	if by == 0 {
+		return nil
+	}
+
+	type task struct {
+		id, listID, name string
+		Item
+	}
+	var tasks []task
+	rows, err := tx.QueryContext(ctx, `SELECT i.id, i.list_id, i.name, i.starts_at, i.ends_at FROM signup_items i
+		JOIN signup_lists l ON l.id = i.list_id WHERE l.event_id = ? AND i.starts_at <> '' ORDER BY l.position, l.id, i.position, i.id`, e.ID)
+	if err != nil {
+		return fmt.Errorf("read tasks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var t task
+		if err := rows.Scan(&t.id, &t.listID, &t.name, &t.StartsAt, &t.EndsAt); err != nil {
+			return fmt.Errorf("read tasks: %w", err)
+		}
+		tasks = append(tasks, t)
+	}
+	if err := rows.Err(); err != nil || len(tasks) == 0 {
+		return err
+	}
+
+	moved := &event.MovedTasks{Minutes: by}
+	changed := map[string]bool{}
+	for _, t := range tasks {
+		startsAt, endsAt, ok := t.shifted(by)
+		if !ok {
+			moved.Check = append(moved.Check, t.name)
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE signup_items SET starts_at = ?, ends_at = ? WHERE id = ?", startsAt, endsAt, t.id); err != nil {
+			return fmt.Errorf("move task: %w", err)
+		}
+		moved.Moved++
+		changed[t.listID] = true
+	}
+	for id := range changed {
+		// An editor that is still open has the old times.
+		if _, err := tx.ExecContext(ctx, "UPDATE signup_lists SET version = version + 1 WHERE id = ?", id); err != nil {
+			return fmt.Errorf("move tasks: %w", err)
+		}
+	}
+	e.MovedTasks = moved
+	return nil
+}
+
+func minuteOfDay(t time.Time, zone string) int {
+	t = templates.InZone(t, zone)
+	return t.Hour()*60 + t.Minute()
 }

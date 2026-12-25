@@ -375,6 +375,13 @@ func (s *Store) DeleteOrganizerCascade(ctx context.Context, organizerID string) 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// The first lock of everybody who changes sign-ups, see database.LockEvent.
+	if s.db.Dialect() == "postgres" {
+		if _, err := tx.ExecContext(ctx, "SELECT 1 FROM events WHERE organizer_id = ? ORDER BY id FOR NO KEY UPDATE", organizerID); err != nil {
+			return fmt.Errorf("lock events: %w", err)
+		}
+	}
+
 	// Grandchildren / records reachable only through an event the organizer
 	// owns. Scoped via a subselect on events.organizer_id so no other
 	// organizer's data is ever touched.
