@@ -664,8 +664,23 @@ func declines(status *string, a *Attendee) bool {
 	return a.RSVPStatus == "declined"
 }
 
+// UpdateOptions says how an update differs from one that a guest makes on the
+// RSVP page.
+type UpdateOptions struct {
+	// ByHost allows the update after the RSVP deadline.
+	ByHost bool
+	// Also returns work to commit together with the update, for the RSVP as it is
+	// going to be stored. It can be nil.
+	Also func(*Attendee) (database.TxFunc, error)
+}
+
 // UpdateByToken applies partial updates to an RSVP identified by its token.
 func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req UpdateRSVPRequest) (*Attendee, error) {
+	return s.UpdateByTokenWith(ctx, rsvpToken, req, UpdateOptions{})
+}
+
+// UpdateByTokenWith is UpdateByToken with options.
+func (s *Service) UpdateByTokenWith(ctx context.Context, rsvpToken string, req UpdateRSVPRequest, opts UpdateOptions) (*Attendee, error) {
 	a, err := s.store.FindByRSVPToken(ctx, rsvpToken)
 	if err != nil {
 		return nil, err
@@ -679,7 +694,7 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 	if err != nil {
 		return nil, fmt.Errorf("event not found")
 	}
-	if ev.RSVPDeadline != nil && time.Now().UTC().After(*ev.RSVPDeadline) {
+	if !opts.ByHost && ev.RSVPDeadline != nil && time.Now().UTC().After(*ev.RSVPDeadline) {
 		return nil, validationErrorf("RSVPs are closed")
 	}
 
@@ -792,7 +807,13 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 		a.PlusOnes, a.Children, a.People = 0, 0, nil
 	}
 
-	if err := s.store.Update(ctx, a); err != nil {
+	var also database.TxFunc
+	if opts.Also != nil {
+		if also, err = opts.Also(a); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.store.UpdateWith(ctx, a, also); err != nil {
 		return nil, err
 	}
 

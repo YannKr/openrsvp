@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"html"
 	"strings"
 	"time"
 
@@ -74,6 +75,56 @@ type Service struct {
 	logger   zerolog.Logger
 	opts     Options
 	worker   worker
+	replies  ReplyAddressFunc
+}
+
+// ReplyAddress is where a guest can answer an email in their own words.
+type ReplyAddress struct {
+	Address string // empty when the guest cannot answer
+	Note    string // tells the guest so, as plain text
+}
+
+// ReplyAddressFunc returns the reply address of a guest. It is asked just before
+// an email goes out, so that a setting that changed meanwhile counts.
+type ReplyAddressFunc func(ctx context.Context, eventID, attendeeID string) (ReplyAddress, error)
+
+// SetReplyAddress registers the function that lets guests answer by email.
+// Without one, emails are as ever.
+func (s *Service) SetReplyAddress(fn ReplyAddressFunc) {
+	s.replies = fn
+}
+
+// applyReplyAddress adds the guest's own reply address to an email, and a line
+// that says so. Emails to the host can be about a guest too: they never get the
+// address, or the host's answer would count as the answer of the guest.
+func (s *Service) applyReplyAddress(ctx context.Context, msg *Message, c *claimed) error {
+	if s.replies == nil || c.attendeeID == nil || Kind(c.kind) == KindOrganizer || Kind(c.kind) == KindCancellation {
+		return nil
+	}
+	reply, err := s.replies(ctx, c.eventID, *c.attendeeID)
+	if err != nil {
+		return fmt.Errorf("reply address: %w", err)
+	}
+	if reply.Address == "" {
+		return nil
+	}
+	msg.ReplyTo = reply.Address
+	if msg.Body != "" {
+		msg.Body = beforeBodyEnd(msg.Body, `<div style="margin-top:24px;font-size:14px;color:#57534E;text-align:center">`+
+			strings.ReplaceAll(html.EscapeString(reply.Note), "\n", "<br>")+`</div>`)
+	}
+	if msg.Plain != "" {
+		msg.Plain += "\n\n" + reply.Note + "\n"
+	}
+	return nil
+}
+
+// beforeBodyEnd adds HTML at the end of a body, inside the document.
+func beforeBodyEnd(body, add string) string {
+	if idx := strings.LastIndex(strings.ToLower(body), "</body>"); idx != -1 {
+		return body[:idx] + add + body[idx:]
+	}
+	return body + add
 }
 
 // NewService creates a new notification Service with default (disabled)

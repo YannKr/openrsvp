@@ -2,6 +2,13 @@ package event
 
 import "time"
 
+// What happens when a guest answers an email in their own words.
+const (
+	RepliesOff  = "off"  // nothing: emails have no address to answer to
+	RepliesAsk  = "ask"  // the host accepts each answer
+	RepliesAuto = "auto" // clear answers are entered at once, the host gets the rest
+)
+
 // Event represents a gathering that an organizer creates and shares.
 type Event struct {
 	ID            string     `json:"id"`
@@ -20,6 +27,8 @@ type Event struct {
 	ShowGuestList      bool       `json:"showGuestList"`
 	ChildCountEnabled  bool       `json:"childCountEnabled"`
 	NamedGuestsEnabled bool       `json:"namedGuestsEnabled"`
+	EmailReplies       string     `json:"emailReplies"`  // what happens to answers by email, see the Replies constants
+	ReplyQuestion      bool       `json:"replyQuestion"` // one question back to a guest whose answer is not clear
 	RSVPDeadline       *time.Time `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int       `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    bool       `json:"waitlistEnabled"`
@@ -45,6 +54,8 @@ type CreateEventRequest struct {
 	ShowGuestList      *bool   `json:"showGuestList,omitempty"`
 	ChildCountEnabled  *bool   `json:"childCountEnabled,omitempty"`
 	NamedGuestsEnabled *bool   `json:"namedGuestsEnabled,omitempty"`
+	EmailReplies       *string `json:"emailReplies,omitempty"`
+	ReplyQuestion      *bool   `json:"replyQuestion,omitempty"`
 	RSVPDeadline       *string `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int    `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    *bool   `json:"waitlistEnabled,omitempty"`
@@ -114,6 +125,8 @@ type UpdateEventRequest struct {
 	ShowGuestList      *bool   `json:"showGuestList,omitempty"`
 	ChildCountEnabled  *bool   `json:"childCountEnabled,omitempty"`
 	NamedGuestsEnabled *bool   `json:"namedGuestsEnabled,omitempty"`
+	EmailReplies       *string `json:"emailReplies,omitempty"`
+	ReplyQuestion      *bool   `json:"replyQuestion,omitempty"`
 	RSVPDeadline       *string `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int    `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    *bool   `json:"waitlistEnabled,omitempty"`

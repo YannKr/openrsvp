@@ -23,6 +23,7 @@ const (
 	KindConfirmation Kind = "confirmation"
 	KindPromotion    Kind = "promotion"
 	KindCancellation Kind = "cancellation"
+	KindQuestion     Kind = "question"  // about an answer that a guest sent by email
 	KindOrganizer    Kind = "organizer" // to the host or a co-host
 )
 
@@ -31,7 +32,7 @@ const (
 // event that was reopened must not be called cancelled.
 func (k Kind) wantedWhile(status string) bool {
 	switch k {
-	case KindInvitation, KindReminder, KindPromotion:
+	case KindInvitation, KindReminder, KindPromotion, KindQuestion:
 		return status == "published"
 	case KindCancellation:
 		return status == "cancelled" || status == "archived"
@@ -80,6 +81,8 @@ type payload struct {
 	Plain          string       `json:"plain,omitempty"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
 	UnsubscribeURL string       `json:"unsubscribeUrl,omitempty"`
+	ReplyTo        string       `json:"replyTo,omitempty"`
+	InReplyTo      string       `json:"inReplyTo,omitempty"`
 	ForGuest       bool         `json:"forGuest,omitempty"`
 	Prepared       bool         `json:"prepared,omitempty"`
 	Deadline       *time.Time   `json:"deadline,omitempty"`
@@ -117,6 +120,8 @@ func (s *Service) enqueueBatch(ctx context.Context, tx database.Tx, batch []*Out
 			Body:        o.Message.Body,
 			Plain:       o.Message.Plain,
 			Attachments: o.Message.Attachments,
+			ReplyTo:     o.Message.ReplyTo,
+			InReplyTo:   o.Message.InReplyTo,
 			ForGuest:    o.AttendeeID != "",
 		}
 		giveUp := now.Add(giveUpAfter)

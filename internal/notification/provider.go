@@ -33,6 +33,12 @@ type Message struct {
 	Attachments []Attachment // file attachments (email only)
 	// UnsubscribeURL, when set, is announced in the List-Unsubscribe header.
 	UnsubscribeURL string
+	// ReplyTo is the address that answers to this email go to. Empty means the
+	// sender.
+	ReplyTo string
+	// InReplyTo is the Message-ID, without angle brackets, of the mail that this
+	// one answers.
+	InReplyTo string
 }
 
 // PermanentError wraps a send error that a retry cannot fix, such as a mail

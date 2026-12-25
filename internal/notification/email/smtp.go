@@ -129,6 +129,16 @@ func (p *SMTPProvider) Send(ctx context.Context, msg *notification.Message) (*no
 		buf.WriteString(fmt.Sprintf("List-Unsubscribe: <%s>\r\n", stripCRLF(msg.UnsubscribeURL)))
 	}
 
+	if msg.ReplyTo != "" {
+		buf.WriteString(fmt.Sprintf("Reply-To: <%s>\r\n", stripCRLF(msg.ReplyTo)))
+		// Asks vacation programs not to answer (RFC 3834).
+		buf.WriteString("Auto-Submitted: auto-generated\r\n")
+	}
+	if msg.InReplyTo != "" {
+		id := stripCRLF(msg.InReplyTo)
+		buf.WriteString(fmt.Sprintf("In-Reply-To: <%s>\r\nReferences: <%s>\r\n", id, id))
+	}
+
 	altBoundary := fmt.Sprintf("==OpenRSVP-alt==%d==", time.Now().UnixNano())
 
 	if len(msg.Attachments) > 0 {

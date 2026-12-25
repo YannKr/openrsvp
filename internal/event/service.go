@@ -29,6 +29,7 @@ type Service struct {
 	cohostStore      *CoHostStore
 	defaultRetention int
 	smsEnabled       bool
+	repliesEnabled   bool
 	onPublish        func(ctx context.Context, e *Event)
 	onDuplicate      func(ctx context.Context, srcEventID, newEventID string)
 	onCancel         CancelNoticesFunc
@@ -82,6 +83,26 @@ func (s *Service) SetOnReschedule(fn func(ctx context.Context, e *Event, previou
 // phone-only contact requirement is rejected.
 func (s *Service) SetSMSEnabled(enabled bool) {
 	s.smsEnabled = enabled
+}
+
+// SetRepliesEnabled sets whether this server reads the answers that guests send
+// by email. Without it, no event can turn them on.
+func (s *Service) SetRepliesEnabled(enabled bool) {
+	s.repliesEnabled = enabled
+}
+
+// checkReplies checks a new setting for answers by email.
+func checkReplies(mode string, enabled bool) error {
+	switch mode {
+	case RepliesOff:
+		return nil
+	case RepliesAsk, RepliesAuto:
+		if !enabled {
+			return errcode.Validationf("this server cannot receive answers by email: the owner has to set that up first")
+		}
+		return nil
+	}
+	return errcode.Validationf("invalid emailReplies: must be off, ask, or auto")
 }
 
 // SetCoHostStore sets the co-host store on the service, enabling co-host
@@ -194,6 +215,14 @@ func (s *Service) Create(ctx context.Context, organizerID string, req CreateEven
 	if req.NamedGuestsEnabled != nil {
 		namedGuestsEnabled = *req.NamedGuestsEnabled
 	}
+	emailReplies := RepliesOff
+	if req.EmailReplies != nil {
+		if err := checkReplies(*req.EmailReplies, s.repliesEnabled); err != nil {
+			return nil, err
+		}
+		emailReplies = *req.EmailReplies
+	}
+	replyQuestion := req.ReplyQuestion != nil && *req.ReplyQuestion
 
 	var rsvpDeadline *time.Time
 	if req.RSVPDeadline != nil && *req.RSVPDeadline != "" {
@@ -240,6 +269,8 @@ func (s *Service) Create(ctx context.Context, organizerID string, req CreateEven
 		ShowGuestList:      showGuestList,
 		ChildCountEnabled:  childCountEnabled,
 		NamedGuestsEnabled: namedGuestsEnabled,
+		EmailReplies:       emailReplies,
+		ReplyQuestion:      replyQuestion,
 		RSVPDeadline:       rsvpDeadline,
 		MaxCapacity:        maxCapacity,
 		WaitlistEnabled:    waitlistEnabled,
@@ -418,6 +449,17 @@ func (s *Service) Update(ctx context.Context, eventID, organizerID string, req U
 	}
 	if req.NamedGuestsEnabled != nil {
 		e.NamedGuestsEnabled = *req.NamedGuestsEnabled
+	}
+	// A form sends the setting it was given back. That must work also when the
+	// owner turned the feature off since.
+	if req.EmailReplies != nil && *req.EmailReplies != e.EmailReplies {
+		if err := checkReplies(*req.EmailReplies, s.repliesEnabled); err != nil {
+			return nil, err
+		}
+		e.EmailReplies = *req.EmailReplies
+	}
+	if req.ReplyQuestion != nil {
+		e.ReplyQuestion = *req.ReplyQuestion
 	}
 	if req.RSVPDeadline != nil {
 		if *req.RSVPDeadline == "" {
@@ -610,6 +652,8 @@ func (s *Service) Duplicate(ctx context.Context, eventID, organizerID string) (*
 		ShowGuestList:      e.ShowGuestList,
 		ChildCountEnabled:  e.ChildCountEnabled,
 		NamedGuestsEnabled: e.NamedGuestsEnabled,
+		EmailReplies:       e.EmailReplies,
+		ReplyQuestion:      e.ReplyQuestion,
 		RSVPDeadline:       e.RSVPDeadline,
 		MaxCapacity:        e.MaxCapacity,
 		WaitlistEnabled:    e.WaitlistEnabled,
