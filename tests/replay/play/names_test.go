@@ -7,19 +7,22 @@ import (
 )
 
 func TestInOrder(t *testing.T) {
+	const one, two = "0198c1a2-0000-7000-8000-000000000001", "0198c1a2-0000-7000-8000-000000000002"
+	entry := func(id, name, second string) string {
+		return `{"id":"` + id + `","name":"` + name + `","createdAt":"` + second + `"}`
+	}
+	var n names
 	for given, want := range map[string]string{
-		// Only entries of the same second change places.
-		`[{"id":"2","createdAt":"x"},{"id":"1","createdAt":"x"}]`: `[{"id":"1","createdAt":"x"},{"id":"2","createdAt":"x"}]`,
-		`[{"id":"2","createdAt":"y"},{"id":"1","createdAt":"x"}]`: `[{"id":"2","createdAt":"y"},{"id":"1","createdAt":"x"}]`,
-		`{"d":{"answers":[{"id":"1","questionId":"r","createdAt":"x"},{"id":"2","questionId":"q","createdAt":"x"}]}}` + "\n"://
-		`{"d":{"answers":[{"id":"2","questionId":"q","createdAt":"x"},{"id":"1","questionId":"r","createdAt":"x"}]}}` + "\n",
+		// Only entries of the same second change places, whatever their random ids.
+		"[" + entry(one, "b", "x") + "," + entry(two, "a", "x") + "]": "[" + entry(two, "a", "x") + "," + entry(one, "b", "x") + "]",
+		"[" + entry(one, "b", "y") + "," + entry(two, "a", "x") + "]": "[" + entry(one, "b", "y") + "," + entry(two, "a", "x") + "]",
 		// Everything else stays as it is.
 		`{"b":"<\u003c","a":[2,1]}` + "\n": `{"b":"<\u003c","a":[2,1]}` + "\n",
 		`[]`:                               `[]`,
 		`{`:                                `{`,
 		"Name,Email\n":                     "Name,Email\n",
 	} {
-		assert.Equal(t, want, inOrder(given))
+		assert.Equal(t, want, n.inOrder(given))
 	}
 }
 

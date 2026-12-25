@@ -217,7 +217,7 @@ func (p *player) request(s Step) bool {
 			delete(p.jars[s.Who], c.Name)
 		}
 	}
-	text := inOrder(unzip(answer, w.Body.Bytes()))
+	text := p.names.inOrder(unzip(answer, w.Body.Bytes()))
 	p.learn(s, text)
 	// The ids have names by now, so the answer can be written down.
 	lines := []string{fmt.Sprintf("status = %d", answer.StatusCode)}

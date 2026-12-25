@@ -1,7 +1,6 @@
 package play
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -64,48 +63,45 @@ func (n *names) in(text string) string {
 // inOrder gives list entries of the same second a fixed order. The server sorts
 // by a time in seconds, so the order of such entries is left to the database, and
 // for the answers of a guest to the random order of a Go map.
-func inOrder(text string) string {
+func (n *names) inOrder(text string) string {
 	d := json.NewDecoder(strings.NewReader(text))
 	start, err := d.Token()
 	if err != nil || start != json.Delim('[') && start != json.Delim('{') {
 		return text
 	}
-	type entry struct{ text, time, id string }
+	type entry struct{ text, time string }
 	var entries []entry
 	for d.More() {
-		key := ""
+		var e entry
 		if start == json.Delim('{') {
-			k, err := d.Token()
+			key, err := d.Token()
 			if err != nil {
 				return text
 			}
-			key = fmt.Sprintf("%q:", k)
+			e.text = fmt.Sprintf("%q:", key)
 		}
 		var raw json.RawMessage
 		if d.Decode(&raw) != nil {
 			return text
 		}
-		e := entry{text: key + inOrder(string(raw))}
-		if at := created.FindStringSubmatch(string(raw)); at != nil && key == "" {
-			e.time, e.id = at[2], cmp.Or(field(raw, "questionId"), field(raw, "id"), field(raw, "ID"))
-			if at[1] == "created_at" {
+		if at := created.FindSubmatch(raw); at != nil && start == json.Delim('[') {
+			if e.time = string(at[2]); string(at[1]) == "created_at" {
 				e.time = "any" // The download of all data has no order at all.
 			}
 		}
+		e.text += n.inOrder(string(raw))
 		entries = append(entries, e)
 	}
 	if _, err := d.Token(); err != nil {
 		return text
 	}
-	for from := 0; from < len(entries); {
-		to := from + 1
+	for from, to := 0, 0; from < len(entries); from = to {
 		for to < len(entries) && entries[to].time == entries[from].time {
 			to++
 		}
-		if entries[from].time != "" {
-			slices.SortStableFunc(entries[from:to], func(a, b entry) int { return strings.Compare(a.id, b.id) })
+		if to-from > 1 && entries[from].time != "" {
+			slices.SortStableFunc(entries[from:to], func(a, b entry) int { return strings.Compare(n.in(a.text), n.in(b.text)) })
 		}
-		from = to
 	}
 	parts := make([]string, len(entries))
 	for i, e := range entries {
@@ -119,13 +115,6 @@ func inOrder(text string) string {
 }
 
 var created = regexp.MustCompile(`"(createdAt|CreatedAt|created_at)":"([^"]*)"`)
-
-func field(object json.RawMessage, name string) string {
-	var fields map[string]any
-	_ = json.Unmarshal(object, &fields)
-	value, _ := fields[name].(string)
-	return value
-}
 
 func (n *names) roughly(text string) string {
 	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02T15:04:05", time.RFC1123Z} {
