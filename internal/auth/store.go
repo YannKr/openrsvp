@@ -346,6 +346,9 @@ func (s *Store) ExportOrganizerData(ctx context.Context, organizerID string) (*E
 			"SELECT * FROM webhooks WHERE event_id IN " + in:                                                              &doc.Webhooks,
 			"SELECT * FROM reminders WHERE event_id IN " + in:                                                             &doc.Reminders,
 			"SELECT * FROM seating_plans WHERE event_id IN " + in:                                                         &doc.SeatingPlans,
+			"SELECT * FROM signup_lists WHERE event_id IN " + in:                                                          &doc.SignupLists,
+			"SELECT * FROM signup_items WHERE list_id IN (SELECT id FROM signup_lists WHERE event_id IN " + in + ")":      &doc.SignupItems,
+			"SELECT * FROM signups WHERE attendee_id IN (SELECT id FROM attendees WHERE event_id IN " + in + ")":          &doc.Signups,
 			"SELECT * FROM invite_cards WHERE event_id IN " + in:                                                          &doc.InviteCards,
 			"SELECT * FROM notification_log WHERE event_id IN " + in:                                                      &doc.NotificationLog,
 		}
@@ -371,6 +374,13 @@ func (s *Store) DeleteOrganizerCascade(ctx context.Context, organizerID string) 
 		return fmt.Errorf("begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// The first lock of everybody who changes sign-ups, see database.LockEvent.
+	if s.db.Dialect() == "postgres" {
+		if _, err := tx.ExecContext(ctx, "SELECT 1 FROM events WHERE organizer_id = ? ORDER BY id FOR NO KEY UPDATE", organizerID); err != nil {
+			return fmt.Errorf("lock events: %w", err)
+		}
+	}
 
 	// Grandchildren / records reachable only through an event the organizer
 	// owns. Scoped via a subselect on events.organizer_id so no other
@@ -401,6 +411,10 @@ func (s *Store) DeleteOrganizerCascade(ctx context.Context, organizerID string) 
 		{"DELETE FROM event_questions WHERE event_id IN " + ev, []any{organizerID}},
 		// seating_plans -> events
 		{"DELETE FROM seating_plans WHERE event_id IN " + ev, []any{organizerID}},
+		// signups -> signup_items -> signup_lists -> events
+		{"DELETE FROM signups WHERE item_id IN (SELECT id FROM signup_items WHERE list_id IN (SELECT id FROM signup_lists WHERE event_id IN " + ev + "))", []any{organizerID}},
+		{"DELETE FROM signup_items WHERE list_id IN (SELECT id FROM signup_lists WHERE event_id IN " + ev + ")", []any{organizerID}},
+		{"DELETE FROM signup_lists WHERE event_id IN " + ev, []any{organizerID}},
 		// invite_cards -> events
 		{"DELETE FROM invite_cards WHERE event_id IN " + ev, []any{organizerID}},
 		// attendees -> events

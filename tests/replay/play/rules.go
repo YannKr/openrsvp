@@ -65,7 +65,9 @@ func (p *player) othersIn(text, reader, typed string) string {
 }
 
 func (p *player) checkAnswer(s Step, r *http.Request, typed string, status int, text string) {
-	if status >= 500 {
+	// Without a mail server nobody gets a sign-in link, and the page has to say so.
+	noLink := status == http.StatusServiceUnavailable && p.mailFails && r.URL.Path == "/api/v1/auth/magic-link"
+	if status >= 500 && !noLink {
 		p.broken("the server never fails", "answer %d", status)
 	}
 	if s.Refused && status < 300 {
@@ -146,6 +148,25 @@ func (p *player) checkCapacity(before map[string]int) {
 		id := e["id"]
 		if places, _ := strconv.Atoi(e["max_capacity"]); heads[id] > places && heads[id] > before[id] {
 			p.broken("a full party takes nobody", "%d heads, %d places", heads[id], places)
+		}
+	}
+}
+
+// checkSignups looks at every sign-up list after every request. The answer to it
+// is text.
+func (p *player) checkSignups(r *http.Request, text string) {
+	for _, i := range p.query("SELECT i.name, i.needed, SUM(s.quantity) AS taken FROM signup_items i JOIN signups s ON s.item_id = i.id GROUP BY i.id, i.name, i.needed HAVING SUM(s.quantity) > i.needed") {
+		p.broken("never more sign-ups than places", "%s: %s of %s", i["name"], i["taken"], i["needed"])
+	}
+	for _, a := range p.query("SELECT a.rsvp_status FROM signups s JOIN attendees a ON a.id = s.attendee_id WHERE a.rsvp_status <> 'attending'") {
+		p.broken("only who is coming is on a sign-up list", "somebody %s is", a["rsvp_status"])
+	}
+	if !strings.Contains(text, `"others":[`) {
+		return
+	}
+	for _, a := range p.query("SELECT a.rsvp_token, e.show_guest_list FROM attendees a JOIN events e ON e.id = a.event_id") {
+		if strings.Contains(r.URL.Path, "/"+a["rsvp_token"]) && a["show_guest_list"] != "1" {
+			p.broken("names on a sign-up list need the guest list", "%s shows them", r.URL.Path)
 		}
 	}
 }
@@ -234,9 +255,9 @@ func (s snapshot) from(roots map[string]bool) map[string]bool {
 	}
 	for grown := true; grown; {
 		grown = false
-		for _, table := range []string{"events", "attendees", "webhooks", "event_questions"} {
+		for _, table := range []string{"events", "attendees", "webhooks", "event_questions", "signup_lists", "signup_items"} {
 			for _, row := range s[table] {
-				if all[row["organizer_id"]] || all[row["event_id"]] {
+				if all[row["organizer_id"]] || all[row["event_id"]] || all[row["list_id"]] {
 					if !all[row["id"]] {
 						all[row["id"]], grown = true, true
 					}
@@ -261,7 +282,7 @@ func (p *player) checkGone(rule string, before snapshot, roots map[string]bool) 
 			}
 		}
 	}
-	for _, table := range []string{"events", "attendees", "messages", "event_comments", "event_questions", "attendee_answers", "reminders", "invite_cards", "webhooks", "event_series", "party_people"} {
+	for _, table := range []string{"events", "attendees", "messages", "event_comments", "event_questions", "attendee_answers", "reminders", "invite_cards", "webhooks", "event_series", "party_people", "signup_lists"} {
 		left := map[string]bool{}
 		for _, row := range after[table] {
 			left[row["id"]] = true

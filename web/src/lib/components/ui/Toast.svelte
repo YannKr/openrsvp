@@ -2,10 +2,11 @@
 	import { toast } from '#lib/stores/toast.js';
 
 	const typeClasses: Record<string, string> = {
-		success: 'bg-success',
-		error: 'bg-error',
-		info: 'bg-info',
-		warning: 'bg-warning'
+		success: 'bg-success text-white',
+		error: 'bg-error text-white',
+		info: 'bg-info text-white',
+		// White is not readable on it.
+		warning: 'bg-warning text-black'
 	};
 
 	const typeIcons: Record<string, string> = {
@@ -20,7 +21,7 @@
 	<div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
 		{#each $toast as t (t.id)}
 			<div
-				class="px-4 py-3 rounded-md shadow-lg text-white text-sm max-w-sm {typeClasses[t.type]}"
+				class="px-4 py-3 rounded-md shadow-lg text-sm max-w-sm {typeClasses[t.type]}"
 			>
 				<div class="flex items-center justify-between gap-2">
 					<div class="flex items-center gap-2">
@@ -37,7 +38,7 @@
 					<button
 						type="button"
 						onclick={() => toast.remove(t.id)}
-						class="text-white/80 hover:text-white shrink-0"
+						class="opacity-80 hover:opacity-100 shrink-0"
 						aria-label="Dismiss"
 					>
 						<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -29,6 +29,16 @@ type Event struct {
 	SeriesOverride     bool       `json:"seriesOverride"`
 	CreatedAt          time.Time  `json:"createdAt"`
 	UpdatedAt          time.Time  `json:"updatedAt"`
+	// MovedTasks is only in the answer to a change that moved the start.
+	MovedTasks *MovedTasks `json:"movedTasks,omitempty"`
+}
+
+// MovedTasks says what became of the times on the sign-up lists when the event
+// got another time of day.
+type MovedTasks struct {
+	Minutes int      `json:"minutes"`         // later, or earlier when negative
+	Moved   int      `json:"moved"`           // how many times moved along
+	Check   []string `json:"check,omitempty"` // names of those that could not
 }
 
 // CreateEventRequest is the request body for creating a new event.

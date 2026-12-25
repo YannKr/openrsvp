@@ -44,6 +44,7 @@ type player struct {
 	db         *sql.DB
 	uploads    string
 	mail       *MailServer
+	mailFails  bool                         // from "mail down" or "mail refuses" to "mail up"
 	jars       map[string]map[string]string // cookies of each person
 	memory     map[string]string            // what {names} stand for
 	names      names
@@ -135,6 +136,7 @@ func (p *player) act(s Step) {
 		p.site.Start()
 	case "mail down", "mail refuses", "mail up":
 		p.mail.SetMode(s.Server)
+		p.mailFails = s.Server != "mail up"
 		if s.Server == "mail down" {
 			p.names.unsure = append(p.names.unsure, time.Now())
 		}
@@ -227,6 +229,9 @@ func (p *player) request(s Step) bool {
 	p.checkAnswer(s, r, typed, answer.StatusCode, text)
 	if r.Method != "GET" && !isHost(p.person(s.Who).Email) {
 		p.checkCapacity(heads)
+	}
+	if p.party.OnlyRules {
+		p.checkSignups(r, text)
 	}
 	if leaving && answer.StatusCode < 300 {
 		p.checkAccountGone(before, s.Who)

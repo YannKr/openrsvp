@@ -3,6 +3,7 @@ package event
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -385,6 +386,18 @@ func (s *SeriesService) updateFutureOccurrences(ctx context.Context, series *Eve
 
 		if err := s.eventStore.Update(ctx, ev); err != nil {
 			s.logger.Error().Err(err).Str("event_id", ev.ID).Msg("failed to update series occurrence")
+			continue
+		}
+		if m := ev.MovedTasks; m != nil {
+			if series.MovedTasks == nil {
+				series.MovedTasks = &MovedTasks{Minutes: m.Minutes}
+			}
+			series.MovedTasks.Moved += m.Moved
+			for _, name := range m.Check {
+				if !slices.Contains(series.MovedTasks.Check, name) {
+					series.MovedTasks.Check = append(series.MovedTasks.Check, name)
+				}
+			}
 		}
 	}
 

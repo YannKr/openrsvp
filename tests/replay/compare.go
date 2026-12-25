@@ -94,14 +94,15 @@ func (b *bench) compare(party *play.Party, c *changes) result {
 		return r
 	}
 	var before []play.Note
-	if b.old != nil {
+	alone := b.old == nil || party.OnlyRules
+	if !alone {
 		if before, err = b.play(b.old, party, ""); err != nil {
 			r.err = err
 			return r
 		}
 	}
 	mask := masker(party)
-	all, broken := diffNotes(before, now, mask, b.old == nil)
+	all, broken := diffNotes(before, now, mask, alone)
 	r.stop = len(party.Steps) + 1
 	for _, d := range all {
 		if m := c.find(d.kind); m != nil && m.stop {

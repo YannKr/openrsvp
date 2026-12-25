@@ -8,6 +8,7 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 - 🔐 **Passwordless Auth** — Magic link sign-in, no passwords to manage
 - 📋 **Easy RSVPs** — Guests respond with one click, no account needed. Track dietary needs and plus-ones, with separate totals for adults and children if you need them. For seated dinners and weddings, guests can name each person they bring, with a diet or allergy note and the meal
 - 🪑 **Seating Plan** — Set up tables and let the planner seat up to 2,000 people in seconds: it keeps parties together and chosen people apart, and says which wishes it could not meet. Move anyone by touch, mouse or keyboard, take back every step, and print a chart, a list by name, place cards and a caterer sheet
+- 🥗 **Sign-up Lists** — Ask for what to bring or who helps when, starting with a ready-made list. Guests sign up on their own page, never more than you need, and their reminder email names it
 - 📬 **Notifications** — Pluggable email (SMTP, SendGrid, SES) and SMS (Twilio, Vonage, SNS) providers
 - 💬 **Messaging** — Two-way communication between organizers and attendees
 - ⏰ **Scheduled Reminders** — Automatic event reminders to guests
@@ -130,6 +131,7 @@ openrsvp/
 │   ├── notification/              # Email/SMS provider interface + implementations
 │   ├── scheduler/                 # Background jobs (reminders, cleanup)
 │   ├── seating/                   # Seating plans and the planner
+│   ├── signup/                    # Sign-up lists: what to bring, who helps
 │   ├── security/                  # Rate limiting, honeypot, CSRF, sanitization
 │   ├── stats/                     # Instance admin statistics (aggregate-only)
 │   └── server/                    # HTTP server, router, embedded frontend
@@ -303,6 +305,23 @@ All for the hosts of the event.
 | GET | `/api/v1/seating/event/:eventId/export` | One row per person as CSV, table by table |
 
 The planner runs on the server and needs no other service. It keeps this order: everybody gets a place, people to keep apart sit apart, no party is divided, who needs a place that is easy to reach gets one, and then the other wishes. It never moves somebody whom the host placed by hand.
+
+### 🥗 Sign-up Lists
+
+Lists of things to bring or tasks to do, each with an optional time on the day of the event and how many are needed. An event has none unless the host adds one. There are never more sign-ups than places: whoever is too late gets `409` with the reason. Only guests who are attending can sign up. Any other reply, and removing the guest, frees their places. Guests see how many places are left, and names only if the event shows its guest list. Notes are for the hosts.
+
+Guests can sign up, change it and withdraw until the event ends, also after the RSVP deadline. The end is the end date or, without one, a day after the start. When the event gets another time of day, the times on its lists move by as much. A time that would end up on another day stays. The answer to `PUT /api/v1/events/:eventId` says so in `movedTasks`: `minutes`, how many times `moved`, and the names to `check`.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/signup-lists/event/:eventId` | All lists with who took what. Each change below answers with the same |
+| POST | `/api/v1/signup-lists/event/:eventId` | Add a list: `title` and `items` with `name`, `needed`, and optional `note`, `startsAt` and `endsAt` as `HH:MM` |
+| PUT | `/api/v1/signup-lists/event/:eventId/lists/:listId` | Replace a list. Items keep their `id`, in the order you send them. `version` is the one that was read; `409` means that somebody else saved in between |
+| DELETE | `/api/v1/signup-lists/event/:eventId/lists/:listId` | Delete a list with its sign-ups |
+| PUT | `/api/v1/signup-lists/event/:eventId/order` | Reorder the lists: `{"lists": [ids]}` |
+| PUT, DELETE | `/api/v1/signup-lists/event/:eventId/items/:itemId/guests/:attendeeId` | Sign a guest up with `quantity` and `note`, or take them off. With `"change": true`, `PUT` only changes a sign-up that is still there, and answers `409` otherwise |
+| GET | `/api/v1/signup-lists/event/:eventId/export` | One row per sign-up as CSV, and one for each item that is still open |
+| PUT, DELETE | `/api/v1/signup-lists/public/:rsvpToken/items/:itemId` | Public. A guest signs up or withdraws, with the same fields. The lists are in `signupLists` of `GET /api/v1/rsvp/public/token/:rsvpToken` |
 
 ### 🎨 Invite Cards
 
@@ -570,6 +589,24 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 | Deployment | Docker (multi-stage, single binary) |
 
 ## 📝 Changelog
+
+### v1.11.0 (2026-12-25)
+
+**Upgrade notes:**
+- **Make a backup first.** v1.10.0 does not start with a database that this version has used
+
+**Sign-up lists:**
+- Ask guests what they bring or where they help, such as "Salad, 2" or "Set up, 9 to 10 am, 3 people". Start with a ready-made list for a potluck, a school party or a bake sale and change it. Events without a list look as before
+- Guests who are coming sign up on their own page, with a number and a note for the host, and can change it or withdraw until the event ends, also after the RSVP deadline. There are never more sign-ups than places. Somebody with two tasks at the same time gets a friendly note
+- When a guest changes the reply to anything but "Attending", is removed or goes on the waitlist, their places are free again
+- When you move the event to another time of day, the times on its lists move along. OpenRSVP names those that you have to check yourself
+- See who took what and what is still open, sign guests up or take them off, and print the lists or download them as a CSV file
+- The reminder email names what the guest signed up for
+- Guests see the names of others on a list only if the event shows its guest list. A copy of an event has its lists without the people, and the account export includes them
+
+**Also:**
+- The character NUL in a text no longer causes a server error with PostgreSQL. It is taken out
+- Security: a request with extra text after its JSON skipped the clean-up that takes HTML out of texts. It is cleaned like any other now
 
 ### v1.10.0 (2026-12-25)
 

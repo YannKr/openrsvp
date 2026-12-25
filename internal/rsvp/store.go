@@ -3,6 +3,7 @@ package rsvp
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -154,6 +155,9 @@ func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFun
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		if err := database.LockEvent(ctx, s.db, tx, a.EventID); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx,
 			`UPDATE attendees SET name = ?, email = ?, phone = ?, rsvp_status = ?, contact_method = ?, dietary_notes = ?, plus_ones = ?, children = ?, updated_at = ?
 		 WHERE id = ?`,
@@ -165,6 +169,12 @@ func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFun
 		// Somebody can have removed the guest meanwhile.
 		if updated, err := result.RowsAffected(); err != nil || updated == 0 {
 			return err
+		}
+		// Only who is coming holds places on the sign-up lists.
+		if a.RSVPStatus != "attending" {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM signups WHERE attendee_id = ?", a.ID); err != nil {
+				return err
+			}
 		}
 		return savePeople(ctx, tx, a, now)
 	}, also)
@@ -178,7 +188,20 @@ func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFun
 
 // Delete removes an attendee record by ID.
 func (s *Store) Delete(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM attendees WHERE id = ?", id)
+	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		var eventID string
+		err := tx.QueryRowContext(ctx, "SELECT event_id FROM attendees WHERE id = ?", id).Scan(&eventID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // removed already
+		} else if err != nil {
+			return err
+		}
+		if err := database.LockEvent(ctx, s.db, tx, eventID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM attendees WHERE id = ?", id)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("delete attendee: %w", err)
 	}

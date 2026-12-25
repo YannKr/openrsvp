@@ -1,6 +1,9 @@
 package security
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -107,5 +110,28 @@ func TestSanitizeStrictIdempotent(t *testing.T) {
 		once := SanitizeStrict(in)
 		twice := SanitizeStrict(once)
 		assert.Equal(t, once, twice, "not idempotent for %q", in)
+	}
+}
+
+func TestSanitizeTakesOutNUL(t *testing.T) {
+	assert.Equal(t, "ab", SanitizeStrict("a\x00b"))
+	assert.Equal(t, "hi", SanitizeStrict("<scr\x00ipt>x</scr\x00ipt>hi"))
+
+	var got string
+	handler := SanitizeMiddleware()(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		got = string(body)
+	}))
+	for body, want := range map[string]string{
+		`{"note":"a\u0000b","answers":{"q\u00001":["\u0000c"]}}`: `{"answers":{"q1":["c"]},"note":"ab"}`,
+		// Handlers read the first value and ignore what comes after it.
+		`{"note":"<b>a\u0000b</b>"} more`: `{"note":"ab"}`,
+		`{"note":`:                        `{"note":`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+		assert.Equal(t, want, got)
 	}
 }

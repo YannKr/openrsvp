@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { api } from '#lib/api/client.js';
 	import type { PublicEvent, Attendee, Message, PublicAttendance, EventQuestion, QuestionAnswer, ApiError, InviteCard } from '#lib/types/index.js';
 	import QuestionRenderer from '#lib/components/questions/QuestionRenderer.svelte';
@@ -10,6 +10,8 @@
 	import EventDescription from '#lib/components/EventDescription.svelte';
 	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
 	import PartyEditor from '#lib/components/PartyEditor.svelte';
+	import GuestSignups from '#lib/components/signup/GuestSignups.svelte';
+	import type { GuestSignupList } from '#lib/signup/types.js';
 	import { newMember, partyLabel, partyMembers, partyNames, partyPayload, type PartyMember } from '#lib/utils/party.js';
 
 	interface RsvpData {
@@ -21,6 +23,7 @@
 		questions?: EventQuestion[];
 		answers?: QuestionAnswer[];
 		waitlistPosition?: number;
+		signupLists?: GuestSignupList[];
 	}
 
 	let loading = $state(true);
@@ -34,6 +37,8 @@
 	let eventQuestions = $state<EventQuestion[]>([]);
 	let editAnswers: Record<string, string> = $state({});
 	let waitlistPosition = $state<number | null>(null);
+	let signupLists = $state<GuestSignupList[]>([]);
+	const signedUp = $derived(signupLists.some((l) => l.items.some((i) => i.mine)));
 	const displayNames = $derived(
 		attendance?.names
 			? (showAllNames ? attendance.names : attendance.names.slice(0, 50))
@@ -89,7 +94,20 @@
 	onMount(async () => {
 		await loadRsvp();
 		loadMessages();
+		// The browser looked for the place of the link before it was there.
+		if (location.hash === '#sign-up') {
+			await tick();
+			document.getElementById('sign-up')?.scrollIntoView();
+		}
 	});
+
+	async function refreshSignups() {
+		try {
+			signupLists = (await api.get<{ data: RsvpData }>(`/rsvp/public/token/${token}`)).data.signupLists ?? [];
+		} catch {
+			// What the page shows is not much older.
+		}
+	}
 
 	async function loadRsvp() {
 		try {
@@ -101,6 +119,7 @@
 			shareToken = result.data.shareToken ?? '';
 			eventQuestions = result.data.questions ?? [];
 			waitlistPosition = result.data.waitlistPosition ?? null;
+			signupLists = result.data.signupLists ?? [];
 			// Pre-fill answers from previous submission
 			if (result.data.answers && result.data.answers.length > 0) {
 				const answerMap: Record<string, string> = {};
@@ -177,6 +196,7 @@
 			try {
 				const refreshed = await api.get<{ data: RsvpData }>(`/rsvp/public/token/${token}`);
 				attendance = refreshed.data.attendance ?? null;
+				signupLists = refreshed.data.signupLists ?? [];
 			} catch {
 				// Non-critical; attendance display will use previous data.
 			}
@@ -294,6 +314,7 @@
 			});
 			attendee = result.data;
 			waitlistPosition = null;
+			signupLists = [];
 			saveSuccess = true;
 			setTimeout(() => { saveSuccess = false; }, 4000);
 		} catch (err) {
@@ -492,6 +513,9 @@
 									<span class="text-xs sm:text-sm font-medium">Can't make it</span>
 								</label>
 							</div>
+							{#if signedUp && editStatus !== 'attending'}
+								<p class="mt-3 text-sm text-neutral-900 rounded-md bg-warning-light border border-warning/20 px-4 py-3">What you signed up for becomes free for others.</p>
+							{/if}
 						</fieldset>
 
 						{#if namesAsked}
@@ -637,6 +661,10 @@
 					</div>
 				{/if}
 			</div>
+
+			{#if signupLists.length > 0 && attendee.rsvpStatus !== 'declined'}
+				<GuestSignups bind:lists={signupLists} token={token ?? ''} status={attendee.rsvpStatus} reload={refreshSignups} />
+			{/if}
 
 			<!-- Attendance Display -->
 			{#if attendance && (attendance.headcount > 0 || (attendance.names && attendance.names.length > 0)) && attendee.rsvpStatus !== 'declined'}

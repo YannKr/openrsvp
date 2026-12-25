@@ -498,6 +498,7 @@
 				<Button variant="outline" size="sm" href="/events/{eventId}/share">Share</Button>
 				<Button variant="outline" size="sm" href="/events/{eventId}/messages">Send Message</Button>
 				<Button variant="outline" size="sm" href="/events/{eventId}/seating">Seating Plan</Button>
+				<Button variant="outline" size="sm" href="/events/{eventId}/signups">Sign-up Lists</Button>
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 				<div
 					class="relative inline-flex"

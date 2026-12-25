@@ -19,6 +19,7 @@
 		invite: InviteCard;
 		attendance?: PublicAttendance;
 		questions?: EventQuestion[];
+		hasSignupLists?: boolean;
 	}
 
 	let loading = $state(true);
@@ -53,6 +54,7 @@
 	let submitting = $state(false);
 	let submitError = $state('');
 	let submitted = $state(false);
+	let hasSignupLists = $state(false);
 	let rsvpToken = $state('');
 
 	// Guestbook state
@@ -146,6 +148,7 @@
 			inviteData = result.data.invite;
 			attendance = result.data.attendance ?? null;
 			eventQuestions = result.data.questions ?? [];
+			hasSignupLists = result.data.hasSignupLists ?? false;
 			if (result.data.event.commentsEnabled) {
 				loadComments();
 			}
@@ -511,6 +514,12 @@
 							You already replied to this event. We did not change your first reply.
 						{/if}
 					</p>
+					{/if}
+					{#if hasSignupLists && rsvpToken && rsvpStatus === 'attending'}
+						<div class="mb-2">
+							<p class="text-sm text-neutral-600 mb-3">The host has a sign-up list. See what is still needed.</p>
+							<a href="/r/{rsvpToken}#sign-up" class="inline-flex min-h-11 items-center rounded-lg bg-primary px-6 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover">Bring something or help</a>
+						</div>
 					{/if}
 					{#if rsvpToken && (rsvpStatus === 'attending' || rsvpStatus === 'maybe')}
 						<div class="mt-4 flex justify-center">
