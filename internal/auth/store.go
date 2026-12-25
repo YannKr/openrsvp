@@ -342,6 +342,7 @@ func (s *Store) ExportOrganizerData(ctx context.Context, organizerID string) (*E
 			"SELECT * FROM event_questions WHERE event_id IN " + in:                                                       &doc.Questions,
 			"SELECT * FROM attendee_answers WHERE attendee_id IN (SELECT id FROM attendees WHERE event_id IN " + in + ")": &doc.Answers,
 			"SELECT * FROM event_comments WHERE event_id IN " + in:                                                        &doc.Comments,
+			"SELECT * FROM guest_replies WHERE event_id IN " + in:                                                         &doc.Replies,
 			"SELECT * FROM messages WHERE event_id IN " + in:                                                              &doc.Messages,
 			"SELECT * FROM webhooks WHERE event_id IN " + in:                                                              &doc.Webhooks,
 			"SELECT * FROM reminders WHERE event_id IN " + in:                                                             &doc.Reminders,

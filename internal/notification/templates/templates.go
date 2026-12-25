@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-//go:embed magic_link.html rsvp_confirmation.html event_reminder.html retention_warning.html organizer_rsvp_notification.html feedback_confirmation.html rsvp_lookup.html waitlist_promotion.html cohost_invitation.html
+//go:embed magic_link.html rsvp_confirmation.html event_reminder.html retention_warning.html organizer_rsvp_notification.html feedback_confirmation.html rsvp_lookup.html waitlist_promotion.html cohost_invitation.html reply_note.html
 var templateFS embed.FS
 
 var (
@@ -21,6 +21,7 @@ var (
 	rsvpLookupTmpl              *template.Template
 	waitlistPromotionTmpl       *template.Template
 	cohostInvitationTmpl        *template.Template
+	replyNoteTmpl               *template.Template
 )
 
 func init() {
@@ -33,6 +34,7 @@ func init() {
 	rsvpLookupTmpl = template.Must(template.ParseFS(templateFS, "rsvp_lookup.html"))
 	waitlistPromotionTmpl = template.Must(template.ParseFS(templateFS, "waitlist_promotion.html"))
 	cohostInvitationTmpl = template.Must(template.ParseFS(templateFS, "cohost_invitation.html"))
+	replyNoteTmpl = template.Must(template.ParseFS(templateFS, "reply_note.html"))
 }
 
 // magicLinkData holds the template data for a magic link email.
@@ -388,6 +390,52 @@ func RenderWaitlistPromotion(eventTitle, eventDate, location, modifyURL string) 
 	sb.WriteString(fmt.Sprintf("Date: %s\n", eventDate))
 	sb.WriteString(fmt.Sprintf("Location: %s\n\n", location))
 	sb.WriteString(fmt.Sprintf("View your RSVP:\n%s\n", modifyURL))
+
+	return buf.String(), sb.String(), nil
+}
+
+// ReplyNote is an email about an answer that a guest sent by email.
+type ReplyNote struct {
+	Title  string
+	Intro  string
+	Rows   []ReplyRow // what was entered
+	Quote  string     // what the guest wrote, word for word
+	After  []string   // paragraphs below
+	Button string
+	URL    string
+	Colors EmailColors // set by RenderReplyNote
+}
+
+// ReplyRow is a line of a ReplyNote, such as "Coming: 3 people".
+type ReplyRow struct{ Label, Value string }
+
+// RenderReplyNote renders an email about an answer that a guest sent by email,
+// and returns the HTML body and a plain text fallback.
+func RenderReplyNote(note ReplyNote) (html, plain string, err error) {
+	note.Colors = DefaultEmailColors()
+	var buf bytes.Buffer
+	if err := replyNoteTmpl.Execute(&buf, note); err != nil {
+		return "", "", fmt.Errorf("render reply note template: %w", err)
+	}
+
+	var sb strings.Builder
+	sb.WriteString(note.Title + "\n\n" + note.Intro + "\n\n")
+	for _, row := range note.Rows {
+		sb.WriteString(row.Label + ": " + row.Value + "\n")
+	}
+	if len(note.Rows) > 0 {
+		sb.WriteString("\n")
+	}
+	if note.Quote != "" {
+		for line := range strings.Lines(note.Quote) {
+			sb.WriteString("    " + strings.TrimRight(line, "\n") + "\n")
+		}
+		sb.WriteString("\n")
+	}
+	for _, paragraph := range note.After {
+		sb.WriteString(paragraph + "\n\n")
+	}
+	sb.WriteString(note.Button + ":\n" + note.URL + "\n")
 
 	return buf.String(), sb.String(), nil
 }

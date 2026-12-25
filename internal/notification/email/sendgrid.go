@@ -161,6 +161,8 @@ func (p *SendGridProvider) Send(ctx context.Context, msg *notification.Message) 
 	}
 	if msg.ReplyTo != "" {
 		payload.ReplyTo = &sendGridAddress{Email: msg.ReplyTo}
+	}
+	if msg.Automatic {
 		payload.Headers["Auto-Submitted"] = "auto-generated"
 	}
 	if msg.InReplyTo != "" {

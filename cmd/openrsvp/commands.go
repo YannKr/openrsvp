@@ -16,11 +16,14 @@ import (
 	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/notification"
 	"github.com/yannkr/openrsvp/internal/notification/email"
+	"github.com/yannkr/openrsvp/internal/reply"
+	"github.com/yannkr/openrsvp/internal/server"
 )
 
 const usage = `Usage:
   openrsvp                            start the server
   openrsvp test-email <address>       send one test email and say what went wrong
+  openrsvp test-mailbox               sign in to the mailbox for answers by email
   openrsvp signin-link <address>      print a link that signs this person in
 
 All commands read the same environment variables as the server. In Docker, run
@@ -30,8 +33,9 @@ them inside the container: docker exec openrsvp openrsvp test-email you@example.
 // runCommand runs one of the operator commands and returns the exit code.
 func runCommand(args []string, out, errOut io.Writer) int {
 	commands := map[string]func(*config.Config, string, io.Writer) error{
-		"test-email":  testEmail,
-		"signin-link": signInLink,
+		"test-email":   testEmail,
+		"test-mailbox": testMailbox,
+		"signin-link":  signInLink,
 	}
 	run, ok := commands[args[0]]
 	switch {
@@ -41,6 +45,8 @@ func runCommand(args []string, out, errOut io.Writer) int {
 	case !ok:
 		_, _ = fmt.Fprintf(errOut, "unknown command %q\n\n%s", args[0], usage)
 		return 2
+	case args[0] == "test-mailbox" && len(args) == 1:
+		args = append(args, "")
 	case len(args) != 2 || !strings.Contains(args[1], "@"):
 		_, _ = fmt.Fprintf(errOut, "%s needs one email address\n\n%s", args[0], usage)
 		return 2
@@ -78,6 +84,26 @@ func testEmail(cfg *config.Config, to string, out io.Writer) error {
 	}
 	_, _ = fmt.Fprint(out, "\nThe mail server accepted the email. If it does not arrive within a few minutes, look in the spam folder,\n"+
 		"and check that the sender above belongs to a domain that your mail server may send for.\n")
+	return nil
+}
+
+// testMailbox signs in to the mailbox where the answers of guests arrive.
+func testMailbox(cfg *config.Config, _ string, out io.Writer) error {
+	c := cfg.Replies
+	if c.Address == "" {
+		return errors.New("answers by email are off: set REPLY_ADDRESS, IMAP_HOST, IMAP_USERNAME and IMAP_PASSWORD")
+	}
+	if _, err := reply.ParseAddress(c.Address); err != nil {
+		return fmt.Errorf("invalid REPLY_ADDRESS: %w", err)
+	}
+	_, _ = fmt.Fprintf(out, "Guests answer to %s. Signing in to %s, port %d, as %s ...\n", c.Address, c.IMAPHost, c.IMAPPort, c.IMAPUsername)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := server.CheckMailbox(ctx, cfg); err != nil {
+		return fmt.Errorf("the mailbox cannot be read. Check the IMAP settings. Gmail, iCloud and others need an app password.\n\nTechnical detail: %w", err)
+	}
+	_, _ = fmt.Fprintf(out, "\nThe folder %s can be read. To see whether answers arrive there, send a mail to %s\nand look for it in the mailbox.\n",
+		c.IMAPFolder, strings.Replace(c.Address, "{token}", "test", 1))
 	return nil
 }
 

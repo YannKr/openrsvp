@@ -108,7 +108,7 @@ func (s *Service) applyReplyAddress(ctx context.Context, msg *Message, c *claime
 	if reply.Address == "" {
 		return nil
 	}
-	msg.ReplyTo = reply.Address
+	msg.ReplyTo, msg.Automatic = reply.Address, true
 	if msg.Body != "" {
 		msg.Body = beforeBodyEnd(msg.Body, `<div style="margin-top:24px;font-size:14px;color:#57534E;text-align:center">`+
 			strings.ReplaceAll(html.EscapeString(reply.Note), "\n", "<br>")+`</div>`)

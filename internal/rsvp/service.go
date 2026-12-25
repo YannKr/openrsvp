@@ -547,6 +547,11 @@ type RsvpWithEvent struct {
 	Answers          any                `json:"answers,omitempty"`
 }
 
+// GetByID retrieves an attendee by ID. It returns nil when there is none.
+func (s *Service) GetByID(ctx context.Context, attendeeID string) (*Attendee, error) {
+	return s.store.FindByID(ctx, attendeeID)
+}
+
 // GetByToken retrieves an attendee by their RSVP token.
 func (s *Service) GetByToken(ctx context.Context, rsvpToken string) (*Attendee, error) {
 	a, err := s.store.FindByRSVPToken(ctx, rsvpToken)
@@ -667,7 +672,9 @@ func declines(status *string, a *Attendee) bool {
 // UpdateOptions says how an update differs from one that a guest makes on the
 // RSVP page.
 type UpdateOptions struct {
-	// ByHost allows the update after the RSVP deadline.
+	// ByHost is an update that the host makes: also after the RSVP deadline,
+	// with the names of people when the event does not ask for them, and without
+	// the answers to required questions.
 	ByHost bool
 	// Also returns work to commit together with the update, for the RSVP as it is
 	// going to be stored. It can be nil.
@@ -718,7 +725,7 @@ func (s *Service) UpdateByTokenWith(ctx context.Context, rsvpToken string, req U
 	// People whom the host named can be changed also when the event does not ask.
 	// Nobody else comes along with a guest who declines, so nothing is missing.
 	declined := declines(req.RSVPStatus, a)
-	if declined || !ev.NamedGuestsEnabled && len(a.People) == 0 {
+	if declined || !opts.ByHost && !ev.NamedGuestsEnabled && len(a.People) == 0 {
 		req.People = nil
 	}
 	party := *a
@@ -786,7 +793,7 @@ func (s *Service) UpdateByTokenWith(ctx context.Context, rsvpToken string, req U
 	}
 
 	if req.Answers != nil && s.checkAnswers != nil {
-		if err := s.checkAnswers(ctx, a.ID, a.EventID, req.Answers, !declined); err != nil {
+		if err := s.checkAnswers(ctx, a.ID, a.EventID, req.Answers, !declined && !opts.ByHost); err != nil {
 			return nil, err
 		}
 	}

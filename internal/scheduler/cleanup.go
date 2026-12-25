@@ -28,6 +28,7 @@ type CleanupJob struct {
 	retentionNotify RetentionNotifyFunc
 	onDeleteEvent   OnDeleteEventFunc
 	expireLogins    func(ctx context.Context) error
+	eraseReplies    func(ctx context.Context) error
 	warnedEvents    map[string]struct{} // tracks event IDs that have already received a retention warning
 }
 
@@ -60,6 +61,12 @@ func (j *CleanupJob) SetExpireLogins(fn func(ctx context.Context) error) {
 	j.expireLogins = fn
 }
 
+// SetEraseReplies sets the function that erases the text of the answers by email
+// that were dealt with some days ago.
+func (j *CleanupJob) SetEraseReplies(fn func(ctx context.Context) error) {
+	j.eraseReplies = fn
+}
+
 // Name returns the job identifier.
 func (j *CleanupJob) Name() string {
 	return "cleanup"
@@ -80,6 +87,12 @@ func (j *CleanupJob) Run(ctx context.Context) error {
 	if j.expireLogins != nil {
 		if err := j.expireLogins(ctx); err != nil {
 			j.logger.Error().Err(err).Msg("failed to remove expired logins")
+		}
+	}
+
+	if j.eraseReplies != nil {
+		if err := j.eraseReplies(ctx); err != nil {
+			j.logger.Error().Err(err).Msg("failed to erase old replies")
 		}
 	}
 

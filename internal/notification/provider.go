@@ -39,6 +39,9 @@ type Message struct {
 	// InReplyTo is the Message-ID, without angle brackets, of the mail that this
 	// one answers.
 	InReplyTo string
+	// Automatic marks an email that answers another one, so that vacation
+	// programs and other servers do not answer it again.
+	Automatic bool
 }
 
 // PermanentError wraps a send error that a retry cannot fix, such as a mail

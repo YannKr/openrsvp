@@ -31,7 +31,7 @@ CREATE TABLE guest_replies (
     quoted       TEXT NOT NULL DEFAULT '', -- what looks like earlier mails and signatures
     reading      TEXT NOT NULL DEFAULT '', -- JSON
     entered      TEXT NOT NULL DEFAULT '',
-    reasons      TEXT NOT NULL DEFAULT '[]', -- why the host has to look, as codes
+    reasons      TEXT NOT NULL DEFAULT '{}', -- why the host has to look, as JSON
     received_at  TEXT NOT NULL,
     mailed_at    TEXT, -- when the guest got an automatic mail about this one
     decided_at   TEXT,

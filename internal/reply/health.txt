@@ -68,7 +68,7 @@ chory chora chore chorob choruj grypa grypy grypa grype przezieb goraczk kaszel 
 wegan wegetar halal koszer wieprzowin alkohol dieta diety
 
 [sv]
-not$~ notter *notter jordnot mandel mandlar hasselnot valnot pistage mjolk *mjolk agg$ aggen ost$ smor gradde fisk skaldjur raka$ rakor krabba hummer mussla musslor ostron blackfisk vete$ senap selleri jordgubb honung pollen
+notter *notter jordnot mandel mandlar hasselnot valnot pistage mjolk *mjolk agg$ aggen ost$ smor gradde fisk skaldjur raka$ rakor krabba hummer mussla musslor ostron blackfisk vete$ senap selleri jordgubb honung pollen
 bi$~ bin$~ bistick geting *stick reagerar reaktion utslag nasselfeber klia svullna svaller kvav andas akuten akut$ sjukhus lakare ambulans *overkansl kanslig rok$ roka roker rokning parfym damm$ "i sangen" "till sangs" ont$ smarta svalja svamp lok$ vitlok tomat apple$ persik korsbar socker "tal inte" "tal ej" "tala inte" "ater inte" "far inte ata" "kan inte ata" "mar daligt" "mar illa"
 sjuk *sjuk influensa forkyl feber hosta illamaende krak diarre mage magen tarm operation opererad skadad bruten gravid rullstol funktionsned medicin tablett piller spruta anfall hjarta njure njurar infektion smitt magsjuk
 vegan vegetari halal kosher flask flaskkott alkohol diet$ kost$
@@ -85,7 +85,7 @@ pahkina maapahkin maito maidol kananmun kala$ ayriai katkarapu vehna allergia la
 [cs]
 orech orisek orisky arasid mleko mlieko vejce vajce ryby krevet psenic nemoc nemocn choroba horeck uczulen precitliv lek$ leky$ leku$ vcela vcely
 dio$ dios mogyoro tej$ tejet tojas hal$ rakfel buza beteg laz$ gyogyszer korhaz cukorbeteg liszterzeken
-nuca nuci alune lapte oua$ ou$ peste$ creveti grau$ bolnav boala medicament spital
+nuca nuci alune lapte oua$ peste$ creveti grau$ bolnav boala medicament spital
 [ru]
 *непереносим *чувствительн *чутлив дым$ *аллерг *алерг *диабет *діабет *астм *инсулин *інсулін *глютен *целиак *целіак *лактоз орех орехи орехов горіх *арахис *арахіс молок яйц яиц рыб риб кревет пчел бджол болен больн болез болеет хвор забол температур лекарств лік ліки таблет больниц лікарн врач
 *αλλεργ *διαβητ *ασθμα *ινσουλιν *γλουτεν *κοιλιοκακ *λακτοζ καρυδ φιστικ γαλα αυγ ψαρ γαριδ αρρωστ πυρετ φαρμακ νοσοκομ

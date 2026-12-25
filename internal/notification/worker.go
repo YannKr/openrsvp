@@ -280,7 +280,7 @@ func (s *Service) deliver(ctx context.Context, c *claimed) {
 	msg := &Message{
 		ID: c.id, To: c.recipient, Subject: c.subject,
 		Body: c.payload.Body, Plain: c.payload.Plain, Attachments: c.payload.Attachments,
-		UnsubscribeURL: c.payload.UnsubscribeURL, ReplyTo: c.payload.ReplyTo, InReplyTo: c.payload.InReplyTo,
+		UnsubscribeURL: c.payload.UnsubscribeURL, ReplyTo: c.payload.ReplyTo, InReplyTo: c.payload.InReplyTo, Automatic: c.payload.Automatic,
 	}
 	if c.channel == ChannelEmail && !c.payload.Prepared {
 		if err := s.applyReplyAddress(ctx, msg, c); err != nil {
@@ -290,7 +290,7 @@ func (s *Service) deliver(ctx context.Context, c *claimed) {
 		s.applyUnsubscribeFooter(ctx, msg, c.eventID)
 		s.embedOpenPixel(msg, c.id)
 		c.payload.Body, c.payload.Plain, c.payload.UnsubscribeURL = msg.Body, msg.Plain, msg.UnsubscribeURL
-		c.payload.ReplyTo = msg.ReplyTo
+		c.payload.ReplyTo, c.payload.Automatic = msg.ReplyTo, msg.Automatic
 		c.payload.Prepared = true
 	}
 

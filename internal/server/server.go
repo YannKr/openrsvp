@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/yannkr/openrsvp/internal/notification/templates"
 	"github.com/yannkr/openrsvp/internal/preview"
 	"github.com/yannkr/openrsvp/internal/question"
+	"github.com/yannkr/openrsvp/internal/reply"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 	"github.com/yannkr/openrsvp/internal/scheduler"
 	"github.com/yannkr/openrsvp/internal/security"
@@ -62,6 +64,8 @@ type Server struct {
 	securityMw            *security.Middleware
 	uploadsDir            string
 	previewHandler        *preview.Handler
+	replies               *reply.Service // nil when guests cannot answer by email
+	replyHandler          *reply.Handler
 }
 
 // commentEventStoreAdapter adapts event.Service to comment.EventStore.
@@ -981,6 +985,18 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	sched.Register(reminderJob)
 	sched.Register(cleanupJob)
 
+	// Wire up answers by email, if the owner configured a mailbox for them.
+	replyService, mailbox, repliesErr := newReplies(cfg, replyParts{
+		db: db, events: eventService, rsvps: rsvpService, questions: questionService,
+		notify: notifService, organizers: authStore, suppression: suppressionService,
+	}, logger)
+	if replyService != nil {
+		eventService.SetRepliesEnabled(true)
+		cleanupJob.SetEraseReplies(replyService.EraseOld)
+		sched.Register(mailbox)
+	}
+	replyHandler := reply.NewHandler(replyService, mailbox, authMiddleware, reply.OrganizerFromCtx(organizerFromCtx), reply.EventOwnershipChecker(checkEventOwner), logger)
+
 	// Copy invite card when a new series occurrence is generated.
 	seriesService.SetOnCreateOccurrence(func(ctx context.Context, seriesID, occurrenceID string) {
 		events, err := eventStore.FindBySeriesID(ctx, seriesID)
@@ -1070,7 +1086,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		notifHandler:          notifHandler,
 		notifService:          notifService,
 		authService:           authService,
-		setupErr:              setupErr,
+		setupErr:              errors.Join(setupErr, repliesErr),
 		checkEmail:            startupCheck,
 		statsHandler:          statsHandler,
 		suppressionHandler:    suppressionHandler,
@@ -1079,6 +1095,8 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		securityMw:            secMw,
 		uploadsDir:            uploadsDir,
 		previewHandler:        preview.NewHandler(eventStore, rsvpStore, inviteStore, cfg.BaseURL, uploadsDir, logger),
+		replies:               replyService,
+		replyHandler:          replyHandler,
 	}
 
 	router := s.routes()
