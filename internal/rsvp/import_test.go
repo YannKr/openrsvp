@@ -695,3 +695,141 @@ func TestExecuteCSVImport_SkipsInvalidPlusOnes(t *testing.T) {
 	assert.Equal(t, 1, result.Imported)
 	assert.Equal(t, 2, result.Skipped)
 }
+
+// The rows of an import come back from the client, so the checks of the
+// preview must hold for a request that never went through it.
+func TestExecuteCSVImport_ChecksRowsAgain(t *testing.T) {
+	svc, eventSvc, authStore := setupRSVP(t)
+	ctx := context.Background()
+
+	org, err := authStore.CreateOrganizer(ctx, "org@example.com")
+	require.NoError(t, err)
+	ev := createPublishedEvent(t, eventSvc, org.ID)
+
+	result, err := svc.ExecuteCSVImport(ctx, ev.ID, org.ID, CSVImportRequest{Rows: []CSVImportRow{
+		{Name: " \t ", Email: "blank@example.com"},
+		{Name: strings.Repeat("n", maxNameLen+1)},
+		{Name: "Header", Email: "a@example.com\r\nBcc: b@example.com"},
+		{Name: "Not an email", Email: "nobody"},
+		{Name: "Long phone", Phone: strings.Repeat("1", maxPhoneLen+1)},
+		{Name: "Long notes", DietaryNotes: strings.Repeat("n", maxDietaryNotesLen+1)},
+		{Name: "  Ana\x00  Ruiz\n", Email: " ana@example.com ", Phone: "+1 (415) 555-2671"},
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Imported)
+	assert.Equal(t, 6, result.Skipped)
+
+	guests, err := svc.ListByEvent(ctx, ev.ID)
+	require.NoError(t, err)
+	require.Len(t, guests, 1)
+	assert.Equal(t, "Ana Ruiz", guests[0].Name)
+	assert.Equal(t, "ana@example.com", *guests[0].Email)
+	assert.Equal(t, "+14155552671", *guests[0].Phone)
+}
+
+// An event can hold a phone number only once. Without a check the second guest
+// was lost as "failed", with no word on why.
+func TestImport_DuplicatePhone(t *testing.T) {
+	svc, eventSvc, authStore := setupRSVP(t)
+	ctx := context.Background()
+
+	org, err := authStore.CreateOrganizer(ctx, "org@example.com")
+	require.NoError(t, err)
+	ev := createPublishedEvent(t, eventSvc, org.ID)
+
+	csv := "Name,Email,Phone\nAna,ana@example.com,+1 415 555 2671\nBen,ben@example.com,+1 (415) 555-2671\nCy,,-\nDee,,-\n"
+	preview, err := svc.ParseCSVPreview(ctx, ev.ID, org.ID, strings.NewReader(csv))
+	require.NoError(t, err)
+	assert.Equal(t, 3, preview.ValidRows)
+	assert.Equal(t, 1, preview.Duplicates)
+	assert.True(t, preview.Rows[1].Duplicate)
+
+	result, err := svc.ExecuteCSVImport(ctx, ev.ID, org.ID, CSVImportRequest{Rows: preview.Rows})
+	require.NoError(t, err)
+	assert.Equal(t, 3, result.Imported)
+	assert.Equal(t, 1, result.Duplicates)
+	assert.Zero(t, result.Failed)
+}
+
+// A phone number without a country code stays as it is in a CSV file, so the
+// lists that could be imported before can still be imported.
+func TestParseCSVPreview_KeepsNationalPhone(t *testing.T) {
+	svc, eventSvc, authStore := setupRSVP(t)
+	ctx := context.Background()
+
+	org, err := authStore.CreateOrganizer(ctx, "org@example.com")
+	require.NoError(t, err)
+	ev := createPublishedEvent(t, eventSvc, org.ID)
+
+	preview, err := svc.ParseCSVPreview(ctx, ev.ID, org.ID, strings.NewReader("Name,Phone\nAna,(415) 555-2671\n"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, preview.ValidRows)
+	assert.Equal(t, "(415) 555-2671", preview.Rows[0].Phone)
+}
+
+func TestExecuteCSVImport_Manual(t *testing.T) {
+	svc, eventSvc, authStore := setupRSVP(t)
+	ctx := context.Background()
+
+	org, err := authStore.CreateOrganizer(ctx, "org@example.com")
+	require.NoError(t, err)
+	ev := createPublishedEvent(t, eventSvc, org.ID)
+
+	var invited []string
+	svc.SetOnImportInvite(func(_ context.Context, _ string, a *Attendee) (database.TxFunc, error) {
+		if a.Name == "Unlucky" {
+			return nil, errors.New("template broken")
+		}
+		return func(context.Context, database.Tx) error {
+			invited = append(invited, *a.Email)
+			return nil
+		}, nil
+	})
+
+	result, err := svc.ExecuteCSVImport(ctx, ev.ID, org.ID, CSVImportRequest{
+		Source:          "manual",
+		SendInvitations: true,
+		Rows: []CSVImportRow{
+			{Name: "Ana Ruiz", Email: "Ana@Example.com"},
+			{Name: "Ana again", Email: "ana@example.com"},
+			{Name: "Unlucky", Email: "unlucky@example.com"},
+			{Name: "Ben", Phone: "+32 479 12 34 56"},
+			{Name: "Ben again", Phone: "+32479123456"},
+			{Name: "No country code", Phone: "0479 12 34 56"},
+			{Name: "No contact"},
+			{Name: "Cy", Email: "cy@example.com"},
+		},
+	})
+	require.NoError(t, err)
+
+	type outcome struct {
+		status  string
+		invited bool
+	}
+	var got []outcome
+	for _, row := range result.Rows {
+		got = append(got, outcome{row.Status, row.Invited})
+		assert.Equal(t, row.Status == ImportRowAdded, row.Reason == "", "%s: %q", row.Name, row.Reason)
+	}
+	assert.Equal(t, []outcome{
+		{ImportRowAdded, true},
+		{ImportRowDuplicate, false},
+		{ImportRowFailed, false},
+		{ImportRowAdded, false},
+		{ImportRowDuplicate, false},
+		{ImportRowRefused, false},
+		{ImportRowRefused, false},
+		{ImportRowAdded, true},
+	}, got)
+	assert.Contains(t, result.Rows[1].Reason, "Ana Ruiz")
+	assert.Equal(t, []string{"Ana@Example.com", "cy@example.com"}, invited)
+
+	guests, err := svc.ListByEvent(ctx, ev.ID)
+	require.NoError(t, err)
+	require.Len(t, guests, 3)
+	for _, g := range guests {
+		assert.Equal(t, "manual", *g.ImportSource)
+		assert.Equal(t, "pending", g.RSVPStatus)
+		assert.NotEmpty(t, g.RSVPToken)
+	}
+}

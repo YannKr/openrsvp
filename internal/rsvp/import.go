@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
-	"github.com/yannkr/openrsvp/internal/database"
 	"io"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
+
+	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/security"
 )
 
@@ -50,6 +52,33 @@ type CSVPreviewResponse struct {
 type CSVImportRequest struct {
 	Rows            []CSVImportRow `json:"rows"`
 	SendInvitations bool           `json:"sendInvitations"`
+	// Source is "manual" for guests typed in by hand. Anything else means CSV.
+	Source string `json:"source,omitempty"`
+}
+
+// Values of Attendee.ImportSource.
+const (
+	importSourceCSV    = "csv"
+	importSourceManual = "manual"
+)
+
+// Outcomes of one row of an import.
+const (
+	ImportRowAdded     = "added"
+	ImportRowDuplicate = "duplicate"
+	ImportRowRefused   = "refused"
+	ImportRowFailed    = "failed"
+)
+
+// ImportRowResult says what happened to one row of an import, and why when the
+// guest was not added.
+type ImportRowResult struct {
+	Name    string `json:"name"`
+	Email   string `json:"email"`
+	Phone   string `json:"phone"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+	Invited bool   `json:"invited"`
 }
 
 // CSVImportResult contains the outcome of a CSV import operation.
@@ -59,6 +88,8 @@ type CSVImportResult struct {
 	Failed     int `json:"failed"`
 	Duplicates int `json:"duplicates"`
 	Invited    int `json:"invited"`
+	// Rows has the outcome of each requested row, in the same order.
+	Rows []ImportRowResult `json:"rows"`
 }
 
 // SetOnImportInvite registers the function that prepares invitation emails for
@@ -125,16 +156,9 @@ func (s *Service) ParseCSVPreview(ctx context.Context, eventID, organizerID stri
 		return nil, validationErrorf("CSV exceeds maximum of %d rows", maxImportRows)
 	}
 
-	// Fetch existing attendees for duplicate detection.
-	existing, err := s.store.FindByEventID(ctx, eventID)
+	known, err := s.knownContacts(ctx, eventID)
 	if err != nil {
-		return nil, fmt.Errorf("fetch existing attendees: %w", err)
-	}
-	existingEmails := make(map[string]bool, len(existing))
-	for _, a := range existing {
-		if a.Email != nil && *a.Email != "" {
-			existingEmails[strings.ToLower(*a.Email)] = true
-		}
+		return nil, err
 	}
 
 	resp := &CSVPreviewResponse{
@@ -145,82 +169,19 @@ func (s *Service) ParseCSVPreview(ctx context.Context, eventID, organizerID stri
 		row := parseCSVRow(record, colMap)
 		resp.TotalRows++
 
-		// Check for parse errors (e.g., invalid plus_ones).
-		if row.Error != "" {
+		// A row can already have a parse error (e.g., invalid plus_ones).
+		if row.Error == "" {
+			row.Error = row.normalize(false)
+		}
+		switch {
+		case row.Error != "":
 			resp.ErrorRows++
-			resp.Rows = append(resp.Rows, row)
-			continue
-		}
-
-		// Validate name.
-		if row.Name == "" {
-			row.Error = "name is required"
-			resp.ErrorRows++
-			resp.Rows = append(resp.Rows, row)
-			continue
-		}
-
-		if len(row.Name) > maxNameLen {
-			row.Error = fmt.Sprintf("name must be %d characters or less", maxNameLen)
-			resp.ErrorRows++
-			resp.Rows = append(resp.Rows, row)
-			continue
-		}
-
-		// Validate email format if provided.
-		if row.Email != "" {
-			if len(row.Email) > maxEmailLen {
-				row.Error = fmt.Sprintf("email must be %d characters or less", maxEmailLen)
-				resp.ErrorRows++
-				resp.Rows = append(resp.Rows, row)
-				continue
-			}
-			if !security.ValidateEmail(row.Email) {
-				row.Error = "invalid email format"
-				resp.ErrorRows++
-				resp.Rows = append(resp.Rows, row)
-				continue
-			}
-		}
-
-		// Validate phone length if provided.
-		if row.Phone != "" && len(row.Phone) > maxPhoneLen {
-			row.Error = fmt.Sprintf("phone must be %d characters or less", maxPhoneLen)
-			resp.ErrorRows++
-			resp.Rows = append(resp.Rows, row)
-			continue
-		}
-
-		// Validate dietary notes length.
-		if len(row.DietaryNotes) > maxDietaryNotesLen {
-			row.Error = fmt.Sprintf("dietary notes must be %d characters or less", maxDietaryNotesLen)
-			resp.ErrorRows++
-			resp.Rows = append(resp.Rows, row)
-			continue
-		}
-
-		// Validate plus_ones is not negative.
-		if row.PlusOnes < 0 {
-			row.Error = "plus ones must not be negative"
-			resp.ErrorRows++
-			resp.Rows = append(resp.Rows, row)
-			continue
-		}
-		if row.PlusOnes > maxPlusOnes {
-			row.Error = fmt.Sprintf("plus ones must be %d or less", maxPlusOnes)
-			resp.ErrorRows++
-			resp.Rows = append(resp.Rows, row)
-			continue
-		}
-
-		// Check for duplicates by email.
-		if row.Email != "" && existingEmails[strings.ToLower(row.Email)] {
+		case known.match(row) != "":
 			row.Duplicate = true
 			resp.Duplicates++
-		}
-
-		if row.Error == "" && !row.Duplicate {
+		default:
 			resp.ValidRows++
+			known.add(row)
 		}
 
 		resp.Rows = append(resp.Rows, row)
@@ -230,7 +191,8 @@ func (s *Service) ParseCSVPreview(ctx context.Context, eventID, organizerID stri
 }
 
 // ExecuteCSVImport creates attendee records for each valid, non-duplicate row
-// in the import request.
+// in the import request. The rows come from a CSV preview or, with the source
+// "manual", from the organizer who typed them in.
 func (s *Service) ExecuteCSVImport(ctx context.Context, eventID, organizerID string, req CSVImportRequest) (*CSVImportResult, error) {
 	// Verify organizer owns event.
 	ev, err := s.eventService.GetByID(ctx, eventID)
@@ -248,105 +210,189 @@ func (s *Service) ExecuteCSVImport(ctx context.Context, eventID, organizerID str
 		return nil, validationErrorf("event must be published to import guests")
 	}
 
-	// Fetch existing attendees for duplicate detection.
+	known, err := s.knownContacts(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
+
+	manual := req.Source == importSourceManual
+	importSrc := importSourceCSV
+	if manual {
+		importSrc = importSourceManual
+	}
+
+	result := &CSVImportResult{Rows: make([]ImportRowResult, 0, len(req.Rows))}
+
+	// Each row stands on its own: one guest who cannot be stored does not keep
+	// the others out, and the organizer is told the outcome of every row.
+	for _, row := range req.Rows {
+		// The rows come from the client, so the checks of the preview run again.
+		if row.Error == "" {
+			row.Error = row.normalize(manual)
+		}
+
+		outcome := ImportRowResult{Name: row.Name, Email: row.Email, Phone: row.Phone}
+		if row.Error != "" {
+			result.Skipped++
+			outcome.Status, outcome.Reason = ImportRowRefused, row.Error
+		} else if reason := known.match(row); reason != "" {
+			result.Duplicates++
+			outcome.Status, outcome.Reason = ImportRowDuplicate, reason
+		} else if invited, err := s.importGuest(ctx, eventID, importSrc, row, req.SendInvitations); err != nil {
+			s.logger.Error().Err(err).Str("event_id", eventID).Str("source", importSrc).Msg("import: failed to create attendee")
+			result.Failed++
+			outcome.Status, outcome.Reason = ImportRowFailed, "could not be saved, please try again"
+		} else {
+			result.Imported++
+			outcome.Status, outcome.Invited = ImportRowAdded, invited
+			if invited {
+				result.Invited++
+			}
+			known.add(row)
+		}
+		result.Rows = append(result.Rows, outcome)
+	}
+
+	return result, nil
+}
+
+// importGuest stores one checked row as a pending attendee. It reports whether
+// an invitation was queued with it.
+func (s *Service) importGuest(ctx context.Context, eventID, source string, row CSVImportRow, invite bool) (bool, error) {
+	rsvpToken, err := generateBase62Token(12)
+	if err != nil {
+		return false, fmt.Errorf("generate rsvp token: %w", err)
+	}
+
+	attendee := &Attendee{
+		ID:            uuid.Must(uuid.NewV7()).String(),
+		EventID:       eventID,
+		Name:          row.Name,
+		RSVPStatus:    "pending",
+		RSVPToken:     rsvpToken,
+		ContactMethod: "email",
+		DietaryNotes:  row.DietaryNotes,
+		PlusOnes:      row.PlusOnes,
+		ImportSource:  &source,
+	}
+	if row.Email != "" {
+		attendee.Email = &row.Email
+	}
+	if row.Phone != "" {
+		attendee.Phone = &row.Phone
+	}
+
+	// The invitation is stored together with the guest. A guest who was
+	// imported without one would be a duplicate next time and never get it.
+	var invitation database.TxFunc
+	if invite && row.Email != "" {
+		invitation, err = s.prepareEmail(ctx, s.onImportInvite, eventID, attendee)
+		if err != nil {
+			return false, fmt.Errorf("prepare invitation: %w", err)
+		}
+	}
+
+	if err := s.store.CreateWith(ctx, attendee, invitation); err != nil {
+		return false, err
+	}
+	return invitation != nil, nil
+}
+
+// normalize cleans the row up in place and returns why it cannot be imported,
+// or "" when it can. A guest typed in by hand needs an email or a phone number
+// that works, because the organizer is there to correct it. A CSV file may hold
+// guests with only a name, and phone numbers without a country code.
+func (row *CSVImportRow) normalize(manual bool) string {
+	row.Name = strings.Join(strings.Fields(stripControl(row.Name)), " ")
+	row.Email = strings.TrimSpace(row.Email)
+	row.Phone = strings.TrimSpace(stripControl(row.Phone))
+	row.DietaryNotes = strings.TrimSpace(stripControl(row.DietaryNotes))
+	// Every other way to store a phone number keeps it as bare E.164.
+	// What is left as empty was only a placeholder such as "-".
+	if phone := security.NormalizePhone(row.Phone); manual || phone == "" || security.ValidatePhone(phone) {
+		row.Phone = phone
+	}
+
+	switch {
+	case row.Name == "":
+		return "name is required"
+	case len(row.Name) > maxNameLen:
+		return fmt.Sprintf("name must be %d characters or less", maxNameLen)
+	case len(row.Email) > maxEmailLen:
+		return fmt.Sprintf("email must be %d characters or less", maxEmailLen)
+	case row.Email != "" && !security.ValidateEmail(row.Email):
+		return "invalid email format"
+	case len(row.Phone) > maxPhoneLen:
+		return fmt.Sprintf("phone must be %d characters or less", maxPhoneLen)
+	case manual && row.Phone != "" && !security.ValidatePhone(row.Phone):
+		return "invalid phone format: include the country code (e.g. +14155552671)"
+	case manual && row.Email == "" && row.Phone == "":
+		return "an email or a phone number is required"
+	case len(row.DietaryNotes) > maxDietaryNotesLen:
+		return fmt.Sprintf("dietary notes must be %d characters or less", maxDietaryNotesLen)
+	case row.PlusOnes < 0:
+		return "plus ones must not be negative"
+	case row.PlusOnes > maxPlusOnes:
+		return fmt.Sprintf("plus ones must be %d or less", maxPlusOnes)
+	}
+	return ""
+}
+
+// stripControl removes control characters other than line breaks and tabs. They
+// are never visible to the organizer, and PostgreSQL refuses to store a NUL.
+func stripControl(v string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return -1
+		}
+		return r
+	}, v)
+}
+
+// contacts maps the email addresses and phone numbers on a guest list to the
+// guest's name. An event can hold each address and each number only once.
+type contacts struct {
+	emails, phones map[string]string
+}
+
+// knownContacts returns the contacts of everyone on the guest list.
+func (s *Service) knownContacts(ctx context.Context, eventID string) (*contacts, error) {
 	existing, err := s.store.FindByEventID(ctx, eventID)
 	if err != nil {
 		return nil, fmt.Errorf("fetch existing attendees: %w", err)
 	}
-	existingEmails := make(map[string]bool, len(existing))
+	known := &contacts{emails: map[string]string{}, phones: map[string]string{}}
 	for _, a := range existing {
-		if a.Email != nil && *a.Email != "" {
-			existingEmails[strings.ToLower(*a.Email)] = true
+		row := CSVImportRow{Name: a.Name}
+		if a.Email != nil {
+			row.Email = *a.Email
 		}
+		if a.Phone != nil {
+			row.Phone = *a.Phone
+		}
+		known.add(row)
 	}
+	return known, nil
+}
 
-	result := &CSVImportResult{}
-
-	for _, row := range req.Rows {
-		// Skip rows with errors.
-		if row.Error != "" {
-			result.Skipped++
-			continue
-		}
-
-		// Validate name.
-		if row.Name == "" {
-			result.Skipped++
-			continue
-		}
-
-		// The rows come back from the client, so check plus ones again.
-		if row.PlusOnes < 0 || row.PlusOnes > maxPlusOnes {
-			result.Skipped++
-			continue
-		}
-
-		// Skip duplicates by email.
-		if row.Email != "" && existingEmails[strings.ToLower(row.Email)] {
-			result.Duplicates++
-			continue
-		}
-
-		// Generate RSVP token.
-		rsvpToken, err := generateBase62Token(12)
-		if err != nil {
-			s.logger.Error().Err(err).Str("name", row.Name).Msg("csv import: failed to generate rsvp token")
-			result.Failed++
-			continue
-		}
-
-		attendee := &Attendee{
-			ID:            uuid.Must(uuid.NewV7()).String(),
-			EventID:       eventID,
-			Name:          row.Name,
-			RSVPStatus:    "pending",
-			RSVPToken:     rsvpToken,
-			ContactMethod: "email",
-			DietaryNotes:  row.DietaryNotes,
-			PlusOnes:      row.PlusOnes,
-		}
-
-		importSrc := "csv"
-		attendee.ImportSource = &importSrc
-
-		if row.Email != "" {
-			email := row.Email
-			attendee.Email = &email
-		}
-		if row.Phone != "" {
-			phone := row.Phone
-			attendee.Phone = &phone
-		}
-
-		// The invitation is stored together with the guest. A guest who was
-		// imported without one would be a duplicate next time and never get it.
-		var invitation database.TxFunc
-		if req.SendInvitations && row.Email != "" {
-			invitation, err = s.prepareEmail(ctx, s.onImportInvite, eventID, attendee)
-			if err != nil {
-				return nil, fmt.Errorf("prepare invitation: %w", err)
-			}
-		}
-
-		if err := s.store.CreateWith(ctx, attendee, invitation); err != nil {
-			s.logger.Error().Err(err).Str("name", row.Name).Msg("csv import: failed to create attendee")
-			result.Failed++
-			continue
-		}
-
-		result.Imported++
-
-		// Track newly added emails to detect duplicates within the same import batch.
-		if row.Email != "" {
-			existingEmails[strings.ToLower(row.Email)] = true
-		}
-
-		if invitation != nil {
-			result.Invited++
-		}
+func (c *contacts) add(row CSVImportRow) {
+	if row.Email != "" {
+		c.emails[strings.ToLower(row.Email)] = row.Name
 	}
+	if row.Phone != "" {
+		c.phones[security.NormalizePhone(row.Phone)] = row.Name
+	}
+}
 
-	return result, nil
+// match returns why the row is a duplicate, or "" when it is not.
+func (c *contacts) match(row CSVImportRow) string {
+	if name, ok := c.emails[strings.ToLower(row.Email)]; ok && row.Email != "" {
+		return fmt.Sprintf("%s is already on the guest list (%s)", row.Email, name)
+	}
+	if name, ok := c.phones[security.NormalizePhone(row.Phone)]; ok && row.Phone != "" {
+		return fmt.Sprintf("%s is already on the guest list (%s)", row.Phone, name)
+	}
+	return ""
 }
 
 // mapColumns maps canonical column names to their index in the CSV header.
