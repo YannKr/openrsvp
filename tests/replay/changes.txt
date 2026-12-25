@@ -38,7 +38,7 @@ The account export includes all answers
 The setup of a new instance is recorded
     rows of instance_config: *
 
-A required answer is asked for even when a guest sends no answers at all
+A required answer is asked for even when a guest sends an empty list of answers
     stop: P* /api/v1/rsvp/public/*: json.error added
 
 Guests who cannot come need not answer required questions
@@ -53,3 +53,11 @@ When a party gets smaller, the next guests on the waitlist move up
 Nobody moves up from the waitlist by themselves after the event has started
     stop: GET /api/v1/rsvp/public/token/{token}: json.data.waitlistPosition added
     stop: GET /api/v1/rsvp/event/{id}/stats: json.data.waitlisted changed
+
+Hosts see what each guest answered in the guest list
+    GET /api/v1/rsvp/event/{id}: json.data[].answers* added
+    GET /api/v1/rsvp/event/{id}: json.data[] entries added
+
+Hosts can plan who sits where
+    rows of seating_plans: new
+    GET /api/v1/auth/me/export: json.seatingPlans added
