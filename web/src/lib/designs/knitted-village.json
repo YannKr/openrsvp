@@ -1,0 +1,144 @@
+{
+  "id": "knitted-village",
+  "name": "Knitted village",
+  "occasions": [
+    "holiday",
+    "dinner",
+    "housewarming",
+    "any"
+  ],
+  "words": [
+    "winter",
+    "holiday",
+    "christmas",
+    "hanukkah",
+    "kwanzaa",
+    "solstice",
+    "yule",
+    "new year",
+    "diwali",
+    "december",
+    "season",
+    "snow",
+    "snowflake",
+    "village",
+    "window",
+    "light",
+    "candle",
+    "knit",
+    "knitting",
+    "sweater",
+    "yarn",
+    "wool",
+    "cozy",
+    "open house",
+    "robin",
+    "navidad",
+    "fiestas",
+    "invierno",
+    "noël",
+    "hiver",
+    "fêtes",
+    "weihnachten",
+    "advent",
+    "winterfest",
+    "strick",
+    "ugly sweater"
+  ],
+  "look": "A knitted picture still on its needle: a snowy street at night with every window lit, and a robin looking on.",
+  "colorways": [
+    {
+      "name": "Midnight wool",
+      "d": [
+        "#1E3550",
+        "#FBF4E4",
+        "#C9473C",
+        "#F6BC45",
+        "#4F9280",
+        "#E3CDAE"
+      ],
+      "ink": "#FBF4E4",
+      "accent": "#F6BC45",
+      "paper": "#1E3550"
+    },
+    {
+      "name": "Cranberry",
+      "d": [
+        "#7A1E2E",
+        "#FFF3E4",
+        "#2F6A74",
+        "#F5BE55",
+        "#D98A6A",
+        "#DDD5C6"
+      ],
+      "ink": "#FFF3E4",
+      "accent": "#F9CB6E",
+      "paper": "#7A1E2E"
+    },
+    {
+      "name": "Pine and berry",
+      "d": [
+        "#1E4A3C",
+        "#FAF4E3",
+        "#CB4B3E",
+        "#F3C04D",
+        "#7AA7B4",
+        "#CDB79A"
+      ],
+      "ink": "#FAF4E3",
+      "accent": "#F5C75C",
+      "paper": "#1E4A3C"
+    },
+    {
+      "name": "First frost",
+      "d": [
+        "#3A6390",
+        "#FFFFFF",
+        "#E8806A",
+        "#FFD978",
+        "#23466B",
+        "#E6E3E8"
+      ],
+      "ink": "#FFFFFF",
+      "accent": "#FFE08E",
+      "paper": "#3A6390"
+    }
+  ],
+  "text": {
+    "box": [
+      50,
+      190,
+      400,
+      230
+    ],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "caveat",
+      "weight": 700,
+      "case": "none",
+      "max": 30
+    },
+    "title": {
+      "font": "baloo",
+      "weight": 700,
+      "case": "none",
+      "max": 50
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 17
+    }
+  },
+  "wide": {
+    "box": [
+      84,
+      136,
+      480,
+      340
+    ],
+    "align": "center"
+  }
+}
