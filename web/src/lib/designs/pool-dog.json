@@ -1,0 +1,146 @@
+{
+  "id": "pool-dog",
+  "name": "Top dog pool",
+  "occasions": [
+    "pool",
+    "birthday",
+    "kids-birthday",
+    "bbq",
+    "any"
+  ],
+  "words": [
+    "pool party",
+    "pool",
+    "swim",
+    "swimming",
+    "summer",
+    "splash",
+    "water",
+    "dog",
+    "puppy",
+    "float",
+    "raft",
+    "lilo",
+    "beach",
+    "beach ball",
+    "duck",
+    "sunglasses",
+    "towel",
+    "sun",
+    "hot",
+    "vacation",
+    "july",
+    "august",
+    "lake",
+    "cool",
+    "piscina",
+    "verano",
+    "fiesta en la piscina",
+    "perro",
+    "piscine",
+    "été",
+    "baignade",
+    "chien",
+    "schwimmbad",
+    "sommer",
+    "poolparty",
+    "hund",
+    "baden"
+  ],
+  "look": "Seen from above, a dog in mirrored sunglasses lies under a beach towel on the best float in the pool while the swimmers go round him.",
+  "colorways": [
+    {
+      "name": "Lagoon",
+      "d": [
+        "#0E8FB4",
+        "#7FE0E2",
+        "#F2527A",
+        "#FFC73B",
+        "#12395B",
+        "#FFF8E8"
+      ],
+      "ink": "#12395B",
+      "accent": "#D22F5C",
+      "paper": "#FFF8E8"
+    },
+    {
+      "name": "Palm court",
+      "d": [
+        "#17998C",
+        "#A5EBCB",
+        "#F47A3A",
+        "#FFD166",
+        "#17403F",
+        "#FFFBEF"
+      ],
+      "ink": "#17403F",
+      "accent": "#C94F14",
+      "paper": "#FFFBEF"
+    },
+    {
+      "name": "Bubblegum",
+      "d": [
+        "#6D7BE0",
+        "#C7D8FF",
+        "#FF7DB0",
+        "#FFD84D",
+        "#33246B",
+        "#FFF6FA"
+      ],
+      "ink": "#33246B",
+      "accent": "#CF2F78",
+      "paper": "#FFF6FA"
+    },
+    {
+      "name": "Night swim",
+      "d": [
+        "#17337A",
+        "#3F8FD6",
+        "#23B5A6",
+        "#FF9A4D",
+        "#101B45",
+        "#F3F6FF"
+      ],
+      "ink": "#101B45",
+      "accent": "#0C7F78",
+      "paper": "#F3F6FF"
+    }
+  ],
+  "text": {
+    "box": [
+      100,
+      324,
+      300,
+      252
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "lobster-two",
+      "weight": 700,
+      "case": "none",
+      "max": 27
+    },
+    "title": {
+      "font": "baloo",
+      "weight": 800,
+      "case": "none",
+      "max": 46
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 16
+    }
+  },
+  "wide": {
+    "box": [
+      250,
+      272,
+      700,
+      346
+    ],
+    "align": "center"
+  }
+}

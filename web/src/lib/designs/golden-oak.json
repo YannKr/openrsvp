@@ -1,0 +1,148 @@
+{
+  "id": "golden-oak",
+  "name": "Golden oak",
+  "occasions": [
+    "retirement",
+    "anniversary",
+    "reunion",
+    "birthday",
+    "dinner",
+    "any"
+  ],
+  "words": [
+    "retirement",
+    "retire",
+    "farewell",
+    "thank you",
+    "anniversary",
+    "golden wedding",
+    "silver wedding",
+    "fiftieth",
+    "years together",
+    "oak",
+    "tree",
+    "river",
+    "boat",
+    "sun",
+    "sunset",
+    "stained glass",
+    "window",
+    "family reunion",
+    "grandparent",
+    "celebration of life",
+    "church",
+    "autumn",
+    "jubilación",
+    "aniversario",
+    "bodas de oro",
+    "despedida",
+    "retraite",
+    "anniversaire de mariage",
+    "noces d’or",
+    "départ",
+    "ruhestand",
+    "abschied",
+    "goldene hochzeit",
+    "jubiläum"
+  ],
+  "quiet": "Silver morning",
+  "neutral": true,
+  "look": "A stained-glass window: a low golden sun over a river, an old oak reaching across it, and a rowing boat resting on the water.",
+  "colorways": [
+    {
+      "name": "Golden hour",
+      "d": [
+        "#4A5F9E",
+        "#EE8B3A",
+        "#FFE7AE",
+        "#4E8B4A",
+        "#2F7F8E",
+        "#1F1A22"
+      ],
+      "ink": "#2A1E1A",
+      "accent": "#9A3E12",
+      "paper": "#FFE7AE"
+    },
+    {
+      "name": "Silver morning",
+      "d": [
+        "#7F93AE",
+        "#B9C6CE",
+        "#F6F3E6",
+        "#6E958A",
+        "#4C7C96",
+        "#232A33"
+      ],
+      "ink": "#232A33",
+      "accent": "#3A6480",
+      "paper": "#F6F3E6"
+    },
+    {
+      "name": "Ruby autumn",
+      "d": [
+        "#6E3F6B",
+        "#DD6452",
+        "#FFE2CB",
+        "#C48A2C",
+        "#3F6683",
+        "#2A1420"
+      ],
+      "ink": "#3A1626",
+      "accent": "#A8283A",
+      "paper": "#FFE2CB"
+    },
+    {
+      "name": "Moonlit river",
+      "d": [
+        "#22356B",
+        "#6480BE",
+        "#F3ECCF",
+        "#2F7A6B",
+        "#2A5484",
+        "#0F1428"
+      ],
+      "ink": "#1A2347",
+      "accent": "#3A56A0",
+      "paper": "#F3ECCF"
+    }
+  ],
+  "text": {
+    "box": [
+      82,
+      172,
+      292,
+      214
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "cormorant",
+      "weight": 700,
+      "case": "none",
+      "max": 22,
+      "italic": true
+    },
+    "title": {
+      "font": "cormorant",
+      "weight": 700,
+      "case": "none",
+      "max": 50,
+      "spacing": -0.01
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 15
+    }
+  },
+  "wide": {
+    "box": [
+      148,
+      122,
+      404,
+      336
+    ],
+    "align": "center"
+  }
+}

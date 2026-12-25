@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog"
 
+	"github.com/yannkr/openrsvp/internal/designs"
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/invite"
 	"github.com/yannkr/openrsvp/internal/notification/templates"
@@ -80,6 +81,7 @@ func (h *Handler) Mount(r chi.Router, page []byte, limit func(http.Handler) http
 		both(r, "/r/{rsvpToken}"+end, h.rsvpPage(s))
 	}
 	both(r.With(limit), "/i/{shareToken}/card.png", h.picture)
+	both(r.With(limit), "/i/{shareToken}/card.jpg", h.picture)
 }
 
 // party is what a preview shows of a published event. It holds nothing about
@@ -92,6 +94,15 @@ type party struct {
 	card       Card
 	upload     string // File name of the background image.
 	version    string // Identifies the picture's content.
+}
+
+// file returns the name and type of the card's picture. A painted scene is
+// much smaller as a JPEG.
+func (p *party) file() (name, mime string) {
+	if designs.Find(p.card.Template) != nil {
+		return "card.jpg", "image/jpeg"
+	}
+	return "card.png", "image/png"
 }
 
 // load collects the public facts of an event. It returns nil for an event the
@@ -120,7 +131,16 @@ func (h *Handler) load(ctx context.Context, ev *event.Event) (*party, error) {
 		Plain: withoutDecorations(design.CustomData),
 	}
 	stamp := ""
-	if name := uploadName(design.CustomData); name != "" {
+	if d := designs.Find(design.TemplateID); d != nil {
+		// It has colours of its own, and a title that may differ from the event's.
+		stamp = d.Source
+		p.card.Primary, p.card.Secondary, p.card.Plain = "", "", false
+		var title string
+		p.card.Colorway, title = designChoices(design.CustomData)
+		if title = oneLine(title, 200); title != "" {
+			p.card.Title = title
+		}
+	} else if name := uploadName(design.CustomData); name != "" {
 		if stamp = statUpload(h.uploadsDir, name); stamp != "" {
 			p.upload = name
 		}
@@ -148,6 +168,7 @@ func validToken(token string) bool {
 }
 
 func (h *Handler) meta(p *party, pageURL, pageTitle string) meta {
+	file, mime := p.file()
 	desc := p.when
 	if p.place != "" {
 		desc += " · " + p.place
@@ -157,7 +178,8 @@ func (h *Handler) meta(p *party, pageURL, pageTitle string) meta {
 		title:       p.title,
 		description: desc,
 		url:         h.baseURL + pageURL,
-		image:       h.baseURL + "/i/" + url.PathEscape(p.shareToken) + "/card.png?v=" + p.version,
+		image:       h.baseURL + "/i/" + url.PathEscape(p.shareToken) + "/" + file + "?v=" + p.version,
+		imageType:   mime,
 		imageAlt:    "Invitation card for " + p.title,
 	}
 }
@@ -278,9 +300,9 @@ func (h *Handler) picture(w http.ResponseWriter, r *http.Request) {
 
 	// An app that already has this picture needs no drawing.
 	etag := `"` + p.version + `"`
-	var png []byte
+	var data []byte
 	if !strings.Contains(r.Header.Get("If-None-Match"), etag) {
-		png, err = h.pictures.get(r.Context(), p.version, func() ([]byte, error) { return h.drawCard(p.card, p.upload) })
+		data, err = h.pictures.get(r.Context(), p.version, func() ([]byte, error) { return h.drawCard(p.card, p.upload) })
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				return
@@ -291,7 +313,9 @@ func (h *Handler) picture(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.Header().Set("Content-Type", "image/png")
+	// The type of the card as it is now, also at the address of an older one.
+	_, mime := p.file()
+	w.Header().Set("Content-Type", mime)
 	w.Header().Set("ETag", etag)
 	if r.URL.Query().Get("v") == p.version {
 		// A day, not forever: an organizer may cancel or delete the event.
@@ -299,5 +323,5 @@ func (h *Handler) picture(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
-	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(png))
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }

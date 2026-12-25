@@ -1,0 +1,149 @@
+{
+  "id": "cocktail-hour",
+  "name": "Cocktail hour",
+  "occasions": [
+    "birthday",
+    "dinner",
+    "engagement",
+    "housewarming",
+    "pool",
+    "fundraiser",
+    "reunion",
+    "any"
+  ],
+  "words": [
+    "cocktail",
+    "drink",
+    "bar",
+    "happy hour",
+    "aperitif",
+    "aperitivo",
+    "martini",
+    "spritz",
+    "margarita",
+    "mocktail",
+    "mixer",
+    "summer",
+    "sixties",
+    "retro",
+    "mid century",
+    "pool",
+    "orange",
+    "glass",
+    "party",
+    "adult",
+    "evening",
+    "terrace",
+    "rooftop",
+    "bachelorette",
+    "work party",
+    "cóctel",
+    "copa",
+    "verano",
+    "apéro",
+    "boisson",
+    "été",
+    "getränk",
+    "sommer",
+    "umtrunk",
+    "sundowner"
+  ],
+  "look": "A giant cocktail glass is the swimming pool: a diver leaps from the straw past an orange-slice sun, and a woman in a big hat floats on a slice of lime.",
+  "colorways": [
+    {
+      "name": "Tangerine",
+      "d": [
+        "#EE6A5B",
+        "#F28C1E",
+        "#FBC23C",
+        "#1C8C86",
+        "#4A1537",
+        "#FFF3DC"
+      ],
+      "ink": "#4A1537",
+      "accent": "#A32222",
+      "paper": "#FBC23C"
+    },
+    {
+      "name": "Lagoon",
+      "d": [
+        "#1F8F94",
+        "#F0803C",
+        "#FFD9C2",
+        "#D94A6A",
+        "#16344A",
+        "#FFF6E6"
+      ],
+      "ink": "#16344A",
+      "accent": "#B8324F",
+      "paper": "#FFD9C2"
+    },
+    {
+      "name": "Midnight lounge",
+      "d": [
+        "#25235A",
+        "#F39A2B",
+        "#F4796B",
+        "#2FA39A",
+        "#1B1238",
+        "#FFEFD9"
+      ],
+      "ink": "#1B1238",
+      "accent": "#5B1030",
+      "paper": "#F4796B"
+    },
+    {
+      "name": "Avocado",
+      "d": [
+        "#8A9A3B",
+        "#EE8A2C",
+        "#F6E7B4",
+        "#C9512B",
+        "#33371A",
+        "#FFF8E4"
+      ],
+      "ink": "#33371A",
+      "accent": "#A83E1C",
+      "paper": "#F6E7B4"
+    }
+  ],
+  "text": {
+    "box": [
+      104,
+      350,
+      292,
+      270
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "lobster-two",
+      "weight": 700,
+      "case": "none",
+      "max": 25,
+      "italic": true
+    },
+    "title": {
+      "font": "jakarta",
+      "weight": 800,
+      "case": "none",
+      "max": 50,
+      "spacing": -0.02
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 16.5
+    }
+  },
+  "wide": {
+    "box": [
+      640,
+      80,
+      480,
+      470
+    ],
+    "align": "center"
+  }
+}

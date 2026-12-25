@@ -19,19 +19,20 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yannkr/openrsvp/internal/auth"
+	"github.com/yannkr/openrsvp/internal/designs"
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/testutil"
 )
 
 // TestIntegration_AllTemplatesRenderableE2E verifies the full lifecycle:
-//   - All 10 templates are available via the API
+//   - All templates are available via the API
 //   - Each template can be saved to an invite card
 //   - An image can be uploaded and referenced in customData
 //   - Saving a new image cleans up the old one on disk
 //   - The public preview endpoint returns the correct data
 //
 // This replaces the manual test plan steps:
-//   "start dev, log in, open invite designer, test all 10 templates,
+//   "start dev, log in, open invite designer, test all templates,
 //    upload image, verify it shows in preview and public invite page"
 func TestIntegration_AllTemplatesRenderableE2E(t *testing.T) {
 	db := testutil.NewTestDB(t)
@@ -61,20 +62,20 @@ func TestIntegration_AllTemplatesRenderableE2E(t *testing.T) {
 	handler := NewHandler(svc, authMW, inviteOrgFromCtx(), uploadsDir, makeCheckEventOwner(eventSvc), zerolog.Nop())
 	router := handler.Routes()
 
-	// ── Step 1: Verify all 10 templates are listed ──
-	t.Run("list_all_10_templates", func(t *testing.T) {
+	// ── Step 1: Verify all templates are listed ──
+	t.Run("list_all_templates", func(t *testing.T) {
 		rr := testutil.DoRequest(t, router, "GET", "/templates", nil)
 		assert.Equal(t, http.StatusOK, rr.Code)
 
 		body := testutil.ParseJSON(t, rr)
 		data := body["data"].([]any)
-		assert.Len(t, data, 10, "should have exactly 10 templates")
+		require.Len(t, data, 10+len(designs.All()))
 
 		expectedIDs := []string{
 			"balloon-party", "confetti", "unicorn-magic", "superhero", "garden-picnic",
 			"elegant-affair", "clean-minimal", "tropical-vibes", "vintage-retro", "chalkboard",
 		}
-		for i, tmpl := range data {
+		for i, tmpl := range data[:10] {
 			m := tmpl.(map[string]any)
 			assert.Equal(t, expectedIDs[i], m["id"], "template %d should be %s", i, expectedIDs[i])
 			assert.NotEmpty(t, m["name"], "template %s should have a name", expectedIDs[i])
@@ -86,6 +87,9 @@ func TestIntegration_AllTemplatesRenderableE2E(t *testing.T) {
 	allTemplates := []string{
 		"balloon-party", "confetti", "unicorn-magic", "superhero", "garden-picnic",
 		"elegant-affair", "clean-minimal", "tropical-vibes", "vintage-retro", "chalkboard",
+	}
+	for _, d := range designs.All() {
+		allTemplates = append(allTemplates, d.ID)
 	}
 	for _, tmplID := range allTemplates {
 		t.Run("save_template_"+tmplID, func(t *testing.T) {

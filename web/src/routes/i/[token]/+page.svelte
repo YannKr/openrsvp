@@ -331,6 +331,7 @@
 		<!-- Invite Card -->
 		<div class="w-full max-w-lg mb-8 sm:mb-10">
 			<InviteCardPreview
+				opening={token}
 				templateId={inviteData.templateId}
 				heading={inviteData.heading}
 				body={inviteData.body}

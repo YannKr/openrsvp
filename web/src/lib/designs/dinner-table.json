@@ -1,0 +1,146 @@
+{
+  "id": "dinner-table",
+  "name": "Supper from above",
+  "occasions": [
+    "dinner",
+    "birthday",
+    "engagement",
+    "anniversary",
+    "holiday",
+    "housewarming",
+    "any"
+  ],
+  "words": [
+    "dinner",
+    "dinner party",
+    "supper",
+    "table",
+    "feast",
+    "food",
+    "fish",
+    "wine",
+    "candle",
+    "bread",
+    "lemon",
+    "olive",
+    "cooking",
+    "chef",
+    "potluck",
+    "foodie",
+    "restaurant",
+    "tasting",
+    "friend",
+    "mediterranean",
+    "italian",
+    "rehearsal dinner",
+    "cena",
+    "comida",
+    "mesa",
+    "vino",
+    "dîner",
+    "repas",
+    "vin",
+    "abendessen",
+    "essen",
+    "wein",
+    "tisch"
+  ],
+  "look": "A supper table seen from above in low evening light: a baked fish on a painted platter, wine, bread and olives, and long shadows that draw the bottle and the glasses on the cloth.",
+  "colorways": [
+    {
+      "name": "Brick",
+      "d": [
+        "#A63425",
+        "#D9694A",
+        "#FBF1DE",
+        "#2C6E73",
+        "#F0B23E",
+        "#FFF3DF"
+      ],
+      "ink": "#FFF3DF",
+      "accent": "#FFD27A",
+      "paper": "#A63425"
+    },
+    {
+      "name": "Linen and blue",
+      "d": [
+        "#EFE3CB",
+        "#C6A67E",
+        "#FFFFFF",
+        "#2D5E95",
+        "#F0B23E",
+        "#FFFDF6"
+      ],
+      "ink": "#33241F",
+      "accent": "#A53C26",
+      "paper": "#EFE3CB"
+    },
+    {
+      "name": "Olive grove",
+      "d": [
+        "#46552F",
+        "#8A9A58",
+        "#FBF3E0",
+        "#A9482B",
+        "#F0B23E",
+        "#FFF6E0"
+      ],
+      "ink": "#FFF6E0",
+      "accent": "#F4CC74",
+      "paper": "#46552F"
+    },
+    {
+      "name": "Indigo evening",
+      "d": [
+        "#26395F",
+        "#5877AC",
+        "#F8F1E4",
+        "#B9502F",
+        "#F0B23E",
+        "#FFF4E2"
+      ],
+      "ink": "#FFF4E2",
+      "accent": "#F6C878",
+      "paper": "#26395F"
+    }
+  ],
+  "text": {
+    "box": [
+      44,
+      42,
+      412,
+      236
+    ],
+    "align": "left",
+    "paper": true,
+    "heading": {
+      "font": "playfair",
+      "weight": 500,
+      "case": "none",
+      "max": 23,
+      "italic": true
+    },
+    "title": {
+      "font": "playfair",
+      "weight": 800,
+      "case": "none",
+      "max": 56,
+      "spacing": -0.015
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 17
+    }
+  },
+  "wide": {
+    "box": [
+      64,
+      90,
+      470,
+      450
+    ],
+    "align": "left"
+  }
+}
