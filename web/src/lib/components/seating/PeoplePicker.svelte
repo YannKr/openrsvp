@@ -6,10 +6,12 @@
 		picked: string[];
 		/** People who cannot be picked now. */
 		without?: string[];
+		/** How many can be picked. */
+		limit?: number;
 		id: string;
 	}
 
-	let { guests, picked = $bindable(), without = [], id }: Props = $props();
+	let { guests, picked = $bindable(), without = [], limit = 50, id }: Props = $props();
 
 	let search = $state('');
 	const most = 60;
@@ -40,7 +42,7 @@
 	{#each found.slice(0, most) as guest (guest.id)}
 		<li>
 			<label class="flex min-h-11 cursor-pointer items-center gap-3 px-1 py-1.5">
-				<input type="checkbox" checked={picked.includes(guest.id)} onchange={() => toggle(guest.id)} class="h-5 w-5 rounded border-neutral-300 text-primary focus:ring-primary/40" />
+				<input type="checkbox" checked={picked.includes(guest.id)} disabled={picked.length >= limit && !picked.includes(guest.id)} onchange={() => toggle(guest.id)} class="h-5 w-5 rounded border-neutral-300 text-primary focus:ring-primary/40" />
 				<span class="min-w-0 text-sm text-neutral-900 break-words">
 					{guest.name}{#if guest.name !== guest.partyName}<span class="text-neutral-500">&nbsp;with {guest.partyName}</span>{/if}
 				</span>
@@ -49,6 +51,9 @@
 	{:else}
 		<li class="py-4 text-center text-sm text-neutral-500">Nobody found.</li>
 	{/each}
+	{#if picked.length >= limit}
+		<li class="py-2 text-center text-xs text-neutral-600">{limit} people is the most for one wish.</li>
+	{/if}
 	{#if found.length > most}
 		<li class="py-2 text-center text-xs text-neutral-500">{found.length - most} more. Type a name to find them.</li>
 	{/if}

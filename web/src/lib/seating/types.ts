@@ -49,6 +49,8 @@ export interface Guest {
 	name: string;
 	party: string;
 	partyName: string;
+	/** The first of the party, who speaks for all. */
+	replied: boolean;
 	child: boolean;
 	dietaryNotes: string;
 	status: string;
@@ -58,10 +60,12 @@ export interface Guest {
 export interface Question {
 	id: string;
 	label: string;
+	/** Otherwise there is one answer for the party, from the guest who replied. */
+	perPerson: boolean;
 }
 
 export interface Issue {
-	kind: 'unseated' | 'crowded' | 'apart' | 'split' | 'accessible' | 'together' | 'front' | 'children';
+	kind: 'unseated' | 'crowded' | 'apart' | 'split' | 'accessible' | 'together' | 'front' | 'grownups' | 'children';
 	text: string;
 	reason?: string;
 	people: string[];

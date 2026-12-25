@@ -1,4 +1,4 @@
-import type { Guest, Need, Plan, Rule, SeatingTable, Shape } from './types.js';
+import type { Guest, Need, Plan, Question, Rule, SeatingTable, Shape } from './types.js';
 
 // Changes to a plan. Each returns a new plan and leaves the old one alone, so
 // that undo only has to go back to it.
@@ -158,6 +158,11 @@ export function seatSpots(shape: Shape, seats: number, w: number, h: number, gap
 export function listNames(names: string[], most = 3): string {
 	const shown = names.length > most + 1 ? [...names.slice(0, most), `${names.length - most} others`] : names;
 	return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
+}
+
+/** A question for a list: whose answer it is must be plain to the caterer. */
+export function questionLabel(question: Question): string {
+	return question.perPerson ? question.label : `${question.label} (for the party)`;
 }
 
 /** Guests in groups of one party each, in the order of the list. */

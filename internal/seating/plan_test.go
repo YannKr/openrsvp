@@ -40,7 +40,7 @@ func suggest(t *testing.T, plan *Plan, guests []Guest, repair bool) *Suggestion 
 	t.Helper()
 	require.NoError(t, plan.check())
 	plan.tidy(guests)
-	s, err := plan.suggest(context.Background(), guests, repair, nil)
+	s, err := plan.suggest(context.Background(), guests, repair, &effort{rounds: 10, steps: 2000})
 	require.NoError(t, err)
 	return s
 }
@@ -193,6 +193,52 @@ func TestHostMayCrowdATableOrDivideAParty(t *testing.T) {
 	assert.Equal(t, "Table 1 has 2 people for 1 places.", s.Issues[0].Text)
 }
 
+// A plan is silent about a divided party only when the host divided it.
+func TestSplitByHandAndByAccident(t *testing.T) {
+	guests := party("a", "Anna", "Ben", "*Tom")
+	at := func(table string, fixed bool) Place { return Place{Table: table, Fixed: fixed} }
+	for name, tc := range map[string]struct {
+		places []Place
+		kinds  []string
+	}{
+		"a child joins a party seated by hand":   {[]Place{at("1", true), at("1", true), at("2", false)}, []string{IssueSplit}},
+		"the host put one person elsewhere":      {[]Place{at("1", false), at("1", false), at("2", true)}, nil},
+		"the host chose all places":              {[]Place{at("1", true), at("3", true), at("2", true)}, nil},
+		"nobody can say who is away from whom":   {[]Place{at("1", true), at("2", false)}, []string{IssueSplit}},
+		"one by hand and one by accident":        {[]Place{at("1", false), at("3", true), at("2", false)}, []string{IssueSplit}},
+		"together at a table chosen by the host": {[]Place{at("1", true), at("1", false), at("1", false)}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			some := guests[:len(tc.places)]
+			plan := &Plan{Tables: []Table{table("1", 4), table("2", 4), table("3", 4)}, Places: map[string]Place{}}
+			for i, place := range tc.places {
+				plan.Places[some[i].ID] = place
+			}
+			plan.tidy(some)
+			assert.Equal(t, tc.kinds, kinds(plan.issues(some)))
+		})
+	}
+}
+
+func TestGrownUpsAtTheChildrensTableAreReported(t *testing.T) {
+	// Tom and Tim were children when they got their places.
+	guests := slices.Concat(party("a", "Anna", "Tom", "Tim"), party("b", "*Eva"))
+	kids := table("2", 4)
+	kids.Name, kids.Children = "Kids", true
+	plan := &Plan{Tables: []Table{table("1", 4), kids}, Places: map[string]Place{
+		"Anna": {Table: "1"}, "Tom": {Table: "2"}, "Tim": {Table: "2", Fixed: true}, "Eva": {Table: "2"},
+	}}
+	plan.tidy(guests)
+	issues := plan.issues(guests)
+	require.Contains(t, kinds(issues), IssueGrownUps)
+	i := slices.Index(kinds(issues), IssueGrownUps)
+	assert.Equal(t, "Tom and Tim are not children, but sit at Kids.", issues[i].Text)
+	assert.Equal(t, []string{"Tom", "Tim"}, issues[i].People)
+	// The planner can only move the one whom the host did not fix.
+	s := suggest(t, plan, guests, true)
+	assert.Equal(t, []Move{{"Tom", "2", "1"}}, s.Moves)
+}
+
 func TestPlanCheck(t *testing.T) {
 	for want, change := range map[string]func(*Plan){
 		"id of its own":      func(p *Plan) { p.Tables[1].ID = "1" },
@@ -201,10 +247,11 @@ func TestPlanCheck(t *testing.T) {
 		"round, long":        func(p *Plan) { p.Tables[0].Shape = "star" },
 		"together or apart":  func(p *Plan) { p.Rules = []Rule{{ID: "x", Kind: "near"}} },
 		"maybe and pending":  func(p *Plan) { p.Include = []string{"declined"} },
+		"include can have":   func(p *Plan) { p.Include = []string{"maybe", "maybe"} },
 		"at most 300 tables": func(p *Plan) { p.Tables = make([]Table, 301) },
-		"at most 100 people": func(p *Plan) { p.Rules = []Rule{{ID: "x", Kind: RuleApart, People: make([]string, 101)}} },
+		"at most 50 people":  func(p *Plan) { p.Rules = []Rule{{ID: "x", Kind: RuleApart, People: make([]string, 51)}} },
 		"each wish needs an": func(p *Plan) { p.Rules = []Rule{{Kind: RuleApart}} },
-		"at most 500 wishes": func(p *Plan) { p.Rules = make([]Rule, 501) },
+		"at most 300 wishes": func(p *Plan) { p.Rules = make([]Rule, 301) },
 	} {
 		plan := &Plan{Tables: []Table{table("1", 4), table("2", 4)}}
 		require.NoError(t, plan.check())

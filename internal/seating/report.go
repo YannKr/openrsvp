@@ -2,6 +2,7 @@ package seating
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -26,6 +27,7 @@ const (
 	IssueAccessible = "accessible"
 	IssueTogether   = "together"
 	IssueFront      = "front"
+	IssueGrownUps   = "grownups"
 	IssueChildren   = "children"
 )
 
@@ -121,6 +123,14 @@ func (plan *Plan) issues(guests []Guest) []Issue {
 		}
 	}
 
+	// Who should not be with whom. Going through all pairs for each party would
+	// take long with many wishes.
+	enemies := map[int][]int{}
+	for _, pair := range p.apart {
+		enemies[pair[0]] = append(enemies[pair[0]], pair[1])
+		enemies[pair[1]] = append(enemies[pair[1]], pair[0])
+	}
+
 	parties := map[int][]int{}
 	for i, who := range p.people {
 		parties[who.party] = append(parties[who.party], i)
@@ -136,25 +146,38 @@ func (plan *Plan) issues(guests []Guest) []Issue {
 		if len(tables) < 2 {
 			continue
 		}
-		// The host put somebody at another table: no need to say so.
-		loose := map[int]bool{}
-		for _, i := range all {
-			if t := p.at[i]; t != nowhere && !p.people[i].fixed {
-				loose[t] = true
-			}
-		}
-		if len(loose) < 2 {
+		if !p.dividedByAccident(all, tables) {
 			continue
 		}
 		reason := ""
 		if len(all) > largest {
 			reason = fmt.Sprintf("They are %d, and the largest table has %d places.", len(all), largest)
-		} else if slices.ContainsFunc(p.apart, func(pair [2]int) bool {
-			return p.people[pair[0]].party == party && p.people[pair[1]].party == party
+		} else if slices.ContainsFunc(all, func(i int) bool {
+			return slices.ContainsFunc(enemies[i], func(j int) bool { return p.people[j].party == party })
 		}) {
 			reason = "Some of them should be kept apart."
 		}
 		add(IssueSplit, fmt.Sprintf("The party of %s sits at %d tables.", people[all[0]].PartyName, len(tables)), reason, all, "", "")
+	}
+
+	for t, table := range p.tables {
+		if !table.Children {
+			continue
+		}
+		// Also those who were children when they got the place.
+		who := where(func(i int) bool { return p.at[i] == t && !people[i].Child })
+		if len(who) == 0 {
+			continue
+		}
+		reason := ""
+		if !slices.ContainsFunc(who, func(i int) bool { return !p.people[i].fixed }) {
+			reason = "You fixed their places yourself."
+		}
+		text := fmt.Sprintf("%s are not children, but sit at %s.", named(who), table.Name)
+		if len(who) == 1 {
+			text = fmt.Sprintf("%s is not a child, but sits at %s.", named(who), table.Name)
+		}
+		add(IssueGrownUps, text, reason, who, table.ID, "")
 	}
 
 	flagged := func(need func(person) bool, has func(Table) bool) (missing []int, wanted, places int) {
@@ -194,7 +217,7 @@ func (plan *Plan) issues(guests []Guest) []Issue {
 			continue // Who has no place yet is in another issue.
 		}
 		add(IssueTogether, fmt.Sprintf("%s wish to sit together, but are at %d tables.", named(group), len(tables)),
-			p.whyNotTogether(group, parties, largest, people), group, "", r.ID)
+			p.whyNotTogether(group, parties, enemies, largest, people), group, "", r.ID)
 	}
 
 	if who, wanted, places := flagged(func(who person) bool { return who.front }, func(t Table) bool { return t.Front }); len(who) > 0 {
@@ -216,9 +239,28 @@ func (plan *Plan) issues(guests []Guest) []Issue {
 	return out
 }
 
+// dividedByAccident reports whether somebody of a divided party is away from most
+// of the others without the host's doing. tables has how many sit at each table.
+// When two tables have as many, either can be the one that is away.
+func (p *problem) dividedByAccident(party []int, tables map[int]int) bool {
+	most := 0
+	for _, n := range tables {
+		most = max(most, n)
+	}
+	for main, n := range tables {
+		if n == most && slices.ContainsFunc(party, func(i int) bool {
+			t := p.at[i]
+			return t != main && tables[t] > 0 && !p.people[i].fixed && (!p.people[i].little || !p.tables[t].Children)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 // whyNotTogether says why a group cannot be at one table, or "" when nothing is
 // certain.
-func (p *problem) whyNotTogether(group []int, parties map[int][]int, largest int, people []Guest) string {
+func (p *problem) whyNotTogether(group []int, parties, enemies map[int][]int, largest int, people []Guest) string {
 	come := map[int]bool{} // the group with their parties
 	for _, i := range group {
 		for _, j := range parties[p.people[i].party] {
@@ -227,9 +269,11 @@ func (p *problem) whyNotTogether(group []int, parties map[int][]int, largest int
 			}
 		}
 	}
-	for _, pair := range p.apart {
-		if a, b := min(pair[0], pair[1]), max(pair[0], pair[1]); come[a] && come[b] {
-			return fmt.Sprintf("%s and %s should be kept apart.", people[a].Name, people[b].Name)
+	for _, a := range slices.Sorted(maps.Keys(come)) {
+		for _, b := range enemies[a] {
+			if come[b] {
+				return fmt.Sprintf("%s and %s should be kept apart.", people[a].Name, people[b].Name)
+			}
 		}
 	}
 	if len(come) > largest {

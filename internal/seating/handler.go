@@ -68,6 +68,11 @@ func (h *Handler) handle(do func(w http.ResponseWriter, r *http.Request, eventID
 		case err == nil:
 		case errors.Is(err, ErrChanged):
 			writeError(w, http.StatusConflict, "conflict", "Somebody else changed the seating plan.")
+		case errors.Is(err, ErrBusy):
+			w.Header().Set("Retry-After", "10")
+			writeError(w, http.StatusServiceUnavailable, "busy", "The planner is busy. Please try again in a moment.")
+		case r.Context().Err() != nil:
+			// The client is gone, so nobody reads an answer.
 		case errcode.IsValidation(err):
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		default:
@@ -137,7 +142,11 @@ func (h *Handler) export(w http.ResponseWriter, r *http.Request, eventID string)
 
 	header := []string{"Table", "Name", "Party", "Adult or Child", "Dietary Notes"}
 	for _, q := range state.Questions {
-		header = append(header, rsvp.DefangCSVCell(q.Label))
+		label := q.Label
+		if !q.PerPerson {
+			label += " (for the party)"
+		}
+		header = append(header, rsvp.DefangCSVCell(label))
 	}
 	_ = out.Write(header)
 

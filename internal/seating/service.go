@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/yannkr/openrsvp/internal/database"
@@ -20,6 +21,10 @@ type ListGuestsFunc func(ctx context.Context, eventID string) ([]Guest, []Questi
 // ErrChanged means that somebody else saved the plan in the meantime.
 var ErrChanged = errors.New("the plan has changed")
 
+// ErrBusy means that the planner works for others. It makes one plan at a time
+// for each event.
+var ErrBusy = errors.New("the planner is busy")
+
 // Service keeps the seating plans of events and makes new ones.
 type Service struct {
 	db         database.DB
@@ -27,11 +32,19 @@ type Service struct {
 	// planning lets few plans be made at the same time: each takes a processor
 	// for a few seconds.
 	planning chan struct{}
+	// events has a channel for each event that a plan is being made for. It is
+	// closed when the plan is done.
+	mu     sync.Mutex
+	events map[string]chan struct{}
+	wait   time.Duration // for a place in planning
+	limit  time.Duration // for making one plan
+	much   *effort       // for tests; nil is as much as a plan needs
 }
 
 // NewService creates a new seating Service.
 func NewService(db database.DB, listGuests ListGuestsFunc) *Service {
-	return &Service{db: db, listGuests: listGuests, planning: make(chan struct{}, 2)}
+	return &Service{db: db, listGuests: listGuests, planning: make(chan struct{}, 2), events: map[string]chan struct{}{},
+		wait: 3 * time.Second, limit: 10 * time.Second}
 }
 
 // State is a plan with everything the page needs to show it.
@@ -130,19 +143,64 @@ type Suggestion struct {
 // Suggest makes places for everybody. With repair, it changes as few places as
 // it can. Otherwise only the fixed ones stay.
 func (s *Service) Suggest(ctx context.Context, eventID string, plan Plan, repair bool) (*Suggestion, error) {
+	release, err := s.take(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	state, err := s.prepare(ctx, eventID, plan)
 	if err != nil {
 		return nil, err
 	}
+	limited, cancel := context.WithTimeout(ctx, s.limit)
+	defer cancel()
+	suggestion, err := state.Plan.suggest(limited, state.Guests, repair, s.much)
+	if ctx.Err() != nil {
+		return nil, ctx.Err() // Nobody waits for it any more.
+	}
+	return suggestion, err
+}
+
+// take waits a little for a place in the planner, and returns how to give it
+// back.
+func (s *Service) take(ctx context.Context, eventID string) (release func(), err error) {
+	patience := time.NewTimer(s.wait)
+	defer patience.Stop()
+	done := make(chan struct{})
+	for {
+		s.mu.Lock()
+		other, busy := s.events[eventID]
+		if !busy {
+			s.events[eventID] = done
+		}
+		s.mu.Unlock()
+		if !busy {
+			break
+		}
+		select {
+		case <-other:
+		case <-patience.C:
+			return nil, ErrBusy
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	leave := func() {
+		s.mu.Lock()
+		delete(s.events, eventID)
+		s.mu.Unlock()
+		close(done)
+	}
 	select {
 	case s.planning <- struct{}{}:
-		defer func() { <-s.planning }()
+		return func() { <-s.planning; leave() }, nil
+	case <-patience.C:
+		leave()
+		return nil, ErrBusy
 	case <-ctx.Done():
+		leave()
 		return nil, ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return state.Plan.suggest(ctx, state.Guests, repair, nil)
 }
 
 func (plan *Plan) suggest(ctx context.Context, guests []Guest, repair bool, much *effort) (*Suggestion, error) {

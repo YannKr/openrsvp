@@ -427,7 +427,8 @@ func (p *problem) solve(ctx context.Context, home []int, much effort) ([]int, Sc
 		return best, bestScore
 	}
 	whole := p.pieces(start, home != nil)
-	for round := 0; round < much.rounds && ctx.Err() == nil; round++ {
+	// The first round also runs without time left: it makes the simple plan.
+	for round := 0; round < much.rounds && (round == 0 || ctx.Err() == nil); round++ {
 		pieces := whole
 		if round%2 == 1 && bestScore.Apart > 0 {
 			// Perhaps two people can only be kept apart when one leaves the party.

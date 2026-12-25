@@ -23,6 +23,8 @@ export class SeatingPlan {
 	loading = $state(true);
 	error = $state('');
 	saving = $state<'saved' | 'saving' | 'failed'>('saved');
+	/** Why the server does not accept the plan as it is. */
+	refused = $state('');
 	/** Something to tell once, such as that a co-host changed the plan. */
 	notice = $state('');
 	past = $state.raw<Step[]>([]);
@@ -54,12 +56,15 @@ export class SeatingPlan {
 		return this.plan !== this.#saved;
 	}
 
-	async load() {
+	/** Gets the plan, and tells whether that worked. */
+	async load(): Promise<boolean> {
 		try {
 			this.#take((await api.get<{ data: State }>(this.#path)).data);
 			this.error = '';
+			return true;
 		} catch (err) {
 			if (this.loading) this.error = (err as ApiError).message || 'The seating plan could not be loaded.';
+			return false;
 		} finally {
 			this.loading = false;
 		}
@@ -71,10 +76,16 @@ export class SeatingPlan {
 		const { data } = await api.get<{ data: State }>(this.#path).catch(() => ({ data: null }));
 		if (!data || this.unsaved || this.#busy) return;
 		if (data.version !== this.#version) {
-			this.past = this.future = [];
+			this.#forget();
 			this.notice = 'Somebody else changed the seating plan. This is the latest one.';
 		}
 		this.#take(data);
+	}
+
+	/** Undo must not lead back to a plan from before somebody else's change. */
+	#forget() {
+		clearTimeout(this.#timer);
+		this.past = this.future = [];
 	}
 
 	#take(state: State) {
@@ -113,8 +124,10 @@ export class SeatingPlan {
 	#set(plan: Plan) {
 		this.plan = plan;
 		this.notice = '';
-		this.saving = 'saving';
+		this.refused = '';
 		clearTimeout(this.#timer);
+		// Undo can lead back to what the server has.
+		this.saving = this.unsaved || this.#busy ? 'saving' : 'saved';
 		this.#timer = setTimeout(() => this.save(), 400);
 	}
 
@@ -132,12 +145,16 @@ export class SeatingPlan {
 			if (this.plan === plan) this.issues = data.issues;
 			this.saving = 'saved';
 		} catch (err) {
-			if ((err as ApiError).status === 409) {
-				this.#saved = this.plan;
-				this.past = this.future = [];
-				await this.load();
+			const { status, message } = err as ApiError;
+			if (status === 409 && (await this.load())) {
+				// Only now: the host may have gone on while the plan was loading.
+				this.#forget();
 				this.saving = 'saved';
 				this.notice = 'Somebody else changed the seating plan at the same time. This is their version, without your last change.';
+			} else if (status === 400) {
+				// It would refuse the same plan again. The next change is another try.
+				this.saving = 'failed';
+				this.refused = message;
 			} else {
 				this.saving = 'failed';
 				this.#timer = setTimeout(() => this.save(), 10_000);

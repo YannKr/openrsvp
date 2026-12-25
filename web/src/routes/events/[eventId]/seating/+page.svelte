@@ -6,8 +6,8 @@
 	import { toast } from '#lib/stores/toast.js';
 	import type { ApiError } from '#lib/types/index.js';
 	import { SeatingPlan } from '#lib/seating/store.svelte.js';
-	import { addRule, addTables, byParty, fix, listNames, removeRule, removeTable, seat, setNeed, tidyRoom, unseat, updateTable } from '#lib/seating/plan.js';
-	import type { Guest, Issue, Need, Rule, SeatingTable, Suggestion } from '#lib/seating/types.js';
+	import { addRule, addTables, byParty, fix, listNames, questionLabel, removeRule, removeTable, seat, setNeed, tidyRoom, unseat, updateTable } from '#lib/seating/plan.js';
+	import type { Guest, Issue, Need, Plan, Rule, SeatingTable, Suggestion } from '#lib/seating/types.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Modal from '#lib/components/ui/Modal.svelte';
@@ -98,13 +98,13 @@
 	function undo() {
 		const label = seating.past.at(-1)?.label;
 		seating.undo();
-		suggestion = null;
+		suggested = null;
 		say(`Taken back: ${label}.`);
 	}
 	function redo() {
 		const label = seating.future.at(-1)?.label;
 		seating.redo();
-		suggestion = null;
+		suggested = null;
 		say(`Done again: ${label}.`);
 	}
 	function keys(e: KeyboardEvent) {
@@ -121,14 +121,16 @@
 	// ----- The planner -----
 
 	let planning = $state<'all' | 'repair' | null>(null);
-	let suggestion = $state.raw<Suggestion | null>(null);
+	/** A suggestion and the plan it was made for. It is void once that changed. */
+	let suggested = $state.raw<{ plan: Plan; result: Suggestion } | null>(null);
+	const suggestion = $derived(suggested?.plan === seating.plan ? suggested.result : null);
 	const fixedCount = $derived(Object.values(seating.plan.places).filter((p) => p.fixed).length);
 	const seatedCount = $derived(seating.coming.length - seating.unseated.length);
 
 	async function ask(repair: boolean): Promise<Suggestion | null> {
 		planning = repair ? 'repair' : 'all';
 		selected = null;
-		suggestion = null;
+		suggested = null;
 		const plan = seating.plan;
 		try {
 			const result = await seating.suggest(repair);
@@ -158,14 +160,14 @@
 		const result = await ask(true);
 		if (!result) return;
 		if (result.moves.length === 0) say('There is no better place for anybody with these tables and wishes.');
-		else suggestion = result;
+		else suggested = { plan: seating.plan, result };
 	}
 
 	function takeSuggestion() {
 		if (!suggestion) return;
 		const { places, moves } = suggestion;
 		seating.change('Took the suggestion', (plan) => ({ ...plan, places }));
-		suggestion = null;
+		suggested = null;
 		say(moves.length === 1 ? 'One person has a new place.' : `${moves.length} people have a new place.`);
 	}
 
@@ -353,8 +355,12 @@
 
 		{#if seating.saving === 'failed'}
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-error/30 bg-error-light px-4 py-3 text-sm text-neutral-900" role="alert">
-				Your last changes are only on this device. Keep this page open.
-				<Button size="sm" variant="outline" onclick={() => seating.save()}>Save again</Button>
+				{#if seating.refused}
+					The server does not accept this plan: {seating.refused}. Undo your last change or make another one.
+				{:else}
+					Your last changes are only on this device. Keep this page open.
+					<Button size="sm" variant="outline" onclick={() => seating.save()}>Save again</Button>
+				{/if}
 			</div>
 		{/if}
 		{#if seating.notice}
@@ -405,7 +411,7 @@
 						{/if}
 						<div class="mt-3 flex gap-2">
 							<Button size="sm" class="min-h-11 lg:min-h-0" onclick={takeSuggestion}>Do it</Button>
-							<Button size="sm" class="min-h-11 lg:min-h-0" variant="ghost" onclick={() => (suggestion = null)}>No, thanks</Button>
+							<Button size="sm" class="min-h-11 lg:min-h-0" variant="ghost" onclick={() => (suggested = null)}>No, thanks</Button>
 						</div>
 					</div>
 				{/if}
@@ -630,7 +636,7 @@
 					<div class="text-sm text-neutral-700">
 						{#if guest.dietaryNotes}<p>Diet: {guest.dietaryNotes}</p>{/if}
 						{#each seating.questions as q}
-							{#if guest.answers?.[q.id]}<p>{q.label}: {guest.answers[q.id]}</p>{/if}
+							{#if guest.answers?.[q.id]}<p>{questionLabel(q)}: {guest.answers[q.id]}</p>{/if}
 						{/each}
 					</div>
 				{/if}

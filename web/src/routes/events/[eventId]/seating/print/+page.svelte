@@ -5,8 +5,9 @@
 	import { toast } from '#lib/stores/toast.js';
 	import type { ApiError, Event } from '#lib/types/index.js';
 	import { formatDateTime } from '#lib/utils/dates.js';
+	import { questionLabel } from '#lib/seating/plan.js';
 	import { SeatingPlan } from '#lib/seating/store.svelte.js';
-	import type { Guest, SeatingTable } from '#lib/seating/types.js';
+	import type { Guest, Question, SeatingTable } from '#lib/seating/types.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import Room from '#lib/components/seating/Room.svelte';
@@ -38,18 +39,37 @@
 	]);
 	const cards = $derived(groups.flatMap((g) => (g.seats ? g.people.map((guest) => ({ guest, table: g.name })) : [])));
 
-	/** How many chose what, as in "3 Fish, 4 Pasta, 1 no answer". */
-	function tally(people: Guest[], question: string): string {
+	/**
+	 * How many chose what, as in "3 Fish, 4 Pasta, 1 no answer". A question for the
+	 * party counts once for each party that has its spokesperson here.
+	 */
+	function tally(people: Guest[], question: Question): string {
 		const votes = new Map<string, number>();
 		let none = 0;
 		for (const g of people) {
-			const answer = g.answers?.[question];
+			const answer = g.answers?.[question.id];
+			if (!answer && !question.perPerson && !g.replied) continue;
 			if (answer) votes.set(answer, (votes.get(answer) ?? 0) + 1);
 			else none++;
 		}
 		const parts = [...votes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([answer, n]) => `${n} ${answer}`);
 		return [...parts, ...(none ? [`${none} no answer`] : [])].join(', ');
 	}
+	/** All that one person's row says: the own notes and what was answered. */
+	function notes(guest: Guest, group: Guest[]): string[] {
+		const own = [...(guest.dietaryNotes ? [guest.dietaryNotes] : []), ...answered(guest, (q) => `${questionLabel(q)}:`)];
+		// Whoever sits apart from the one who answered would otherwise be forgotten.
+		const speaker = guest.replied ? undefined : seating.coming.find((g) => g.party === guest.party && g.replied);
+		if (!speaker || group.includes(speaker)) return own;
+		const forAll = answered(speaker, (q) => q.label);
+		return forAll.length ? [...own, `${speaker.name} answered for the party: ${forAll.join('; ')}`] : own;
+	}
+	function answered(guest: Guest, label: (q: Question) => string): string[] {
+		return seating.questions.filter((q) => !q.perPerson && guest.answers?.[q.id]).map((q) => `${label(q)} ${guest.answers?.[q.id]}`);
+	}
+	const each = $derived(seating.questions.filter((q) => q.perPerson));
+	const withDiet = $derived(seating.coming.filter((g) => g.dietaryNotes).length);
+
 	const persons = (people: Guest[]) => {
 		const children = people.filter((g) => g.child).length;
 		return `${people.length} ${people.length === 1 ? 'person' : 'people'}${children ? `, ${children} of them ${children === 1 ? 'a child' : 'children'}` : ''}`;
@@ -135,20 +155,20 @@
 			{:else}
 				<section class="mb-6 rounded border border-neutral-300 p-4 text-sm">
 					<h2 class="font-semibold">All tables: {persons(seating.coming)}</h2>
-					{#each seating.questions as q}<p class="mt-1">{q.label}: {tally(seating.coming, q.id)}</p>{/each}
-					<p class="mt-1">{seating.coming.filter((g) => g.dietaryNotes).length} with a diet or an allergy</p>
+					{#each seating.questions as q}<p class="mt-1">{questionLabel(q)}: {tally(seating.coming, q)}</p>{/each}
+					<p class="mt-1">{withDiet} {withDiet === 1 ? 'person has' : 'people have'} a diet note. Notes and answers can also be about others in the party.</p>
 				</section>
 				{#each groups as group}
 					<section class="mb-6 break-inside-avoid">
 						<h2 class="border-b border-neutral-400 pb-1 font-semibold">{group.name} <span class="font-normal text-neutral-600">&middot; {persons(group.people)}</span></h2>
-						{#each seating.questions as q}<p class="mt-1 text-sm">{q.label}: {tally(group.people, q.id)}</p>{/each}
+						{#each each as q}<p class="mt-1 text-sm">{q.label}: {tally(group.people, q)}</p>{/each}
 						<table class="mt-2 w-full text-left text-sm">
 							<tbody>
 								{#each group.people as guest (guest.id)}
 									<tr class="border-b border-neutral-200 align-top">
 										<td class="w-2/5 py-1 pr-3">{guest.name}{guest.child ? ' (child)' : ''}</td>
-										{#each seating.questions as q}<td class="py-1 pr-3">{guest.answers?.[q.id] ?? ''}</td>{/each}
-										<td class="py-1 font-semibold">{guest.dietaryNotes}</td>
+										{#each each as q}<td class="py-1 pr-3">{guest.answers?.[q.id] ?? ''}</td>{/each}
+										<td class="w-2/5 py-1 font-semibold break-words">{#each notes(guest, group.people) as note}<p>{note}</p>{/each}</td>
 									</tr>
 								{/each}
 							</tbody>

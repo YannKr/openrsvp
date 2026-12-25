@@ -67,10 +67,12 @@ type Need struct {
 	WithFamily bool `json:"withFamily,omitempty"`
 }
 
-// Question is asked for each person, such as the choice of a meal.
+// Question is a question of the event. One that is not for each person has one
+// answer for a whole party, from the guest who replied.
 type Question struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	PerPerson bool   `json:"perPerson"`
 }
 
 // Guest is a person who may need a place.
@@ -79,6 +81,7 @@ type Guest struct {
 	Name         string            `json:"name"`
 	Party        string            `json:"party"` // ID of the RSVP
 	PartyName    string            `json:"partyName"`
+	Replied      bool              `json:"replied"` // the first of the party, who speaks for all
 	Child        bool              `json:"child"`
 	DietaryNotes string            `json:"dietaryNotes"`
 	Status       string            `json:"status"`

@@ -14,7 +14,7 @@ const table = (id: string, seats: number, x: number) => ({
 interface Saved { plan: { places: Record<string, { table: string; fixed?: boolean }>; tables: { id: string; x: number }[]; rules: unknown[]; include: string[] }; version: number }
 
 /** Opens the plan. The list that it returns gets each saved plan. */
-async function openPlan(page: Page, over: { tables?: unknown[]; places?: object; put?: () => { status: number } | undefined; suggestion?: object; issues?: unknown[] } = {}) {
+async function openPlan(page: Page, over: { tables?: unknown[]; places?: object; put?: () => { status: number } | undefined; suggestion?: object; issues?: unknown[]; guests?: unknown[]; questions?: unknown[]; path?: string } = {}) {
 	const saved: Saved[] = [];
 	const plan = { tables: over.tables ?? [table('1', 2, 30), table('2', 4, 70)], places: over.places ?? {}, rules: [], needs: {}, include: [] };
 	await setTheme(page, 'light');
@@ -29,11 +29,11 @@ async function openPlan(page: Page, over: { tables?: unknown[]; places?: object;
 			saved.push(request.postDataJSON());
 			return route.fulfill({ json: { data: { version: saved.length, issues: [] } } });
 		}
-		if (path.includes('/seating/event/')) return route.fulfill({ json: { data: { plan, version: 0, guests, questions: [], issues: over.issues ?? [] } } });
+		if (path.includes('/seating/event/')) return route.fulfill({ json: { data: { plan, version: 0, guests: over.guests ?? guests, questions: over.questions ?? [], issues: over.issues ?? [] } } });
 		return route.fulfill({ json: { data: {} } });
 	});
-	await page.goto('/events/e1/seating');
-	await page.getByRole('heading', { name: 'Seating plan' }).waitFor();
+	await page.goto(over.path ?? '/events/e1/seating');
+	if (!over.path) await page.getByRole('heading', { name: 'Seating plan' }).waitFor();
 	return saved;
 }
 
@@ -135,6 +135,7 @@ test('a change by a co-host is not overwritten', async ({ page }) => {
 	await expect(page.getByText('Somebody else changed the seating plan at the same time.')).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Table 3' })).toHaveCount(0);
 	expect(saved).toHaveLength(0);
+	await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });
 
 test('the first visit asks for the tables', async ({ page }) => {
@@ -145,4 +146,78 @@ test('the first visit asks for the tables', async ({ page }) => {
 	await page.getByRole('button', { name: 'Only set up the tables' }).click();
 	await expect(card(page, 'Table 1')).toContainText('0 of 7');
 	await expect.poll(() => saved.at(-1)?.plan.include).toEqual(['maybe']);
+});
+
+test('undo cannot bring back what a co-host changed meanwhile', async ({ page }) => {
+	// The answer takes a while, and the host goes on in that time.
+	let refuse = () => {};
+	const held = new Promise<void>((resolve) => (refuse = resolve));
+	const saved = await openPlan(page, { put: () => ({ status: 409 }) });
+	let loads = 0;
+	await page.route('**/api/v1/seating/event/e1', async (route) => {
+		if (route.request().method() === 'GET') {
+			loads++;
+			await held;
+		}
+		return route.fallback();
+	});
+	await page.getByRole('button', { name: 'Room' }).click();
+	const spot = page.getByRole('button', { name: 'Table 1, 0 of 2 places taken' });
+	await spot.press('ArrowRight');
+	await expect.poll(() => loads).toBe(1);
+	await spot.press('ArrowRight');
+	refuse();
+	await expect(page.getByText('Somebody else changed the seating plan at the same time.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Undo', exact: true }).first()).toBeDisabled();
+	await page.waitForTimeout(700); // The first change after 400 ms would be saved now.
+	expect(saved).toHaveLength(0);
+	await expect(page.getByText('Somebody else changed')).toBeVisible();
+});
+
+test('a suggestion is for the plan it was made for', async ({ page }) => {
+	const saved = await openPlan(page, {
+		places: { Anna: { table: '1' } },
+		issues: [{ kind: 'unseated', text: 'Ben and Carl have no place yet.', people: ['Ben', 'Carl'] }],
+		suggestion: { places: { Anna: { table: '1' }, Ben: { table: '1' }, Carl: { table: '2' } }, moves: [{ person: 'Ben', to: '1' }, { person: 'Carl', to: '2' }], issues: [] }
+	});
+	await page.getByRole('button', { name: 'Suggest changes' }).click();
+	await expect(page.getByRole('region', { name: 'Suggestion' })).toBeVisible();
+	await page.getByRole('button', { name: 'Change Table 2' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+	await expect(page.getByRole('heading', { name: 'Table 2' })).toHaveCount(0);
+	await expect(page.getByRole('region', { name: 'Suggestion' })).toHaveCount(0);
+	await expect.poll(() => saved.at(-1)?.plan.places).toEqual({ Anna: { table: '1' } });
+});
+
+test('what the server refuses is said, and not sent again and again', async ({ page }) => {
+	let sent = 0;
+	await openPlan(page, { put: () => (sent++, { status: 400 }) });
+	await page.getByRole('button', { name: 'Add a table' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(page.getByRole('alert')).toContainText('The server does not accept this plan');
+	await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	expect(sent).toBe(1);
+});
+
+test('the caterer sheet has the answers for a whole party', async ({ page }) => {
+	await openPlan(page, {
+		path: '/events/e1/seating/print',
+		places: { Anna: { table: '1' }, Ben: { table: '2' }, Carl: { table: '2' } },
+		guests: [
+			person('Anna', 'Anna', { replied: true, answers: { all: 'nuts', meal: 'Fish' } }),
+			person('Ben', 'Anna', { answers: { meal: 'Pasta' } }),
+			person('Carl', 'Carl', { replied: true, dietaryNotes: 'vegan' })
+		],
+		questions: [{ id: 'meal', label: 'Meal', perPerson: true }, { id: 'all', label: 'Any allergies?', perPerson: false }]
+	});
+	await page.getByRole('button', { name: 'Caterer sheet' }).click();
+	const sheet = page.locator('main');
+	await expect(sheet).toContainText('Any allergies? (for the party): 1 nuts, 1 no answer');
+	await expect(sheet).toContainText('Meal: 1 Fish, 1 Pasta, 1 no answer');
+	await expect(sheet).toContainText('1 person has a diet note. Notes and answers can also be about others in the party.');
+	await expect(sheet.getByRole('row', { name: /^Anna/ })).toContainText('Any allergies? (for the party): nuts');
+	// Ben sits at another table than Anna, who answered for him too.
+	await expect(sheet.getByRole('row', { name: /^Ben/ })).toContainText('Anna answered for the party: Any allergies? nuts');
+	await expect(sheet.getByRole('row', { name: /^Carl/ })).not.toContainText('allergies');
 });

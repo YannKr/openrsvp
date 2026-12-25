@@ -13,9 +13,9 @@ import (
 const (
 	maxTables      = 300
 	maxSeats       = 500
-	maxRules       = 500
-	maxRulePeople  = 100
-	maxAllRules    = 5000 // people in all rules together
+	maxRules       = 300
+	maxRulePeople  = 50
+	maxAllRules    = 3000 // people in all rules together
 	maxTableName   = 60
 	maxPlanPeople  = 2000
 	maxIDLen       = 60
@@ -70,9 +70,9 @@ func (plan *Plan) check() error {
 			return errcode.Validationf("all wishes together can name at most %d people", maxAllRules)
 		}
 	}
-	for _, status := range plan.Include {
-		if status != statusMaybe && status != statusPending {
-			return errcode.Validationf("include can have maybe and pending")
+	for i, status := range plan.Include {
+		if i > 1 || status != statusMaybe && status != statusPending || slices.Contains(plan.Include[:i], status) {
+			return errcode.Validationf("include can have maybe and pending, each once")
 		}
 	}
 	return nil

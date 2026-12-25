@@ -297,7 +297,7 @@ All for the hosts of the event.
 |--------|------|-------------|
 | GET | `/api/v1/seating/event/:eventId` | The plan with its people, and what is not as wished |
 | PUT | `/api/v1/seating/event/:eventId` | Save the plan. `version` is the one that was read; `409` means that somebody else saved in between |
-| POST | `/api/v1/seating/event/:eventId/suggest` | Places for everybody, without saving them. `"repair": true` moves as few people as possible |
+| POST | `/api/v1/seating/event/:eventId/suggest` | Places for everybody, without saving them. `"repair": true` moves as few people as possible. `503` means that the planner is busy: try again in a moment |
 | GET | `/api/v1/seating/event/:eventId/export` | One row per person as CSV, table by table |
 
 The planner runs on the server and needs no other service. It keeps this order: everybody gets a place, people to keep apart sit apart, no party is divided, who needs a place that is easy to reach gets one, and then the other wishes. It never moves somebody whom the host placed by hand.
@@ -581,7 +581,7 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 **Seating planner:**
 - Set up tables for a wedding or dinner and drag people to them, with the mouse, by keyboard or on a phone. Ask for an automatic plan that keeps parties together, respects who should sit together or apart, and says which wishes it could not meet
 - When guests cancel or join, it suggests the fewest moves and leaves what you placed by hand. Everything can be undone
-- Print or download the seating chart, a list by name, place cards and a sheet for the caterer with the allergies at each table
+- Print or download the seating chart, a list by name, place cards and a sheet for the caterer with the diet notes and answers at each table
 
 **Guests:**
 - Guests can clear their diet note

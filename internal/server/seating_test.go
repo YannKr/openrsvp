@@ -22,9 +22,13 @@ type seatingState struct {
 	Guests  []struct {
 		ID, Name, PartyName, Status string
 		Answers                     map[string]string
+		Replied                     bool
 	}
-	Questions []struct{ ID, Label string }
-	Issues    []struct{ Kind, Text string }
+	Questions []struct {
+		ID, Label string
+		PerPerson bool
+	}
+	Issues []struct{ Kind, Text string }
 }
 
 func (s seatingState) id(t *testing.T, name string) string {
@@ -59,11 +63,23 @@ func TestSeatingPlanFollowsTheGuests(t *testing.T) {
 	anna := reply("Anna", map[string]any{"plusOnes": 2, "answers": map[string]string{meal.ID: `["Cake","Tea"]`}})
 	olga := reply("Olga", nil)
 
+	var allergies struct{ ID string }
+	alice.json(http.MethodPost, "/events/"+id+"/questions", map[string]any{"label": "Any allergies?", "type": "text"}, &allergies)
+	alice.json(http.MethodPatch, "/rsvp/public/token/"+anna.RSVPToken, map[string]any{"answers": map[string]string{allergies.ID: "nuts"}}, nil)
+
 	path := "/seating/event/" + id
 	var state seatingState
 	alice.json(http.MethodGet, path, nil, &state)
 	assert.Zero(t, state.Version)
 	require.Len(t, state.Guests, 4)
+	// A question for the whole party is with the one who answered it.
+	require.Len(t, state.Questions, 2)
+	assert.True(t, state.Questions[0].PerPerson)
+	assert.False(t, state.Questions[1].PerPerson)
+	for _, g := range state.Guests {
+		assert.Equal(t, map[bool]string{true: "nuts"}[g.Name == "Anna"], g.Answers[allergies.ID])
+		assert.Equal(t, g.Name == g.PartyName, g.Replied)
+	}
 	for _, g := range state.Guests {
 		assert.Equal(t, map[bool]string{true: "Cake, Tea"}[g.Name == "Anna"], g.Answers[meal.ID])
 	}
@@ -110,12 +126,20 @@ func TestSeatingPlanFollowsTheGuests(t *testing.T) {
 	assert.Len(t, state.Plan.Needs, 1, "she may come after all")
 	assert.Empty(t, state.Issues)
 
+	// Without the names, each party answers once, also what is meant for each
+	// person.
+	alice.json(http.MethodPut, "/events/"+id, map[string]any{"namedGuestsEnabled": false}, nil)
+	state = seatingState{}
+	alice.json(http.MethodGet, path, nil, &state)
+	assert.False(t, state.Questions[0].PerPerson)
+	alice.json(http.MethodPut, "/events/"+id, map[string]any{"namedGuestsEnabled": true}, nil)
+
 	name := map[string]string{"a": "One", "b": "Two"}[table]
 	assert.Equal(t, [][]string{
-		{"Table", "Name", "Party", "Adult or Child", "Dietary Notes", "Extras"},
-		{name, "'=Ben", "Anna", "Adult", "nuts", ""},
-		{name, "Anna", "Anna", "Adult", "", "Cake, Tea"},
-		{name, "Tom", "Anna", "Child", "", ""},
+		{"Table", "Name", "Party", "Adult or Child", "Dietary Notes", "Extras", "Any allergies? (for the party)"},
+		{name, "'=Ben", "Anna", "Adult", "nuts", "", ""},
+		{name, "Anna", "Anna", "Adult", "", "Cake, Tea", "nuts"},
+		{name, "Tom", "Anna", "Child", "", "", ""},
 	}, alice.csv(path+"/export"))
 	assert.Contains(t, alice.get("/auth/me/export"), `"seatingPlans":[{`)
 
