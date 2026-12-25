@@ -169,12 +169,16 @@ func TestRunMigrationsAfterSkippedMigration(t *testing.T) {
 			repaired[m.version] = true
 		})
 	}
-	for _, version := range []int{20, 24, 25, 27, 28, 30, 31} {
+	for _, version := range []int{20, 24, 25, 27, 30, 31} {
 		assert.True(t, repaired[version], "migration %d only adds things, so it can be repaired", version)
 	}
 	// On SQLite, 22 rebuilds the attendees table, which would now delete the
 	// answers and comments of the guests.
 	assert.Equal(t, fresh.Dialect() == "postgres", repaired[22])
+	// 34 adds a column to the same table as 28, so on SQLite they would now be
+	// in the wrong order. An upgrade repairs 28 before it gets to 34, as
+	// TestRunMigrationsRepairsAnAlteredDatabase shows.
+	assert.Equal(t, fresh.Dialect() == "postgres", repaired[28])
 }
 
 // Before v1.7.0, migrations 11 and 22 could not run on PostgreSQL. The next
@@ -304,7 +308,7 @@ func TestRunMigrationsRepairsAnAlteredDatabase(t *testing.T) {
 		version int
 		dirty   bool
 		skip    int
-	}{{32, false, 30}, {32, false, 32}, {32, true, 32}, {33, true, 33}, {33, true, 0}} {
+	}{{32, false, 28}, {33, false, 28}, {32, false, 30}, {32, false, 32}, {32, true, 32}, {33, true, 33}, {33, true, 0}} {
 		t.Run(fmt.Sprint(tc), func(t *testing.T) {
 			db := migrated(t, tc.version, tc.dirty, tc.skip)
 			_, err := db.Underlying().Exec("ALTER TABLE events ADD COLUMN my_note TEXT; DROP INDEX idx_attendees_event_phone")
