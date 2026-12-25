@@ -12,7 +12,7 @@ Each folder holds the package for one store, and a README on how to submit it.
 | `runtipi` | own repository, the official store is closed | log | install form |
 | `coolify` | closed at the moment, people can paste the file | log | environment variables |
 
-The packages need OpenRSVP 1.10.0 or newer. After a release, run `deploy/set-version.sh <version>`. It fills in the version and the digest of the image. Until then the files contain `REPLACE_WITH_DIGEST` and do not work, so do not submit them. Unraid gets the major version only, see its README.
+The packages need OpenRSVP 1.10.0 or newer. They name the version and the digest of the image. After a new release, run `deploy/set-version.sh <version>` to change both, then update the packages in the stores. Unraid gets the major version only, see its README.
 
 All of them set `ALLOW_HTTP=true`, except Coolify, which has HTTPS. Home servers are opened at `http://` addresses. They also keep people signed in for a year, because without email there is no easy way to sign in again.
 
