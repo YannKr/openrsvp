@@ -89,7 +89,6 @@ type event struct {
 	key, title string
 	host       *host
 	date       time.Time
-	open       bool // accepts answers, as far as the generator knows
 	guests     []Person
 	invited    map[string]bool // got their link by email
 	questions  []question
