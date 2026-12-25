@@ -531,7 +531,13 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 ## 📝 Changelog
 
-### v1.9.0 (unreleased)
+### v1.9.0 (2026-12-25)
+
+**Upgrade notes:**
+- **Make a backup first.** v1.8.6 does not start with a database that this version has used
+- The first start erases events that were deleted long ago, as the retention setting promises
+- `docker-compose.yml` no longer uses the external network `openrsvp-net`. If your reverse proxy reaches OpenRSVP through that network, add the override that is described at the top of the file
+- An unknown command-line argument now stops the program
 
 **Illustrated invitations:**
 - 26 drawn designs in 103 color versions, for children's parties, weddings, dinners, seasons and schools. The text on the card is live, and always fits
@@ -541,8 +547,6 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 - Link previews show the same design
 - The 10 classic templates and the events that use them look as before
 - Scripts are now compressed, so the invitation page of a classic template loads 200 KB instead of 294 KB. With an illustrated design it loads 290 to 355 KB
-
-### v1.8.7 (unreleased)
 
 **First start and sign-in:**
 - `docker compose up` failed on a new machine, because the compose file needed a network that nothing created. It now works, also with PostgreSQL
@@ -569,12 +573,6 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 - Changing or deleting an event was able to delete an image that a copy of the event still showed
 - Deleted events were never erased. They are now, with their files, after the retention period of the event
 - Expired sessions and sign-in links are erased every hour. Deleting an account also deletes its images
-
-**Upgrade notes:**
-- **Make a backup first.** v1.8.6 does not start with a database that this version has used
-- The first start erases events that were deleted long ago, as the retention setting promises
-- `docker-compose.yml` no longer uses the external network `openrsvp-net`. If your reverse proxy reaches OpenRSVP through that network, add the override that is described at the top of the file
-- An unknown command-line argument now stops the program
 
 ### v1.8.6 (2026-12-25)
 
