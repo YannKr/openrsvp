@@ -110,6 +110,17 @@ func (s *SeriesStore) FindAllActive(ctx context.Context) ([]*EventSeries, error)
 	return series, nil
 }
 
+// OccurrencesCreated returns how many occurrences a series has created so far,
+// including the ones that were deleted since.
+func (s *SeriesStore) OccurrencesCreated(ctx context.Context, id string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, "SELECT occurrences_created FROM event_series WHERE id = ?", id).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("read occurrences created: %w", err)
+	}
+	return n, nil
+}
+
 // Update persists changes to an existing event series.
 func (s *SeriesStore) Update(ctx context.Context, es *EventSeries) error {
 	now := time.Now().UTC().Format(time.RFC3339)

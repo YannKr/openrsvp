@@ -200,11 +200,11 @@ func (h *Handler) handleUploadImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Remove any existing image for this event.
-	h.cleanupEventImages(eventID)
+	// The image on the saved card stays until the host saves the new one.
+	h.service.removeUnsavedImages(r.Context(), eventID)
 
-	// Write new file.
-	filename := fmt.Sprintf("%s_%d%s", eventID, time.Now().Unix(), ext)
+	// Write new file. Cards can still show an older one, so the name must be new.
+	filename := fmt.Sprintf("%s_%d%s", eventID, time.Now().UnixNano(), ext)
 	filePath := filepath.Join(h.uploadsDir, filename)
 
 	if err := os.WriteFile(filePath, data, 0644); err != nil {
@@ -214,23 +214,6 @@ func (h *Handler) handleUploadImage(w http.ResponseWriter, r *http.Request) {
 
 	url := "/api/v1/uploads/" + filename
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"url": url}})
-}
-
-// cleanupEventImages removes all existing uploaded images for the given event ID.
-func (h *Handler) cleanupEventImages(eventID string) {
-	if h.uploadsDir == "" {
-		return
-	}
-	entries, err := os.ReadDir(h.uploadsDir)
-	if err != nil {
-		return
-	}
-	prefix := eventID + "_"
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasPrefix(entry.Name(), prefix) {
-			_ = os.Remove(filepath.Join(h.uploadsDir, entry.Name()))
-		}
-	}
 }
 
 // writeJSON writes a JSON response with the given status code.

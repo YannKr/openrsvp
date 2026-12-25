@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"time"
 
@@ -18,15 +17,17 @@ type RetentionNotifyFunc func(ctx context.Context, organizerEmail, eventTitle st
 
 // OnDeleteEventFunc is called for each event that is about to be deleted,
 // allowing callers to clean up associated resources (e.g. uploaded files).
-type OnDeleteEventFunc func(eventID string)
+type OnDeleteEventFunc func(ctx context.Context, eventID string)
 
 // CleanupJob polls for events whose retention period has expired and deletes
-// them. It also logs warnings for events approaching their retention deadline.
+// them. It also logs warnings for events approaching their retention deadline,
+// and removes expired logins.
 type CleanupJob struct {
 	db              database.DB
 	logger          zerolog.Logger
 	retentionNotify RetentionNotifyFunc
 	onDeleteEvent   OnDeleteEventFunc
+	expireLogins    func(ctx context.Context) error
 	warnedEvents    map[string]struct{} // tracks event IDs that have already received a retention warning
 }
 
@@ -53,6 +54,12 @@ func (j *CleanupJob) SetOnDeleteEvent(fn OnDeleteEventFunc) {
 	j.onDeleteEvent = fn
 }
 
+// SetExpireLogins sets the function that removes expired sessions and magic
+// links.
+func (j *CleanupJob) SetExpireLogins(fn func(ctx context.Context) error) {
+	j.expireLogins = fn
+}
+
 // Name returns the job identifier.
 func (j *CleanupJob) Name() string {
 	return "cleanup"
@@ -68,6 +75,12 @@ func (j *CleanupJob) Interval() time.Duration {
 func (j *CleanupJob) Run(ctx context.Context) error {
 	if err := j.warnExpiring(ctx); err != nil {
 		j.logger.Error().Err(err).Msg("failed to check for expiring events")
+	}
+
+	if j.expireLogins != nil {
+		if err := j.expireLogins(ctx); err != nil {
+			j.logger.Error().Err(err).Msg("failed to remove expired logins")
+		}
 	}
 
 	if err := j.deleteExpired(ctx); err != nil {
@@ -165,45 +178,62 @@ func (j *CleanupJob) warnExpiring(ctx context.Context) error {
 	return nil
 }
 
-// deleteExpired finds and deletes events where event_date + retention_days < now.
-// It uses a transaction so that CASCADE-deleted related records are handled
-// atomically.
+// deletedAt returns when the data of an event has to go: the retention period
+// after its date.
+//
+// An event the host deleted (status 'archived') does not wait for a date that is
+// still to come: its period starts with the deletion. An occurrence of a series
+// does wait, a few months at most, because the generator looks at the
+// occurrences to come and would create it again.
+func deletedAt(eventDate, updatedAt time.Time, retentionDays int, status string, inSeries bool) time.Time {
+	from := eventDate
+	// The deletion was the last change: a deleted event is no longer offered.
+	if status == "archived" && !inSeries && updatedAt.Before(from) {
+		from = updatedAt
+	}
+	return from.AddDate(0, 0, retentionDays)
+}
+
+// deleteExpired finds and deletes events whose retention period is over,
+// including the ones the host deleted. Related records go with them (CASCADE).
 func (j *CleanupJob) deleteExpired(ctx context.Context) error {
 	now := time.Now().UTC()
 
-	// Find expired events.
 	rows, err := j.db.QueryContext(ctx,
-		`SELECT id, title, event_date, retention_days
-		 FROM events
-		 WHERE status != 'archived'`,
+		`SELECT id, title, event_date, updated_at, retention_days, status, series_id IS NOT NULL
+		 FROM events ORDER BY event_date`,
 	)
 	if err != nil {
 		return fmt.Errorf("query expired events: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var expiredIDs []string
-	var expiredTitles []string
+	type expiredEvent struct{ id, title string }
+	var expired []expiredEvent
 
 	for rows.Next() {
-		var id, title, eventDateStr string
+		var ev expiredEvent
+		var eventDateStr, updatedAtStr, status string
 		var retentionDays int
+		var inSeries bool
 
-		if err := rows.Scan(&id, &title, &eventDateStr, &retentionDays); err != nil {
+		if err := rows.Scan(&ev.id, &ev.title, &eventDateStr, &updatedAtStr, &retentionDays, &status, &inSeries); err != nil {
 			j.logger.Error().Err(err).Msg("scan expired event")
 			continue
 		}
 
 		eventDate, err := time.Parse(time.RFC3339, eventDateStr)
 		if err != nil {
-			j.logger.Error().Err(err).Str("event_id", id).Msg("parse event_date")
+			j.logger.Error().Err(err).Str("event_id", ev.id).Msg("parse event_date")
 			continue
 		}
+		updatedAt, err := time.Parse(time.RFC3339, updatedAtStr)
+		if err != nil {
+			updatedAt = eventDate
+		}
 
-		expiresAt := eventDate.AddDate(0, 0, retentionDays)
-		if now.After(expiresAt) {
-			expiredIDs = append(expiredIDs, id)
-			expiredTitles = append(expiredTitles, title)
+		if now.After(deletedAt(eventDate, updatedAt, retentionDays, status, inSeries)) {
+			expired = append(expired, ev)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -211,44 +241,34 @@ func (j *CleanupJob) deleteExpired(ctx context.Context) error {
 	}
 	_ = rows.Close()
 
-	if len(expiredIDs) == 0 {
-		return nil
-	}
-
-	// Delete expired events in a transaction.
-	tx, err := j.db.BeginTx(ctx, &sql.TxOptions{})
-	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	for i, id := range expiredIDs {
-		// Clean up associated resources (uploaded files, etc.) before deletion.
+	// One by one: an event that cannot be deleted must not keep the others, and
+	// the files of the next one depend on which events are left.
+	deleted := 0
+	for _, ev := range expired {
+		// Files go first. If the deletion then fails, the next run repeats it;
+		// the other way round, a crash would leave the files for ever.
 		if j.onDeleteEvent != nil {
-			j.onDeleteEvent(id)
+			j.onDeleteEvent(ctx, ev.id)
 		}
-
-		_, err := tx.ExecContext(ctx, "DELETE FROM events WHERE id = ?", id)
-		if err != nil {
+		if _, err := j.db.ExecContext(ctx, "DELETE FROM events WHERE id = ?", ev.id); err != nil {
 			j.logger.Error().
 				Err(err).
-				Str("event_id", id).
-				Str("title", expiredTitles[i]).
+				Str("event_id", ev.id).
+				Str("title", ev.title).
 				Msg("failed to delete expired event")
 			continue
 		}
+		deleted++
 
 		j.logger.Info().
-			Str("event_id", id).
-			Str("title", expiredTitles[i]).
+			Str("event_id", ev.id).
+			Str("title", ev.title).
 			Msg("deleted expired event")
 	}
 
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit tx: %w", err)
+	if deleted > 0 {
+		j.logger.Info().Int("count", deleted).Msg("expired events cleanup complete")
 	}
-
-	j.logger.Info().Int("count", len(expiredIDs)).Msg("expired events cleanup complete")
 
 	return nil
 }
