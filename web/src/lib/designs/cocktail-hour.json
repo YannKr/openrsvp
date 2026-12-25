@@ -63,6 +63,48 @@
       "ink": "#4A1537",
       "accent": "#A32222",
       "paper": "#FBC23C"
+    },
+    {
+      "name": "Lagoon",
+      "d": [
+        "#1F8F94",
+        "#F0803C",
+        "#FFD9C2",
+        "#D94A6A",
+        "#16344A",
+        "#FFF6E6"
+      ],
+      "ink": "#16344A",
+      "accent": "#B8324F",
+      "paper": "#FFD9C2"
+    },
+    {
+      "name": "Midnight lounge",
+      "d": [
+        "#25235A",
+        "#F39A2B",
+        "#F4796B",
+        "#2FA39A",
+        "#1B1238",
+        "#FFEFD9"
+      ],
+      "ink": "#1B1238",
+      "accent": "#5B1030",
+      "paper": "#F4796B"
+    },
+    {
+      "name": "Avocado",
+      "d": [
+        "#8A9A3B",
+        "#EE8A2C",
+        "#F6E7B4",
+        "#C9512B",
+        "#33371A",
+        "#FFF8E4"
+      ],
+      "ink": "#33371A",
+      "accent": "#A83E1C",
+      "paper": "#F6E7B4"
     }
   ],
   "text": {
