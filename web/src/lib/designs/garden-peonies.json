@@ -1,0 +1,146 @@
+{
+  "id": "garden-peonies",
+  "name": "Garden peonies",
+  "occasions": [
+    "wedding",
+    "engagement",
+    "anniversary",
+    "baby-shower",
+    "birthday",
+    "dinner",
+    "any"
+  ],
+  "words": [
+    "wedding",
+    "flower",
+    "floral",
+    "peony",
+    "garden",
+    "bloom",
+    "blossom",
+    "spring",
+    "summer",
+    "bride",
+    "groom",
+    "marriage",
+    "engagement",
+    "bridal shower",
+    "baby shower",
+    "anniversary",
+    "vow",
+    "romantic",
+    "watercolor",
+    "watercolour",
+    "elegant",
+    "tea",
+    "brunch",
+    "mother",
+    "rose",
+    "anemone",
+    "bouquet",
+    "botanical",
+    "leaf",
+    "pink",
+    "classic",
+    "save the date",
+    "rehearsal dinner"
+  ],
+  "look": "Watercolour peonies, blue anemones and trailing leaves frame a calm sheet of cream paper.",
+  "colorways": [
+    {
+      "name": "Blush garden",
+      "d": [
+        "#E58A80",
+        "#F0B48E",
+        "#7D93C4",
+        "#7F9A6E",
+        "#B4474F",
+        "#FCF8F0"
+      ],
+      "ink": "#34423A",
+      "accent": "#A93F48",
+      "paper": "#FCF8F0"
+    },
+    {
+      "name": "Lavender",
+      "d": [
+        "#B08CCB",
+        "#E9B7C6",
+        "#6F8FC9",
+        "#7E9C86",
+        "#7C4A94",
+        "#FBF8FC"
+      ],
+      "ink": "#372F4A",
+      "accent": "#7C4A94",
+      "paper": "#FBF8FC"
+    },
+    {
+      "name": "Terracotta",
+      "d": [
+        "#D9784F",
+        "#EDBE6E",
+        "#8E5B6A",
+        "#8A8E58",
+        "#A2452A",
+        "#FDF7EA"
+      ],
+      "ink": "#46302A",
+      "accent": "#A2452A",
+      "paper": "#FDF7EA"
+    },
+    {
+      "name": "White and sage",
+      "d": [
+        "#D9CDB8",
+        "#EAD9A8",
+        "#9DB3A8",
+        "#6E8F73",
+        "#A98338",
+        "#F7F8F2"
+      ],
+      "ink": "#2F4538",
+      "accent": "#7D6120",
+      "paper": "#F7F8F2"
+    }
+  ],
+  "text": {
+    "box": [
+      88,
+      206,
+      324,
+      316
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "cormorant",
+      "weight": 600,
+      "italic": true,
+      "case": "none",
+      "max": 24
+    },
+    "title": {
+      "font": "playfair",
+      "weight": 500,
+      "italic": true,
+      "case": "none",
+      "max": 58
+    },
+    "details": {
+      "font": "cormorant",
+      "weight": 700,
+      "case": "none",
+      "max": 20
+    }
+  },
+  "wide": {
+    "box": [
+      388,
+      120,
+      490,
+      370
+    ],
+    "align": "center"
+  }
+}
