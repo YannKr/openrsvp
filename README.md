@@ -590,7 +590,7 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 ## 📝 Changelog
 
-### v1.11.0 (unreleased)
+### v1.11.0 (2026-12-25)
 
 **Upgrade notes:**
 - **Make a backup first.** v1.10.0 does not start with a database that this version has used

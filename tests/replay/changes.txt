@@ -5,7 +5,7 @@
 # that a party becomes another story there: the rest of it is not compared.
 #
 # After a release, name it here and start with an empty list.
-compare with e116d14
+compare with v1.10.0
 
 Hosts can keep sign-up lists with an event
     rows of signup_lists: new
