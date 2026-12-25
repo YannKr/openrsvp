@@ -11,6 +11,7 @@
 
 	let verifying = $state(true);
 	let error = $state('');
+	let title = $state('Verification failed');
 
 	onMount(async () => {
 		const token = page.url.searchParams.get('token');
@@ -27,7 +28,24 @@
 
 		try {
 			const result = await api.post<{ organizer: Organizer }>('/auth/verify', { token });
-			$currentUser = result.organizer;
+			// Make sure that the browser kept the session cookie. Without it, every
+			// page after this one fails with no explanation.
+			let user = result.organizer;
+			try {
+				user = await api.get<Organizer>('/auth/me');
+			} catch (err: unknown) {
+				if ((err as { status?: number }).status === 401) {
+					title = 'You are not signed in';
+					error =
+						window.location.protocol === 'http:'
+							? 'Your browser did not keep the sign-in, because this page was opened over http:// and not over https://. Some browsers, such as Safari, do that even on localhost. Open this site at its https:// address and ask for a new link.'
+							: 'Your browser did not keep the sign-in cookie. Allow cookies for this site and ask for a new link.';
+					verifying = false;
+					return;
+				}
+				// Any other problem says nothing about the cookie.
+			}
+			$currentUser = user;
 			toast.success('Successfully signed in!');
 			goto('/events');
 		} catch (err: unknown) {
@@ -66,7 +84,7 @@
 						/>
 					</svg>
 				</div>
-				<h2 class="font-display text-lg font-semibold text-neutral-900 mb-2">Verification failed</h2>
+				<h2 class="font-display text-lg font-semibold text-neutral-900 mb-2">{title}</h2>
 				<p class="text-sm text-neutral-600 mb-6">{error}</p>
 				<Button href="/auth/login">Try again</Button>
 			</div>
