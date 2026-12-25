@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -242,5 +243,36 @@ func TestSendGridProvider_SendBatch(t *testing.T) {
 		if e != nil {
 			t.Fatalf("errs[%d] = %v", i, e)
 		}
+	}
+}
+
+func TestSendGridProvider_Send_ReplyHeaders(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+	p := NewSendGridProvider("SG.test", "from@example.com")
+	p.baseURL = srv.URL
+	if _, err := p.Send(context.Background(), &notification.Message{
+		To: "r@x", Body: "x", ReplyTo: "party+abc@example.com", InReplyTo: "a@b", Automatic: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	headers := fmt.Sprint(got["headers"])
+	if want := "map[Auto-Submitted:auto-generated In-Reply-To:<a@b> References:<a@b>]"; headers != want {
+		t.Errorf("headers %s, want %s", headers, want)
+	}
+	if to := fmt.Sprint(got["reply_to"]); to != "map[email:party+abc@example.com]" {
+		t.Errorf("reply_to %s", to)
+	}
+	// As ever without them.
+	got = nil
+	if _, err := p.Send(context.Background(), &notification.Message{To: "r@x", Body: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if got["headers"] != nil || got["reply_to"] != nil {
+		t.Errorf("unexpected headers: %v", got)
 	}
 }

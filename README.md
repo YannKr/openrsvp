@@ -584,6 +584,8 @@ docker compose exec postgres pg_dump -U openrsvp openrsvp > backup.sql
 
 ### ⚠️ Known limitations
 
+**Answers by email can be faked by somebody who knows the secret address of a guest.** The address stands in the emails to that guest, so it gets around when the guest forwards one or answers to all. Such a person can also fake the sender. They can then change whether that one guest comes and how many, but see nothing. The guest gets an email about each change, with a link to correct it. The link in the emails to the RSVP page allows as much.
+
 **Inbound delivery webhooks are unauthenticated.** The SendGrid/SES delivery webhooks record bounces and complaints but do not yet verify provider signatures. Restrict access at the reverse proxy if you expose them. Signature verification is a tracked follow-up.
 
 ### 🔑 Operator note: rotate pre-v1.5.1 Postgres credentials
