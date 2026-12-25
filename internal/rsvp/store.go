@@ -27,6 +27,7 @@ func (s *Store) Create(ctx context.Context, a *Attendee) error {
 // CreateWith inserts a new attendee and runs also in the same transaction.
 // also may be nil.
 func (s *Store) CreateWith(ctx context.Context, a *Attendee, also database.TxFunc) error {
+	a.settleParty()
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
@@ -36,7 +37,10 @@ func (s *Store) CreateWith(ctx context.Context, a *Attendee, also database.TxFun
 			a.ID, a.EventID, a.Name, a.Email, a.Phone, a.RSVPStatus,
 			a.RSVPToken, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.Children, a.ImportSource, now, now,
 		)
-		return err
+		if err != nil {
+			return err
+		}
+		return savePeople(ctx, tx, a, now)
 	}, also)
 	if err != nil {
 		return fmt.Errorf("create attendee: %w", err)
@@ -55,7 +59,7 @@ func (s *Store) FindByID(ctx context.Context, id string) (*Attendee, error) {
 		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees WHERE id = ?`, id,
 	)
-	return scanAttendee(row)
+	return s.withPeople(ctx, row)
 }
 
 // FindByRSVPToken retrieves an attendee by their unique RSVP token.
@@ -64,7 +68,7 @@ func (s *Store) FindByRSVPToken(ctx context.Context, token string) (*Attendee, e
 		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees WHERE rsvp_token = ?`, token,
 	)
-	return scanAttendee(row)
+	return s.withPeople(ctx, row)
 }
 
 // FindByEventID retrieves all attendees for a given event.
@@ -89,7 +93,12 @@ func (s *Store) FindByEventID(ctx context.Context, eventID string) ([]*Attendee,
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate attendees: %w", err)
 	}
+	// With SQLite the next query needs the connection.
+	_ = rows.Close()
 
+	if err := s.loadPeople(ctx, attendees, "attendee_id IN (SELECT id FROM attendees WHERE event_id = ?)", eventID); err != nil {
+		return nil, err
+	}
 	return attendees, nil
 }
 
@@ -107,7 +116,7 @@ func (s *Store) FindByEventAndEmail(ctx context.Context, eventID, email string) 
 		 FROM attendees WHERE event_id = ? AND email != '' AND lower(email) = lower(?)
 		 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at, id LIMIT 1`, eventID, email, email,
 	)
-	return scanAttendee(row)
+	return s.withPeople(ctx, row)
 }
 
 // EmailTaken reports whether a guest other than exceptID has the email address,
@@ -130,7 +139,7 @@ func (s *Store) FindByEventAndPhone(ctx context.Context, eventID, phone string) 
 		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, children, import_source, created_at, updated_at
 		 FROM attendees WHERE event_id = ? AND phone = ?`, eventID, phone,
 	)
-	return scanAttendee(row)
+	return s.withPeople(ctx, row)
 }
 
 // Update persists changes to an existing attendee record.
@@ -141,15 +150,23 @@ func (s *Store) Update(ctx context.Context, a *Attendee) error {
 // UpdateWith persists changes to an attendee and runs also in the same
 // transaction. also may be nil.
 func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFunc) error {
+	a.settleParty()
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
-		_, err := tx.ExecContext(ctx,
+		result, err := tx.ExecContext(ctx,
 			`UPDATE attendees SET name = ?, email = ?, phone = ?, rsvp_status = ?, contact_method = ?, dietary_notes = ?, plus_ones = ?, children = ?, updated_at = ?
 		 WHERE id = ?`,
 			a.Name, a.Email, a.Phone, a.RSVPStatus, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.Children, now, a.ID,
 		)
-		return err
+		if err != nil {
+			return err
+		}
+		// Somebody can have removed the guest meanwhile.
+		if updated, err := result.RowsAffected(); err != nil || updated == 0 {
+			return err
+		}
+		return savePeople(ctx, tx, a, now)
 	}, also)
 	if err != nil {
 		return fmt.Errorf("update attendee: %w", err)
@@ -267,7 +284,7 @@ func (s *Store) FindFirstWaitlisted(ctx context.Context, eventID string) (*Atten
 		 LIMIT 1`,
 		eventID,
 	)
-	return scanAttendee(row)
+	return s.withPeople(ctx, row)
 }
 
 // GetWaitlistPosition returns the 1-based position of an attendee in the waitlist.
@@ -283,6 +300,19 @@ func (s *Store) GetWaitlistPosition(ctx context.Context, eventID, attendeeID str
 		eventID, attendeeID, eventID, attendeeID, eventID, attendeeID,
 	).Scan(&position)
 	return position, err
+}
+
+// withPeople scans a single sql.Row into an Attendee and adds the people of the
+// party.
+func (s *Store) withPeople(ctx context.Context, row *sql.Row) (*Attendee, error) {
+	a, err := scanAttendee(row)
+	if a == nil || err != nil {
+		return nil, err
+	}
+	if err := s.loadPeople(ctx, []*Attendee{a}, "attendee_id = ?", a.ID); err != nil {
+		return nil, err
+	}
+	return a, nil
 }
 
 // scanAttendee scans a single sql.Row into an Attendee.

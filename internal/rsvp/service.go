@@ -100,6 +100,7 @@ type Service struct {
 	baseURL                 string
 	validateAnswers         ValidateAndSaveAnswersFunc
 	checkAnswers            CheckAnswersFunc
+	checkPersonAnswers      CheckPersonAnswersFunc
 	listQuestions           ListQuestionsFunc
 	getAnswers              GetAnswersFunc
 	getExportQuestions      GetExportQuestionsFunc
@@ -351,12 +352,6 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 	if req.RSVPStatus != "attending" && req.RSVPStatus != "maybe" && req.RSVPStatus != "declined" {
 		return nil, validationErrorf("invalid rsvpStatus: must be attending, maybe, or declined")
 	}
-	if req.PlusOnes < 0 {
-		return nil, validationErrorf("plusOnes must not be negative")
-	}
-	if req.PlusOnes > maxPlusOnes {
-		return nil, validationErrorf("plusOnes must be %d or less", maxPlusOnes)
-	}
 	if req.ContactMethod == "" {
 		req.ContactMethod = "email"
 	}
@@ -385,11 +380,13 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		return nil, validationErrorf("RSVPs are closed")
 	}
 
-	// Ignore the number of children unless the event asks for it.
-	if !ev.ChildCountEnabled {
-		req.Children = 0
+	// Ignore the people unless the event asks for them. changeParty does the same
+	// with the children.
+	if !ev.NamedGuestsEnabled || req.RSVPStatus == "declined" {
+		req.People = nil
 	}
-	if err := validateChildren(req.Children, req.PlusOnes); err != nil {
+	party := &Attendee{}
+	if err := s.changeParty(ctx, ev, party, &req.PlusOnes, &req.Children, req.People); err != nil {
 		return nil, err
 	}
 
@@ -463,8 +460,9 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 			RSVPStatus:    req.RSVPStatus,
 			ContactMethod: req.ContactMethod,
 			DietaryNotes:  req.DietaryNotes,
-			PlusOnes:      req.PlusOnes,
-			Children:      req.Children,
+			PlusOnes:      party.PlusOnes,
+			Children:      party.Children,
+			People:        party.People,
 		}, nil
 	}
 
@@ -474,7 +472,7 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		if err != nil {
 			return nil, fmt.Errorf("check capacity: %w", err)
 		}
-		if stats.AttendingHeadcount+1+req.PlusOnes > *ev.MaxCapacity {
+		if stats.AttendingHeadcount+1+party.PlusOnes > *ev.MaxCapacity {
 			if ev.WaitlistEnabled {
 				req.RSVPStatus = "waitlisted"
 			} else {
@@ -506,8 +504,9 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		RSVPToken:     rsvpToken,
 		ContactMethod: req.ContactMethod,
 		DietaryNotes:  req.DietaryNotes,
-		PlusOnes:      req.PlusOnes,
-		Children:      req.Children,
+		PlusOnes:      party.PlusOnes,
+		Children:      party.Children,
+		People:        party.People,
 	}
 
 	emails, err := s.prepareEmail(ctx, s.confirmRSVP, ev.ID, attendee)
@@ -653,23 +652,6 @@ func validateChildren(children, plusOnes int) error {
 	return nil
 }
 
-// updatedChildren returns the number of children to store after a partial
-// update. A request without a value keeps the stored number, but never more
-// than the new party size, so that the number of adults cannot be negative.
-func updatedChildren(ev *event.Event, a *Attendee, plusOnes, children *int) (int, error) {
-	newPlusOnes := a.PlusOnes
-	if plusOnes != nil {
-		newPlusOnes = *plusOnes
-	}
-	if children == nil || !ev.ChildCountEnabled {
-		return min(a.Children, 1+newPlusOnes), nil
-	}
-	if err := validateChildren(*children, newPlusOnes); err != nil {
-		return 0, err
-	}
-	return *children, nil
-}
-
 // UpdateByToken applies partial updates to an RSVP identified by its token.
 func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req UpdateRSVPRequest) (*Attendee, error) {
 	a, err := s.store.FindByRSVPToken(ctx, rsvpToken)
@@ -689,20 +671,28 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 		return nil, validationErrorf("RSVPs are closed")
 	}
 
+	// Capacity enforcement for UpdateByToken. Another change to this party can
+	// have finished while this one waited, so the guest is read again.
+	if ev.MaxCapacity != nil {
+		mu := getEventMutex(ev.ID)
+		mu.Lock()
+		defer mu.Unlock()
+		if a, err = s.GetByToken(ctx, rsvpToken); err != nil {
+			return nil, err
+		}
+	}
+
 	// Public updates may only use attending, maybe, or declined.
 	if req.RSVPStatus != nil {
 		if *req.RSVPStatus != "attending" && *req.RSVPStatus != "maybe" && *req.RSVPStatus != "declined" {
 			return nil, validationErrorf("invalid rsvpStatus: must be attending, maybe, or declined")
 		}
 	}
-	if req.PlusOnes != nil && *req.PlusOnes < 0 {
-		return nil, validationErrorf("plusOnes must not be negative")
+	if !ev.NamedGuestsEnabled {
+		req.People = nil
 	}
-	if req.PlusOnes != nil && *req.PlusOnes > maxPlusOnes {
-		return nil, validationErrorf("plusOnes must be %d or less", maxPlusOnes)
-	}
-	children, err := updatedChildren(ev, a, req.PlusOnes, req.Children)
-	if err != nil {
+	party := *a
+	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People); err != nil {
 		return nil, err
 	}
 
@@ -711,14 +701,7 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 		return nil, validationErrorf("waitlisted guests cannot change to attending directly")
 	}
 
-	// Capacity enforcement for UpdateByToken.
-	if ev.MaxCapacity != nil {
-		mu := getEventMutex(ev.ID)
-		mu.Lock()
-		defer mu.Unlock()
-	}
-
-	oldStatus := a.RSVPStatus
+	oldStatus, oldPlusOnes := a.RSVPStatus, a.PlusOnes
 
 	if req.RSVPStatus != nil && *req.RSVPStatus == "attending" && ev.MaxCapacity != nil {
 		if a.RSVPStatus != "attending" {
@@ -727,11 +710,7 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 			if err != nil {
 				return nil, fmt.Errorf("check capacity: %w", err)
 			}
-			newPlusOnes := a.PlusOnes
-			if req.PlusOnes != nil {
-				newPlusOnes = *req.PlusOnes
-			}
-			if stats.AttendingHeadcount+1+newPlusOnes > *ev.MaxCapacity {
+			if stats.AttendingHeadcount+1+party.PlusOnes > *ev.MaxCapacity {
 				// Join the waitlist, as a public submission does. An imported
 				// (pending) guest gives the first reply here.
 				if !ev.WaitlistEnabled {
@@ -740,24 +719,24 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 				waitlisted := "waitlisted"
 				req.RSVPStatus = &waitlisted
 			}
-		} else if req.PlusOnes != nil && *req.PlusOnes > a.PlusOnes {
+		} else if party.PlusOnes > a.PlusOnes {
 			// Already attending but increasing plus-ones.
 			stats, err := s.store.GetStats(ctx, a.EventID)
 			if err != nil {
 				return nil, fmt.Errorf("check capacity: %w", err)
 			}
-			additional := *req.PlusOnes - a.PlusOnes
+			additional := party.PlusOnes - a.PlusOnes
 			if stats.AttendingHeadcount+additional > *ev.MaxCapacity {
 				return nil, validationErrorf("Event is at capacity")
 			}
 		}
-	} else if req.PlusOnes != nil && a.RSVPStatus == "attending" && ev.MaxCapacity != nil && *req.PlusOnes > a.PlusOnes {
+	} else if a.RSVPStatus == "attending" && ev.MaxCapacity != nil && party.PlusOnes > a.PlusOnes {
 		// Status not changing but plus-ones increasing while already attending.
 		stats, err := s.store.GetStats(ctx, a.EventID)
 		if err != nil {
 			return nil, fmt.Errorf("check capacity: %w", err)
 		}
-		additional := *req.PlusOnes - a.PlusOnes
+		additional := party.PlusOnes - a.PlusOnes
 		if stats.AttendingHeadcount+additional > *ev.MaxCapacity {
 			return nil, validationErrorf("Event is at capacity")
 		}
@@ -793,13 +772,9 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 	if req.DietaryNotes != nil {
 		a.DietaryNotes = *req.DietaryNotes
 	}
-	if req.PlusOnes != nil {
-		a.PlusOnes = *req.PlusOnes
-	}
-	a.Children = children
+	a.PlusOnes, a.Children, a.People = party.PlusOnes, party.Children, party.People
 	if a.RSVPStatus == "declined" {
-		a.PlusOnes = 0
-		a.Children = 0
+		a.PlusOnes, a.Children, a.People = 0, 0, nil
 	}
 
 	if err := s.store.Update(ctx, a); err != nil {
@@ -813,8 +788,9 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 		}
 	}
 
-	// If a spot was freed (attending -> declined/maybe), promote from waitlist.
-	if oldStatus == "attending" && (a.RSVPStatus == "declined" || a.RSVPStatus == "maybe") {
+	// If a spot was freed, by the guest or by one of the party, promote from
+	// waitlist.
+	if oldStatus == "attending" && (a.RSVPStatus != "attending" || a.PlusOnes < oldPlusOnes) {
 		s.promoteWaitlistLoop(ctx, a.EventID)
 	}
 
@@ -943,18 +919,13 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 	if a.EventID != eventID {
 		return nil, fmt.Errorf("attendee does not belong to this event")
 	}
-	if req.PlusOnes != nil && *req.PlusOnes < 0 {
-		return nil, validationErrorf("plusOnes must not be negative")
-	}
-	if req.PlusOnes != nil && *req.PlusOnes > maxPlusOnes {
-		return nil, validationErrorf("plusOnes must be %d or less", maxPlusOnes)
-	}
-	children, err := updatedChildren(ev, a, req.PlusOnes, req.Children)
-	if err != nil {
+	// The organizer can name people also when the event does not ask guests to.
+	party := *a
+	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People); err != nil {
 		return nil, err
 	}
 
-	oldStatus := a.RSVPStatus
+	oldStatus, oldPlusOnes := a.RSVPStatus, a.PlusOnes
 
 	// Validate field lengths and formats for organizer updates.
 	if req.Name != nil {
@@ -1004,11 +975,7 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 		if err != nil {
 			return nil, fmt.Errorf("check capacity: %w", err)
 		}
-		newPlusOnes := a.PlusOnes
-		if req.PlusOnes != nil {
-			newPlusOnes = *req.PlusOnes
-		}
-		if stats.AttendingHeadcount+1+newPlusOnes > *ev.MaxCapacity {
+		if stats.AttendingHeadcount+1+party.PlusOnes > *ev.MaxCapacity {
 			return nil, validationErrorf("Event is at capacity")
 		}
 	}
@@ -1031,21 +998,17 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 	if req.DietaryNotes != nil {
 		a.DietaryNotes = *req.DietaryNotes
 	}
-	if req.PlusOnes != nil {
-		a.PlusOnes = *req.PlusOnes
-	}
-	a.Children = children
+	a.PlusOnes, a.Children, a.People = party.PlusOnes, party.Children, party.People
 	if a.RSVPStatus == "declined" {
-		a.PlusOnes = 0
-		a.Children = 0
+		a.PlusOnes, a.Children, a.People = 0, 0, nil
 	}
 
 	if err := s.store.Update(ctx, a); err != nil {
 		return nil, err
 	}
 
-	// If a spot was freed (attending -> non-attending), promote from waitlist.
-	if oldStatus == "attending" && a.RSVPStatus != "attending" {
+	// If a spot was freed, promote from waitlist.
+	if oldStatus == "attending" && (a.RSVPStatus != "attending" || a.PlusOnes < oldPlusOnes) {
 		s.promoteWaitlistLoop(ctx, eventID)
 	}
 

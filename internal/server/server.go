@@ -193,6 +193,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	// Wire question validation and listing into the RSVP service.
 	rsvpService.SetValidateAnswers(questionService.ValidateAndSaveAnswers)
 	rsvpService.SetCheckAnswers(questionService.ValidateAnswers)
+	rsvpService.SetCheckPersonAnswers(questionService.CheckPersonAnswers)
 	rsvpService.SetListQuestions(func(ctx context.Context, eventID string) (any, error) {
 		return questionService.ListByEvent(ctx, eventID)
 	})
@@ -420,8 +421,16 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			dashboardURL := cfg.BaseURL + "/events/" + eventID
 
 			party := ""
-			if ev.ChildCountEnabled && attendee.RSVPStatus != "declined" {
-				party = attendee.PartyLabel()
+			if attendee.RSVPStatus != "declined" {
+				if ev.ChildCountEnabled {
+					party = attendee.PartyLabel()
+				}
+				if others := attendee.OthersLabel(); others != "" {
+					if party == "" {
+						party = fmt.Sprintf("%d people", 1+attendee.PlusOnes)
+					}
+					party += ", with " + others
+				}
 			}
 
 			htmlBody, plainBody, err := templates.RenderOrganizerRSVPNotification(

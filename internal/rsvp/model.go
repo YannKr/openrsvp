@@ -17,7 +17,8 @@ type Attendee struct {
 	ContactMethod string    `json:"contactMethod"`
 	DietaryNotes  string    `json:"dietaryNotes"`
 	PlusOnes      int       `json:"plusOnes"`
-	Children      int       `json:"children"` // children in the party of 1 + PlusOnes people
+	Children      int       `json:"children"`         // children in the party of 1 + PlusOnes people
+	People        []Person  `json:"people,omitempty"` // see settleParty; empty when only the numbers are known
 	ImportSource  *string   `json:"importSource,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
@@ -55,6 +56,7 @@ type RSVPRequest struct {
 	DietaryNotes  string            `json:"dietaryNotes"`
 	PlusOnes      int               `json:"plusOnes"`
 	Children      int               `json:"children"`
+	People        []Person          `json:"people,omitempty"`  // instead of PlusOnes and Children
 	Answers       map[string]string `json:"answers,omitempty"` // questionID -> answer
 }
 
@@ -85,19 +87,21 @@ type UpdateRSVPRequest struct {
 	DietaryNotes *string           `json:"dietaryNotes,omitempty"`
 	PlusOnes     *int              `json:"plusOnes,omitempty"`
 	Children     *int              `json:"children,omitempty"`
+	People       []Person          `json:"people,omitempty"`  // instead of PlusOnes and Children
 	Answers      map[string]string `json:"answers,omitempty"` // questionID -> answer
 }
 
 // OrganizerUpdateAttendeeRequest is the request body for an organizer editing
 // any attendee's RSVP, including contact fields that attendees cannot change.
 type OrganizerUpdateAttendeeRequest struct {
-	Name         *string `json:"name,omitempty"`
-	Email        *string `json:"email,omitempty"`
-	Phone        *string `json:"phone,omitempty"`
-	RSVPStatus   *string `json:"rsvpStatus,omitempty"`
-	DietaryNotes *string `json:"dietaryNotes,omitempty"`
-	PlusOnes     *int    `json:"plusOnes,omitempty"`
-	Children     *int    `json:"children,omitempty"`
+	Name         *string  `json:"name,omitempty"`
+	Email        *string  `json:"email,omitempty"`
+	Phone        *string  `json:"phone,omitempty"`
+	RSVPStatus   *string  `json:"rsvpStatus,omitempty"`
+	DietaryNotes *string  `json:"dietaryNotes,omitempty"`
+	PlusOnes     *int     `json:"plusOnes,omitempty"`
+	Children     *int     `json:"children,omitempty"`
+	People       []Person `json:"people,omitempty"` // instead of PlusOnes and Children
 }
 
 // LookupRSVPRequest is the request body for looking up an RSVP by email.

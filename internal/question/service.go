@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -93,6 +94,10 @@ func (s *Service) Create(ctx context.Context, eventID string, req CreateQuestion
 	if req.Required != nil {
 		required = *req.Required
 	}
+	perPerson := false
+	if req.PerPerson != nil {
+		perPerson = *req.PerPerson
+	}
 
 	sortOrder := count // default to appending at the end
 	if req.SortOrder != nil {
@@ -106,6 +111,7 @@ func (s *Service) Create(ctx context.Context, eventID string, req CreateQuestion
 		Type:      req.Type,
 		Options:   options,
 		Required:  required,
+		PerPerson: perPerson,
 		SortOrder: sortOrder,
 	}
 
@@ -168,6 +174,9 @@ func (s *Service) Update(ctx context.Context, questionID string, req UpdateQuest
 	if req.Required != nil {
 		q.Required = *req.Required
 	}
+	if req.PerPerson != nil {
+		q.PerPerson = *req.PerPerson
+	}
 
 	if req.SortOrder != nil {
 		q.SortOrder = *req.SortOrder
@@ -217,7 +226,39 @@ func (s *Service) ValidateAnswers(ctx context.Context, eventID string, answers m
 	if err != nil {
 		return fmt.Errorf("get questions: %w", err)
 	}
+	return checkAnswers(questions, answers)
+}
 
+// CheckPersonAnswers checks the answers for the other people in a party, one map
+// for each of them, against the questions that are asked for each person. It
+// returns the maps without the answers to other or deleted questions. A nil map
+// means that this person's answers were not sent, and stays nil.
+func (s *Service) CheckPersonAnswers(ctx context.Context, eventID string, people []map[string]string) ([]map[string]string, error) {
+	questions, err := s.store.FindByEventID(ctx, eventID)
+	if err != nil {
+		return nil, fmt.Errorf("get questions: %w", err)
+	}
+	questions = slices.DeleteFunc(questions, func(q *Question) bool { return !q.PerPerson })
+
+	checked := make([]map[string]string, len(people))
+	for i, answers := range people {
+		if answers == nil {
+			continue
+		}
+		if err := checkAnswers(questions, answers); err != nil {
+			return nil, err
+		}
+		checked[i] = map[string]string{}
+		for _, q := range questions {
+			if answer := answers[q.ID]; answer != "" {
+				checked[i][q.ID] = answer
+			}
+		}
+	}
+	return checked, nil
+}
+
+func checkAnswers(questions []*Question, answers map[string]string) error {
 	// Build a lookup map of question ID -> question.
 	questionMap := make(map[string]*Question, len(questions))
 	for _, q := range questions {

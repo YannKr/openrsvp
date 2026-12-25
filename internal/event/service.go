@@ -190,6 +190,10 @@ func (s *Service) Create(ctx context.Context, organizerID string, req CreateEven
 	if req.ChildCountEnabled != nil {
 		childCountEnabled = *req.ChildCountEnabled
 	}
+	namedGuestsEnabled := false
+	if req.NamedGuestsEnabled != nil {
+		namedGuestsEnabled = *req.NamedGuestsEnabled
+	}
 
 	var rsvpDeadline *time.Time
 	if req.RSVPDeadline != nil && *req.RSVPDeadline != "" {
@@ -235,6 +239,7 @@ func (s *Service) Create(ctx context.Context, organizerID string, req CreateEven
 		ShowHeadcount:      showHeadcount,
 		ShowGuestList:      showGuestList,
 		ChildCountEnabled:  childCountEnabled,
+		NamedGuestsEnabled: namedGuestsEnabled,
 		RSVPDeadline:       rsvpDeadline,
 		MaxCapacity:        maxCapacity,
 		WaitlistEnabled:    waitlistEnabled,
@@ -410,6 +415,9 @@ func (s *Service) Update(ctx context.Context, eventID, organizerID string, req U
 	}
 	if req.ChildCountEnabled != nil {
 		e.ChildCountEnabled = *req.ChildCountEnabled
+	}
+	if req.NamedGuestsEnabled != nil {
+		e.NamedGuestsEnabled = *req.NamedGuestsEnabled
 	}
 	if req.RSVPDeadline != nil {
 		if *req.RSVPDeadline == "" {
@@ -601,6 +609,7 @@ func (s *Service) Duplicate(ctx context.Context, eventID, organizerID string) (*
 		ShowHeadcount:      e.ShowHeadcount,
 		ShowGuestList:      e.ShowGuestList,
 		ChildCountEnabled:  e.ChildCountEnabled,
+		NamedGuestsEnabled: e.NamedGuestsEnabled,
 		RSVPDeadline:       e.RSVPDeadline,
 		MaxCapacity:        e.MaxCapacity,
 		WaitlistEnabled:    e.WaitlistEnabled,
