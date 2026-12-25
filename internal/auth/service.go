@@ -26,6 +26,9 @@ var (
 	ErrSessionNotFound = errors.New("session not found")
 	// ErrEmailNotSent means that sending does not work at the moment.
 	ErrEmailNotSent = errors.New("sign-in email not sent")
+	// ErrEmailDelayed means that the mail server has not answered yet. The email
+	// may still arrive.
+	ErrEmailDelayed = errors.New("sign-in email delayed")
 	// ErrEmailRefused means that the mail server refused this one email.
 	ErrEmailRefused = errors.New("sign-in email refused")
 )
@@ -64,6 +67,7 @@ type Service struct {
 	// and the setup wizard changes it while the server runs.
 	allowSignups atomic.Bool
 
+	emailWait      time.Duration
 	checkEmail     func(ctx context.Context) error
 	emailMu        sync.Mutex // guards the last answer of checkEmail
 	emailCheckedAt time.Time
@@ -73,9 +77,10 @@ type Service struct {
 // NewService creates a new auth Service.
 func NewService(store *Store, cfg *config.Config, logger zerolog.Logger) *Service {
 	s := &Service{
-		store:  store,
-		cfg:    cfg,
-		logger: logger,
+		store:     store,
+		cfg:       cfg,
+		logger:    logger,
+		emailWait: emailWait,
 	}
 	s.allowSignups.Store(cfg.AllowSignups)
 	return s
@@ -113,7 +118,8 @@ func (s *Service) SetEmailCheck(fn func(ctx context.Context) error) {
 // generates a magic link token, stores its hash in the database and sends the
 // link. In development mode the raw token is logged to the console.
 //
-// It returns ErrEmailNotSent or ErrEmailRefused if the link did not go out.
+// It returns ErrEmailNotSent or ErrEmailRefused if the link did not go out, and
+// ErrEmailDelayed if that is not known yet.
 // With signups closed, an unknown address gets no email, and the difference
 // must not show. Then the answer comes from a check of the mail server that is
 // the same for every address, and it does not wait for the email itself.
@@ -165,8 +171,10 @@ func (s *Service) RequestMagicLink(ctx context.Context, email string) error {
 	select {
 	case err := <-sent:
 		return err
-	case <-time.After(emailWait):
-		return ErrEmailNotSent
+	case <-time.After(s.emailWait):
+		s.logger.Warn().Str("email", email).Dur("waited", s.emailWait).
+			Msg("the mail server is slow: a sign-in email is still being sent. If it fails, the reason follows here")
+		return ErrEmailDelayed
 	}
 }
 

@@ -92,11 +92,12 @@ func TestGuestEmailMatch_BothSpellingsStored(t *testing.T) {
 	_, err = svc.store.db.ExecContext(ctx, "UPDATE attendees SET created_at = ? WHERE id = ?", "2025-01-01T00:00:00Z", "1-oldest")
 	require.NoError(t, err)
 
-	for _, email := range []string{"ana@example.com", "Ana@example.com", "ANA@EXAMPLE.COM"} {
+	// The guest who replied under the other spelling must still find that reply.
+	for email, want := range map[string]string{"ana@example.com": "Newer", "Ana@example.com": "Oldest", "ANA@EXAMPLE.COM": "Oldest"} {
 		a, err := svc.store.FindByEventAndEmail(ctx, ev.ID, email)
 		require.NoError(t, err)
 		require.NotNil(t, a)
-		assert.Equal(t, "Oldest", a.Name, email)
+		assert.Equal(t, want, a.Name, email)
 	}
 
 	// The edit form always sends the address along.

@@ -95,7 +95,9 @@ func (s *Store) FindByEventID(ctx context.Context, eventID string) ([]*Attendee,
 
 // FindByEventAndEmail retrieves an attendee by event ID and email address. The
 // letter case of the address does not matter. Older versions could store one
-// address in two spellings; the oldest guest wins then.
+// address in two spellings, for an invitation and for the reply to it. The same
+// spelling wins then, so each link still leads to its own reply, and otherwise
+// the oldest guest.
 //
 // No index covers lower(email), so this reads the guests of one event. For 5,000
 // guests that takes a few milliseconds (BenchmarkFindByEventAndEmail).
@@ -103,7 +105,7 @@ func (s *Store) FindByEventAndEmail(ctx context.Context, eventID, email string) 
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at
 		 FROM attendees WHERE event_id = ? AND email != '' AND lower(email) = lower(?)
-		 ORDER BY created_at, id LIMIT 1`, eventID, email,
+		 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at, id LIMIT 1`, eventID, email, email,
 	)
 	return scanAttendee(row)
 }
