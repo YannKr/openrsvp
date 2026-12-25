@@ -1,0 +1,141 @@
+{
+  "id": "unicorn-rainbow",
+  "name": "Unicorn rainbow",
+  "occasions": [
+    "kids-birthday",
+    "birthday",
+    "baby-shower",
+    "any"
+  ],
+  "words": [
+    "unicorn",
+    "rainbow",
+    "dream",
+    "magic",
+    "magical",
+    "horse",
+    "pony",
+    "star",
+    "night",
+    "cloud",
+    "sleep",
+    "slumber party",
+    "sleepover",
+    "fairy tale",
+    "fantasy",
+    "girl",
+    "boy",
+    "kid",
+    "child",
+    "moon",
+    "colorful",
+    "pastel",
+    "bedtime",
+    "unicornio",
+    "arcoiris",
+    "licorne",
+    "arc-en-ciel",
+    "einhorn",
+    "regenbogen",
+    "cumpleaños",
+    "anniversaire",
+    "kindergeburtstag"
+  ],
+  "look": "A cream unicorn sleeps on a cloud while its mane rises, loops over the night sky as a rainbow and comes back as its tail.",
+  "colorways": [
+    {
+      "name": "Quiet night",
+      "d": [
+        "#23264D",
+        "#D9694F",
+        "#E9B04C",
+        "#6FA592",
+        "#8E8CC7",
+        "#FBF1DF"
+      ],
+      "ink": "#FBF1DF",
+      "accent": "#F0BE66",
+      "paper": "#23264D"
+    },
+    {
+      "name": "Early morning",
+      "d": [
+        "#CFE1E3",
+        "#E0806A",
+        "#F0BC5E",
+        "#7FA98C",
+        "#8A93C4",
+        "#FFFDF6"
+      ],
+      "ink": "#2B3558",
+      "accent": "#A8432F",
+      "paper": "#CFE1E3"
+    },
+    {
+      "name": "Pine and coral",
+      "d": [
+        "#1C403C",
+        "#E58A74",
+        "#F1C778",
+        "#8DB7A4",
+        "#B08FB4",
+        "#FBF3E4"
+      ],
+      "ink": "#FBF3E4",
+      "accent": "#F3CB82",
+      "paper": "#1C403C"
+    },
+    {
+      "name": "Plum",
+      "d": [
+        "#48224A",
+        "#E2736B",
+        "#F0B45A",
+        "#5FA3A3",
+        "#C08FC6",
+        "#FDEFE6"
+      ],
+      "ink": "#FDEFE6",
+      "accent": "#F4C173",
+      "paper": "#48224A"
+    }
+  ],
+  "text": {
+    "box": [
+      108,
+      112,
+      284,
+      262
+    ],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "fraunces",
+      "weight": 600,
+      "italic": true,
+      "case": "none",
+      "max": 20
+    },
+    "title": {
+      "font": "fraunces",
+      "weight": 700,
+      "case": "none",
+      "max": 44
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 15
+    }
+  },
+  "wide": {
+    "box": [
+      565,
+      108,
+      490,
+      350
+    ],
+    "align": "center"
+  }
+}
