@@ -118,7 +118,7 @@
 	{#if overview.open.length + overview.done.length === 0}
 		<p class="px-4 py-6 text-center text-sm text-neutral-500 sm:px-6">No answers yet. Guests can answer the invitation and each reminder in their own words.</p>
 	{:else}
-		<div class="mt-3 flex gap-1 overflow-x-auto border-b border-neutral-200 px-2 sm:px-4" role="tablist" aria-label="Answers by email">
+		<div class="mt-3 flex gap-0.5 overflow-x-auto border-b border-neutral-200 px-2.5 sm:gap-1 sm:px-4" role="tablist" aria-label="Answers by email">
 			{#each tabs as t (t.id)}
 				<button
 					type="button"
@@ -127,7 +127,7 @@
 					aria-selected={tab === t.id}
 					aria-controls="replies-panel"
 					onclick={() => choose(t.id)}
-					class="whitespace-nowrap border-b-2 px-2.5 py-2.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 {tab === t.id
+					class="whitespace-nowrap border-b-2 px-1.5 py-2.5 text-sm sm:px-2.5 font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 {tab === t.id
 						? 'border-primary text-primary'
 						: 'border-transparent text-neutral-600 hover:text-neutral-900'}"
 				>

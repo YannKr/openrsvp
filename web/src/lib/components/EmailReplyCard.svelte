@@ -200,7 +200,7 @@
 
 	{#if notes.length > 0}
 		<ul class="mt-2 space-y-1 text-sm text-neutral-600">
-			{#each notes as r}<li>{reasons[r]}</li>{/each}
+			{#each notes as r}<li>{r === 'earlier' && !card.suggestion ? 'The guest wrote more than once, so nothing is suggested. Read all of it.' : reasons[r]}</li>{/each}
 		</ul>
 	{/if}
 
