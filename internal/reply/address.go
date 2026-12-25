@@ -20,7 +20,8 @@ const tokenLen = 26
 type Address struct {
 	before, after string
 	tagged        bool
-	pattern       *regexp.Regexp
+	pattern       *regexp.Regexp // the whole address
+	inText        *regexp.Regexp
 }
 
 // ParseAddress reads REPLY_ADDRESS, such as "party+{token}@example.com" or
@@ -42,6 +43,7 @@ func ParseAddress(s string) (*Address, error) {
 		return nil, fmt.Errorf("the part before the @ is too long: with a token of %d letters it must fit in 64", tokenLen)
 	}
 	if a.tagged {
+		a.inText = regexp.MustCompile(`(?i)` + regexp.QuoteMeta(a.before) + `[a-z2-7]{26}` + regexp.QuoteMeta(a.after))
 		a.pattern = regexp.MustCompile(`^` + regexp.QuoteMeta(a.before) + `([a-z2-7]{26})` + regexp.QuoteMeta(a.after) + `$`)
 	}
 	return a, nil
@@ -87,3 +89,13 @@ func newToken() string {
 var codeInText = regexp.MustCompile(`\[code[ \x{a0}]([a-z2-7]{26})\]`)
 
 func codeFor(token string) string { return "[code " + token + "]" }
+
+// hide takes the secrets of the guest out of a text that is kept. Quoted mail has
+// the reply address in it, or the code.
+func (a *Address) hide(text string) string {
+	text = codeInText.ReplaceAllString(text, "")
+	if a.tagged {
+		text = a.inText.ReplaceAllString(text, a.before+"…"+a.after)
+	}
+	return text
+}

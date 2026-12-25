@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,22 +16,19 @@ import (
 var lexiconSource string
 
 // Builtin reads replies without any other service. It knows a list of phrases in
-// ten languages and nothing about grammar. So it takes a reply for clear only
-// when it knows every word of it, and leaves the rest to the host.
+// ten languages and nothing about grammar. So it suggests an answer only when the
+// guest says it in a phrase of its own and nothing in the reply speaks against
+// it, and a number only when it is said. It leaves the rest empty for the host.
 type Builtin struct{}
 
 // lexicon has the phrases of one language. A key is the words of a phrase with a
-// space between them, and # stands for a number.
+// space between them, and # stands for a number. A $ at its end means that only
+// punctuation may follow.
 type lexicon struct {
 	language string
-	phrases  map[string]phraseClass
+	phrases  map[string]string // the class
 	numbers  map[string]int
 	longest  int // words in the longest phrase
-}
-
-type phraseClass struct {
-	class string
-	final bool // only before punctuation or the end
 }
 
 var loadLexicons = sync.OnceValue(parseLexicons)
@@ -44,7 +42,7 @@ func parseLexicons() []*lexicon {
 			continue
 		}
 		if line[0] == '[' {
-			lex = &lexicon{language: strings.Trim(line, "[]"), phrases: map[string]phraseClass{}, numbers: map[string]int{}}
+			lex = &lexicon{language: strings.Trim(line, "[]"), phrases: map[string]string{}, numbers: map[string]int{}}
 			all = append(all, lex)
 			continue
 		}
@@ -72,11 +70,14 @@ func parseLexicons() []*lexicon {
 				if phrase == "" {
 					continue
 				}
+				lex.longest = max(lex.longest, strings.Count(phrase, " ")+1)
+				if final {
+					phrase += "$"
+				}
 				if _, taken := lex.phrases[phrase]; taken {
 					continue // the class that comes first wins
 				}
-				lex.phrases[phrase] = phraseClass{class, final}
-				lex.longest = max(lex.longest, strings.Count(phrase, " ")+1)
+				lex.phrases[phrase] = class
 			}
 		}
 	}
@@ -217,6 +218,7 @@ func isApostrophe(r rune) bool {
 type found struct {
 	class  string
 	number int
+	final  bool // a single "yes" or "no"
 	tokens []token
 }
 
@@ -253,31 +255,35 @@ func (l *lexicon) at(tokens []token, i int) found {
 
 func (l *lexicon) phrase(tokens []token, last bool) (found, bool) {
 	words := make([]string, len(tokens))
+	number := 0
 	for i, t := range tokens {
 		words[i] = t.word
+		number = max(number, t.number)
 		if t.number > 0 && t.word != "+#" {
 			words[i] = "#"
 		}
 	}
-	key := strings.Join(words, " ")
-	if c, ok := l.phrases[key]; ok && (!c.final || last) {
-		n := 0
-		for _, t := range tokens {
-			n = max(n, t.number)
+	look := func(number int) (found, bool) {
+		key := strings.Join(words, " ")
+		if last {
+			if class, ok := l.phrases[key+"$"]; ok {
+				return found{class, number, true, tokens}, true
+			}
 		}
-		return found{c.class, n, tokens}, true
+		class, ok := l.phrases[key]
+		return found{class, number, false, tokens}, ok
+	}
+	if f, ok := look(number); ok {
+		return f, true
 	}
 	// A number can be a word, such as "two". One of them is enough.
 	for i, t := range tokens {
-		n, ok := l.numbers[t.word]
-		if !ok {
-			continue
-		}
-		words[i] = "#"
-		c, ok := l.phrases[strings.Join(words, " ")]
-		words[i] = t.word
-		if ok && (!c.final || last) {
-			return found{c.class, n, tokens}, true
+		if n, ok := l.numbers[t.word]; ok {
+			words[i] = "#"
+			if f, ok := look(n); ok {
+				return f, true
+			}
+			words[i] = t.word
 		}
 	}
 	return found{}, false
@@ -320,25 +326,45 @@ func detectLanguage(text string) string {
 
 // Read implements Reader.
 func (Builtin) Read(_ context.Context, req Request) (*Reading, error) {
-	tokens := tokenize(req.Text)
+	// A sentence about an allergy or an illness has many words that the lists do
+	// not know, and so has a question. The rest is read without them.
+	var parts textParts
+	for _, sentence := range sentences(req.Text) {
+		switch {
+		case mentionsHealth(sentence):
+			parts.health = append(parts.health, sentence)
+		case strings.ContainsAny(sentence, "?？"):
+			parts.questions = append(parts.questions, sentence)
+		default:
+			parts.rest = append(parts.rest, sentence)
+		}
+	}
 	var best *Reading
-	bestLeft := 0
+	bestLeft, tie := 0, false
 	for _, lex := range loadLexicons() {
-		r, left := lex.read(tokens, req)
+		r, left := lex.understand(parts, req.GuestName)
 		switch {
 		case best == nil || left < bestLeft:
-			best, bestLeft = r, left
-		case left == bestLeft && left == 0 && r.Clear && best.Clear && !sameAnswer(r, best):
-			// The same words mean different things in two languages.
-			best.unclear(ReasonConflict)
-		case left == bestLeft && r.Clear && !best.Clear:
-			best = r
+			best, bestLeft, tie = r, left, false
+		case left == bestLeft:
+			// The same words can mean different things in two languages.
+			if best.Status != r.Status || best.Total != r.Total || !equalCounts(best.Children, r.Children) {
+				if best.Status == "" && r.Status != "" {
+					best = r
+				} else if r.Status != "" {
+					tie = true
+				}
+			}
 		}
+	}
+	if tie {
+		best.Status, best.Total, best.Children = "", 0, nil
+		best.unclear(ReasonStatus)
 	}
 	if best.Language != detectLanguage(req.Text) {
 		best.Language = ""
 	}
-	if mentionsHealth(req.Text) {
+	if len(parts.health) > 0 || mentionsHealth(req.Text) {
 		best.Health = true
 		best.unclear(ReasonHealth)
 		best.Diet = healthSentences(req.Text)
@@ -349,14 +375,8 @@ func (Builtin) Read(_ context.Context, req Request) (*Reading, error) {
 	return best, nil
 }
 
-func sameAnswer(a, b *Reading) bool {
-	kids := func(r *Reading) int {
-		if r.Children == nil {
-			return -1
-		}
-		return *r.Children
-	}
-	return a.Status == b.Status && a.Total == b.Total && kids(a) == kids(b)
+func equalCounts(a, b *int) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
 
 func (r *Reading) unclear(reason Reason) {
@@ -366,174 +386,219 @@ func (r *Reading) unclear(reason Reason) {
 	}
 }
 
-// read understands a text as one language. It returns also how many words do not
-// belong to any phrase.
-func (l *lexicon) read(tokens []token, req Request) (*Reading, int) {
-	phrases := l.match(tokens)
-	l.skipNames(phrases, req.GuestName)
+// tally is what a text has of each class.
+type tally struct {
+	phrases []found
+	count   map[string]int // how often a class occurs
+	number  map[string]int // the sum of its numbers
+	strong  map[string]int // like count, without a single "yes" or "no"
+	left    int            // words that no phrase has
+	digits  bool           // one of them is a number
+	asks    bool
+}
 
-	r := &Reading{Clear: true, Language: l.language}
-	count := map[string]int{}   // how often each class occurs
-	numbers := map[string]int{} // the sum of its numbers
-	left := 0
-	for _, f := range phrases {
+// turkishIf finds the ending that means "if", as in "bulursam".
+var turkishIf = regexp.MustCompile(`^\p{L}{3,}(sam|sem|san|sen|sak|sek|rsa|rse|yorsa)$`)
+
+func (l *lexicon) tally(text, guest string) *tally {
+	t := &tally{count: map[string]int{}, number: map[string]int{}, strong: map[string]int{}}
+	t.phrases = l.match(tokenize(text))
+	l.skipNames(t.phrases, guest)
+	for _, f := range t.phrases {
 		switch f.class {
 		case "break":
-			if f.tokens[0].mark == '?' || f.tokens[0].mark == '？' {
-				r.unclear(ReasonQuestion)
-			}
+			t.asks = t.asks || strings.ContainsRune("?？¿", f.tokens[0].mark)
 			continue
 		case "":
-			left++
-			if req.Asked == AskCount && len(tokens) <= 3 && f.tokens[0].number > 0 && f.tokens[0].number <= 1+20 {
-				left--
-				f.class, f.number = "total", f.tokens[0].number
-				count["answer"]++
+			t.left++
+			_, word := l.numbers[f.tokens[0].word]
+			if l.language == "tr" && turkishIf.MatchString(f.tokens[0].word) {
+				t.count["cond"]++
 			}
+			t.digits = t.digits || f.tokens[0].number > 0 || word && l.numbers[f.tokens[0].word] > 1
 		}
 		for class := range strings.SplitSeq(f.class, "+") {
-			count[class]++
-			numbers[class] += f.number
-		}
-	}
-	if req.Asked == AskCount && left > 0 && len(tokens) <= 3 {
-		// "two", as the whole answer
-		for _, t := range tokens {
-			if n, ok := l.numbers[t.word]; ok && left == 1 {
-				left--
-				count["total"]++
-				count["answer"]++
-				numbers["total"] += n
+			t.count[class]++
+			t.number[class] += f.number
+			if !f.final {
+				t.strong[class]++
 			}
 		}
 	}
+	return t
+}
 
-	yes := count["yes"] + count["yes1"] + count["yesw"]
-	comes := yes + count["wish"] + count["ok"]
-	company := count["total"] + count["adults"] + count["child"] + count["plus"] + count["both"]
-	switch {
-	case count["no"] > 0 && (yes > 0 || count["maybe"] > 0):
-		r.unclear(ReasonConflict)
-	case count["no"] > 0:
-		r.Status = "declined"
-		// "Two of us cannot come" does not say what the others do.
-		if company > 0 || count["alone"] > 0 || count["kids"] > 0 || count["partner"] > 0 && count["self"] == 0 {
-			r.unclear(ReasonConflict)
+// textParts are the sentences of a reply by what they are about.
+type textParts struct {
+	rest, health, questions []string
+}
+
+// understand reads a text as one language. It returns also how many words do not
+// belong to any phrase.
+func (l *lexicon) understand(parts textParts, guest string) (*Reading, int) {
+	r := &Reading{Clear: true, Language: l.language}
+	text := strings.Join(parts.rest, "\n")
+	t := l.tally(text, guest)
+	left := t.left
+	r.Status = l.status(t)
+	if aside := strings.Join(append(slices.Clone(parts.health), parts.questions...), "\n"); aside != "" {
+		a := l.tally(aside, guest)
+		left += a.left
+		switch {
+		case r.Status == "" && len(parts.health) > 0:
+			// "We have to cancel, the little one has a fever."
+			t = l.tally(text+"\n"+strings.Join(parts.health, "\n"), guest)
+			if !t.asks {
+				r.Status = l.status(t)
+			}
+		case a.count["no"]+a.count["maybe"]+a.count["cond"]+a.count["but"]+a.count["wish"]+a.count["yes"]+a.count["yes1"]+a.count["yesw"] > 0:
+			// "But if there are nuts, we cannot come."
+			r.Status = ""
 		}
-	case count["maybe"] > 0:
-		r.Status = "maybe"
-		if comes > 0 {
-			r.unclear(ReasonConflict)
+		t.left += a.left + 1 // who comes can stand in that sentence too
+		t.asks = t.asks || a.asks
+	}
+	names, words := l.names(t)
+	if len(names) > 0 && r.Status != "declined" {
+		for _, name := range names {
+			r.People = append(r.People, Named{Name: name})
 		}
-	case comes > 0:
-		r.Status = "attending"
-		if count["regret"] > 0 || count["but"] > 0 {
-			r.unclear(ReasonConflict)
-		}
-		if yes+count["wish"] == 0 {
-			r.unclear(ReasonStatus) // "OK" can mean "got it"
-		}
-	case company > 0 && count["answer"] == 0:
-		// "3 of us" is an answer. A number of guests is only given by those who come.
-		r.Status = "attending"
-		if count["regret"] > 0 || count["but"] > 0 {
-			r.unclear(ReasonConflict)
-		}
-		if count["plus"] == company && count["self"] == 0 {
-			r.unclear(ReasonStatus) // "+1" alone can mean "me too"
-		}
-	case count["answer"] > 0:
-	case count["alone"] > 0:
-		r.Status = "attending"
-		if req.Asked != AskCount {
-			r.unclear(ReasonStatus)
-		}
-	case count["regret"] > 0:
-		// "We are away that weekend" most likely means no.
-		r.Status = "declined"
-		r.unclear(ReasonStatus)
-	default:
-		r.unclear(ReasonStatus)
+		r.unclear(ReasonNames)
 	}
 
-	if r.Status == "attending" || r.Status == "maybe" || count["answer"] > 0 {
-		l.count(r, count, numbers)
+	if r.Status == "" {
+		r.unclear(ReasonStatus)
 	}
-	if left > 0 {
+	if r.Status == "attending" || r.Status == "maybe" {
+		if r.Total, r.Children = l.size(t, len(names), words); r.Total == 0 {
+			r.unclear(ReasonCount)
+		}
+	}
+	if t.asks {
+		r.unclear(ReasonQuestion)
+	}
+	if left > words {
 		r.unclear(ReasonMore)
-		r.addNames(phrases, req)
 	}
 	return r, left
 }
 
-// count works out how many people come.
-func (l *lexicon) count(r *Reading, count, numbers map[string]int) {
-	adults, children := numbers["adults"], numbers["child"]
-	self := count["self"] > 0 || count["yes1"] > 0
-	we := count["yesw"] > 0
-	// With "with", the numbers come on top of the guest.
-	onTop := count["with"] > 0 || count["partner"] > 0 || count["plus"] > 0 || self
-	others := count["partner"] + numbers["plus"] + adults + children
+// status says whether the guest comes, or "" when the text does not say it, says
+// two things, or has a word that can turn the answer around.
+func (l *lexicon) status(t *tally) string {
+	c := t.count
+	yes := c["yes"] + c["yes1"] + c["yesw"]
+	strongYes := t.strong["yes1"] + t.strong["yesw"]
+	company := c["total"] + c["adults"] + c["child"] + c["plus"] + c["both"] + c["alone"]
+	others := c["partner"] + c["kids"] + c["adults"] + c["child"]
+	names, words := l.names(t)
+	unknown := t.left > words
 
-	sum := 0 // from the parts, if they are all known
+	if c["cond"] > 0 {
+		return ""
+	}
+	if c["no"] > 0 {
+		switch {
+		case yes > 0, c["maybe"] > 0, company > 0:
+			return ""
+		case c["partner"] > 0 && c["self"] == 0, c["kids"] > 0:
+			return "" // "My wife cannot come" does not say what the guest does
+		case unknown && (c["but"] > 0 || t.strong["no"] == 0 || others > 0):
+			return ""
+		}
+		return "declined"
+	}
+	if c["doubt"] > 0 || c["but"] > 0 {
+		return ""
+	}
+	if c["maybe"] > 0 {
+		if yes > 0 || company > 0 || unknown || len(names) > 0 {
+			return ""
+		}
+		return "maybe"
+	}
+	if c["regret"] > 0 || c["away"] > 0 {
+		if yes == 0 && company == 0 && c["away"] > 0 && !unknown && c["wish"] == 0 && c["ok"] == 0 {
+			return "declined"
+		}
+		return ""
+	}
 	switch {
-	case count["kids"] > 0:
-	case count["partner"] > 0 && !self && count["with"] == 0:
-		// "My wife will come" says nothing about the guest.
-	case count["partner"] > 0 || count["plus"] > 0:
-		sum = 1 + others
-	case adults > 0 && !onTop:
-		sum = adults + children
-	case children > 0 && onTop && self && !we && adults == 0:
-		sum = 1 + children
-	}
-	known := []int{}
-	if count["total"] > 1 || count["alone"] > 1 {
-		r.unclear(ReasonConflict)
-	}
-	if count["total"] > 0 {
-		known = append(known, numbers["total"]/count["total"])
-	}
-	if count["both"] > 0 {
-		known = append(known, 2)
-	}
-	if count["alone"] > 0 {
-		known = append(known, 1)
-	}
-	if sum > 0 {
-		known = append(known, sum)
-	}
-
-	switch {
-	case len(known) > 0:
-		r.Total = known[0]
-		for _, n := range known {
-			if n != r.Total {
-				r.unclear(ReasonConflict)
-			}
+	case yes > 0 && !unknown:
+		if c["partner"] > 0 && c["self"]+c["yes1"]+c["with"]+c["alone"]+c["and"]+c["yes"]+c["yesw"] == 0 {
+			return ""
 		}
-		if count["child"] > 0 {
-			r.Children = &children
-			if children >= r.Total {
-				r.unclear(ReasonCount)
-			}
-		} else if adults > 0 && adults == r.Total || r.Total == 1 || count["partner"] > 0 && r.Total == 2 {
-			none := 0
-			r.Children = &none
-		}
-		if count["kids"] > 0 || we && r.Total == 1 {
-			r.unclear(ReasonCount)
-		}
-	case we || others > 0 || count["kids"] > 0:
-		// "We" are at least two, but how many?
-		r.We = we && others == 0 && count["kids"] == 0
-		r.unclear(ReasonCount)
+		return "attending"
+	case strongYes > 0 && others == 0 && len(names) == 0, yes > 0 && c["total"] > 0 && others == 0:
+		return "attending"
+	case yes == 0 && c["wish"]+c["ok"] == 0 && !unknown && c["total"]+c["adults"] > 0:
+		// "There will be 3 of us" is an answer.
+		return "attending"
+	case yes == 0 && c["wish"]+c["ok"] == 0 && !unknown && c["plus"] > 0 && c["self"] > 0:
+		return "attending"
 	}
-	if r.Total > 1+20 {
-		r.Total = 0
-		r.unclear(ReasonCount)
-	}
+	return ""
 }
+
+// size returns how many people come and how many of them are children, or 0 and
+// nil when the text does not say it plainly. "We" is a number that is not said.
+func (l *lexicon) size(t *tally, names, words int) (total int, children *int) {
+	c, n := t.count, t.number
+	adults, kids := n["adults"], n["child"]
+	if t.digits || t.asks || c["kids"] > 0 || c["total"] > 1 || c["alone"] > 1 || c["both"] > 1 || c["alone"]+c["both"]+c["total"] > 1 && c["both"] == 0 {
+		return 0, nil
+	}
+	parts := c["partner"] + c["plus"] + c["adults"] + c["child"] + names
+	stated := n["total"]
+	if c["both"] > 0 {
+		stated = 2
+	}
+	// "Just me and my husband" is about two people.
+	self := c["self"]+c["yes1"]+c["alone"] > 0
+	we := c["yesw"] > 0
+
+	sum := 0
+	switch {
+	case t.left > words:
+		// A word that is not known can bring somebody along.
+	case c["plus"] > 0 && (we || adults+kids+c["partner"]+names > 0 && !self):
+	case c["partner"]+c["plus"]+names > 0:
+		// "We are coming with a friend" leaves open how many "we" are.
+		if (self || c["with"] > 0 && !we || c["plus"] > 0) && adults == 0 {
+			sum = 1 + c["partner"] + n["plus"] + kids + names
+		}
+	case adults > 0 && !self && c["with"] == 0:
+		sum = adults + kids
+	case kids > 0 && self && !we && adults == 0:
+		sum = 1 + kids
+	case parts == 0 && self && !we:
+		sum = 1
+	}
+	switch {
+	case stated == 0:
+		total = sum
+	case parts == 0 && c["alone"] == 0:
+		total = stated
+	case sum == stated:
+		total = stated
+	}
+	if total < 1 || total > maxParty {
+		return 0, nil
+	}
+	none := 0
+	switch {
+	case c["child"] > 0 && kids < total:
+		children = &kids
+	case c["child"] > 0:
+		return 0, nil
+	case total == 1, c["adults"] > 0, c["partner"] > 0 && total == 1+c["partner"]:
+		children = &none
+	}
+	return total, children
+}
+
+// maxParty is the largest party that the RSVP form takes.
+const maxParty = 21
 
 // skipNames takes the names after a greeting and in a signature out of the words
 // that need to be understood, and the guest's own name everywhere.
@@ -577,53 +642,68 @@ func (l *lexicon) skipNames(phrases []found, guest string) {
 	}
 }
 
-// addNames suggests the people whom the guest seems to name, as in "Tom and I" or
-// "with Tom and Mia". It is a guess, so the reading is not clear.
-func (r *Reading) addNames(phrases []found, req Request) {
-	if r.Status == "declined" {
-		return
-	}
-	company := func(i int) bool {
-		if i < 0 || i >= len(phrases) {
-			return false
+// names returns the people that the guest seems to name, as in "Tom and I" or "I
+// come with Tom and Mia". It is a guess: "with Cake" looks the same.
+func (l *lexicon) names(t *tally) (names []string, words int) {
+	for i := 0; i < len(t.phrases); i++ {
+		if t.phrases[i].class == "bye" {
+			break // what follows is a signature
 		}
-		switch c := phrases[i].class; c {
-		case "with", "and", "self", "partner", "the":
-			return true
-		case "break":
-			return phrases[i].tokens[0].mark == ','
-		}
-		return false
-	}
-	linked := func(i int) bool { // next to "with" or "and", also past other names
-		for j := i - 1; j >= 0 && company(j); j-- {
-			if phrases[j].class != "break" {
-				return true
-			}
-		}
-		return i+1 < len(phrases) && phrases[i+1].class == "and"
-	}
-	var names []string
-	for i, f := range phrases {
-		if f.class != "" || !f.tokens[0].capital || !linked(i) {
+		if !isName(t.phrases, i) || !l.linked(t.phrases, i) {
 			continue
 		}
-		names = append(names, f.tokens[0].raw)
+		name := t.phrases[i].tokens[0].raw
+		for words++; isName(t.phrases, i+1); i++ {
+			name += " " + t.phrases[i+1].tokens[0].raw
+			words++
+		}
+		names = append(names, name)
 	}
-	if len(names) == 0 || len(names) > 6 {
-		return
+	if len(names) > 6 {
+		return nil, 0
 	}
-	for _, name := range names {
-		r.People = append(r.People, Named{Name: name})
+	return names, words
+}
+
+func isName(phrases []found, i int) bool {
+	return i >= 0 && i < len(phrases) && phrases[i].class == "" && phrases[i].tokens[0].capital
+}
+
+// linked reports whether a word stands next to "and" together with the guest or
+// with another name, or after "with". German writes every noun with a capital,
+// so "with" says nothing there.
+func (l *lexicon) linked(phrases []found, i int) bool {
+	is := func(j int, classes ...string) bool {
+		return j >= 0 && j < len(phrases) && slices.Contains(classes, phrases[j].class)
 	}
-	r.Total = max(r.Total, 1+len(names))
-	r.unclear(ReasonNames)
+	comma := func(j int) bool { return is(j, "break") && phrases[j].tokens[0].mark == ',' }
+	prev, next := i-1, i+1
+	for isName(phrases, next) {
+		next++
+	}
+	for is(prev, "the") {
+		prev--
+	}
+	if is(next, "and") {
+		for next++; is(next, "the"); next++ {
+		}
+		return is(next, "self", "partner") || isName(phrases, next)
+	}
+	if comma(next) && isName(phrases, next+1) && l.linked(phrases, next+1) {
+		return true
+	}
+	if is(prev, "and") {
+		for prev--; is(prev, "the"); prev-- {
+		}
+		return is(prev, "self", "partner") || isName(phrases, prev)
+	}
+	return is(prev, "with") && l.language != "de"
 }
 
 // pickOptions suggests an option of the host that the guest wrote out, when it is
 // the only one of its question. With more than one person it may be for another.
 func (r *Reading) pickOptions(req Request) {
-	if r.Total > 1 {
+	if r.Total != 1 {
 		return
 	}
 	text := " " + strings.Join(wordsOf(req.Text), " ") + " "

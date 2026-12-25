@@ -84,9 +84,10 @@ type ReplyAddress struct {
 	Note    string // tells the guest so, as plain text
 }
 
-// ReplyAddressFunc returns the reply address of a guest. It is asked just before
-// an email goes out, so that a setting that changed meanwhile counts.
-type ReplyAddressFunc func(ctx context.Context, eventID, attendeeID string) (ReplyAddress, error)
+// ReplyAddressFunc returns the reply address of a guest for one kind of email. It
+// is asked just before an email goes out, so that a setting that changed
+// meanwhile counts.
+type ReplyAddressFunc func(ctx context.Context, kind Kind, eventID, attendeeID string) (ReplyAddress, error)
 
 // SetReplyAddress registers the function that lets guests answer by email.
 // Without one, emails are as ever.
@@ -101,7 +102,7 @@ func (s *Service) applyReplyAddress(ctx context.Context, msg *Message, c *claime
 	if s.replies == nil || c.attendeeID == nil || Kind(c.kind) == KindOrganizer || Kind(c.kind) == KindCancellation {
 		return nil
 	}
-	reply, err := s.replies(ctx, c.eventID, *c.attendeeID)
+	reply, err := s.replies(ctx, Kind(c.kind), c.eventID, *c.attendeeID)
 	if err != nil {
 		return fmt.Errorf("reply address: %w", err)
 	}

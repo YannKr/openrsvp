@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yannkr/openrsvp/internal/event"
+	"github.com/yannkr/openrsvp/internal/notification"
 	"github.com/yannkr/openrsvp/internal/notification/templates"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 )
@@ -20,17 +21,14 @@ func TestOurOwnEmailsMentionNoIllness(t *testing.T) {
 	email := "anna@example.com"
 	ev := &event.Event{Title: "Dig"}
 	guest := &rsvp.Attendee{Name: "Anna", Email: &email, RSVPStatus: "attending", PlusOnes: 1}
-	texts := []string{s.note(newToken())}
-	for language := range asks[AskCount] {
-		r := &Reply{Reading: &Reading{Language: language}}
-		for _, question := range []Ask{AskComing, AskCount} {
-			mail, err := s.questionMail(ev, guest, r, question)
-			require.NoError(t, err)
-			texts = append(texts, mail.Message.Plain, asks[question][language])
-		}
-	}
-	for _, byHost := range []bool{true, false} {
-		mail, err := s.confirmation(ev, guest, &Reply{}, []string{"Song"}, byHost)
+	texts := []string{s.answerNote(newToken()), s.messageNote(newToken())}
+	for _, build := range []func() (*notification.Outgoing, error){
+		func() (*notification.Outgoing, error) { return s.noteMail(ev, guest, &Reply{}) },
+		func() (*notification.Outgoing, error) {
+			return s.confirmation(ev, guest, &Reply{}, []string{"Song"})
+		},
+	} {
+		mail, err := build()
 		require.NoError(t, err)
 		texts = append(texts, mail.Message.Plain)
 	}

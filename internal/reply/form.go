@@ -1,59 +1,26 @@
 package reply
 
 import (
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/yannkr/openrsvp/internal/errcode"
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 )
 
-// Form is the RSVP form of a guest, filled in from a reply. The host can change
-// it before accepting it.
+// Form is the RSVP form of a guest, filled in from a reply. What the guest does
+// not plainly say stays empty, and the host fills it in before accepting.
 type Form struct {
-	RSVPStatus   string            `json:"rsvpStatus"`
-	PlusOnes     int               `json:"plusOnes"`
-	Children     int               `json:"children"`
-	People       []rsvp.Person     `json:"people,omitempty"` // instead of the two numbers
+	RSVPStatus string `json:"rsvpStatus"` // empty when it is not said
+	PlusOnes   *int   `json:"plusOnes"`   // nil when it is not said
+	Children   *int   `json:"children"`   // nil when it is not said and the event asks for it
+	// People is the whole party, instead of the two numbers.
+	People       []rsvp.Person     `json:"people,omitempty"`
 	DietaryNotes string            `json:"dietaryNotes"`
 	Answers      map[string]string `json:"answers,omitempty"`
-}
-
-// combine adds what an earlier reply said to a later one. The later one wins, but
-// a word about food or health is never lost.
-func combine(earlier, later *Reading) *Reading {
-	if earlier == nil {
-		return later
-	}
-	r := *later
-	r.Unclear = slices.Clone(later.Unclear)
-	known := func(reason Reason) {
-		r.Unclear = slices.DeleteFunc(r.Unclear, func(have Reason) bool { return have == reason })
-	}
-	if r.Status == "" && earlier.Status != "" {
-		r.Status = earlier.Status
-		known(ReasonStatus)
-	}
-	if r.Status != "declined" {
-		if r.Total == 0 && earlier.Total > 0 {
-			r.Total, r.Children = earlier.Total, earlier.Children
-			known(ReasonCount)
-		}
-		if len(r.People) == 0 && r.Total == earlier.Total {
-			r.People = earlier.People
-		}
-		if r.Total == 0 && slices.Contains(earlier.Unclear, ReasonCount) && !slices.Contains(r.Unclear, ReasonCount) {
-			r.We = earlier.We
-			r.Unclear = append(r.Unclear, ReasonCount)
-		}
-	}
-	r.Diet = joinNotes(earlier.Diet, r.Diet)
-	r.Health = r.Health || earlier.Health
-	if r.Answers == nil {
-		r.Answers = earlier.Answers
-	}
-	r.Clear = len(r.Unclear) == 0
-	return &r
 }
 
 // joinNotes puts two notes together, without repeating one.
@@ -74,27 +41,34 @@ func describes(p rsvp.Person) bool {
 	return p.Name != "" || p.DietaryNotes != "" || len(p.Answers) > 0
 }
 
-// fill returns the form of a guest as it is now, changed by what a reply says.
+// fill returns the form that a reading suggests for a guest.
 func fill(ev *event.Event, a *rsvp.Attendee, r *Reading) *Form {
-	f := &Form{RSVPStatus: a.RSVPStatus, DietaryNotes: a.DietaryNotes, Answers: r.Answers}
-	if f.RSVPStatus == "pending" || f.RSVPStatus == "waitlisted" {
-		f.RSVPStatus = ""
-	}
-	if r.Status != "" {
-		f.RSVPStatus = r.Status
-	}
+	f := &Form{RSVPStatus: r.Status, DietaryNotes: a.DietaryNotes}
 	if f.RSVPStatus == "declined" {
-		f.Answers = nil
+		none := 0
+		f.PlusOnes, f.Children = &none, &none
 		return f
 	}
+	f.Answers = maps.Clone(r.Answers)
 	f.DietaryNotes = joinNotes(a.DietaryNotes, r.Diet)
 
-	people := slices.Clone(a.People)
-	if len(people) == 0 {
-		people = make([]rsvp.Person, 1+a.PlusOnes)
-		for i := range people {
-			people[i].Child = i >= len(people)-a.Children
+	if r.Total == 0 {
+		// Without a number there is no list of people to put a name into. What was
+		// said about them is kept with the guest, and nobody who was described
+		// before is left out.
+		for _, named := range r.People {
+			f.DietaryNotes = joinNotes(f.DietaryNotes, named.Diet)
 		}
+		if slices.ContainsFunc(a.People, describes) {
+			f.People = slices.Clone(a.People)
+			f.count()
+		}
+		return f
+	}
+
+	people := slices.Clone(a.People)
+	if !slices.ContainsFunc(people, describes) {
+		people = make([]rsvp.Person, 1)
 	}
 	for _, named := range r.People {
 		i := slices.IndexFunc(people, func(p rsvp.Person) bool { return p.Name != "" && samePerson(p.Name, named.Name) })
@@ -109,9 +83,7 @@ func fill(ev *event.Event, a *rsvp.Attendee, r *Reading) *Form {
 		if p.Name == "" {
 			p.Name = named.Name
 		}
-		if ev.ChildCountEnabled {
-			p.Child = p.Child || named.Child
-		}
+		p.Child = p.Child || ev.ChildCountEnabled && named.Child
 		if i == 0 {
 			f.DietaryNotes = joinNotes(f.DietaryNotes, named.Diet)
 			continue
@@ -121,15 +93,13 @@ func fill(ev *event.Event, a *rsvp.Attendee, r *Reading) *Form {
 			p.Answers = named.Answers
 		}
 	}
-	if r.Total > 0 {
-		for len(people) < r.Total {
-			people = append(people, rsvp.Person{})
-		}
-		// Nobody whom the guest described goes without the host.
-		for i := len(people) - 1; i > 0 && len(people) > r.Total; i-- {
-			if !describes(people[i]) {
-				people = slices.Delete(people, i, i+1)
-			}
+	for len(people) < r.Total {
+		people = append(people, rsvp.Person{})
+	}
+	// Nobody whom the guest described goes without the host.
+	for i := len(people) - 1; i > 0 && len(people) > r.Total; i-- {
+		if !describes(people[i]) {
+			people = slices.Delete(people, i, i+1)
 		}
 	}
 	children := 0
@@ -139,22 +109,33 @@ func fill(ev *event.Event, a *rsvp.Attendee, r *Reading) *Form {
 		}
 	}
 	if r.Children != nil && ev.ChildCountEnabled {
-		for i := len(people) - 1; i > 0 && children != *r.Children; i-- {
-			if grow := children < *r.Children; people[i].Child != grow && !describes(people[i]) {
-				people[i].Child = grow
-				if grow {
-					children++
-				} else {
-					children--
-				}
+		for i := len(people) - 1; i > 0 && children < *r.Children; i-- {
+			if !people[i].Child && !describes(people[i]) {
+				people[i].Child = true
+				children++
 			}
 		}
 	}
-	f.PlusOnes, f.Children = len(people)-1, children
-	if ev.NamedGuestsEnabled || slices.ContainsFunc(people, describes) {
-		f.People = people
+	f.People = people
+	f.count()
+	if !slices.ContainsFunc(people, describes) && !ev.NamedGuestsEnabled {
+		f.People = nil
+	}
+	if ev.ChildCountEnabled && r.Children == nil && r.Total > 1 && children == 0 {
+		f.Children = nil
 	}
 	return f
+}
+
+// count sets the numbers of a form from its people.
+func (f *Form) count() {
+	plusOnes, children := len(f.People)-1, 0
+	for _, p := range f.People {
+		if p.Child {
+			children++
+		}
+	}
+	f.PlusOnes, f.Children = &plusOnes, &children
 }
 
 // samePerson reports whether two names mean the same person of one party: "Tom"
@@ -167,19 +148,180 @@ func samePerson(a, b string) bool {
 	return wa[0] == wb[0] && (len(wa) == 1 || len(wb) == 1 || slices.Equal(wa, wb))
 }
 
-// request turns the form into the update that the RSVP page would send.
-func (f *Form) request(ev *event.Event) rsvp.UpdateRSVPRequest {
+// request turns the form into the update that the RSVP page would send. The host
+// must have filled in what the suggestion left empty.
+func (f *Form) request(ev *event.Event) (rsvp.UpdateRSVPRequest, error) {
 	req := rsvp.UpdateRSVPRequest{RSVPStatus: &f.RSVPStatus, DietaryNotes: &f.DietaryNotes}
-	if len(f.People) > 0 {
+	switch {
+	case f.RSVPStatus == "":
+		return req, errcode.Validationf("choose whether the guest is coming")
+	case f.RSVPStatus == "declined":
+		return req, nil
+	case len(f.People) > 0:
 		req.People = f.People
-	} else {
-		req.PlusOnes = &f.PlusOnes
+	case f.PlusOnes == nil:
+		return req, errcode.Validationf("choose how many people are coming")
+	case ev.ChildCountEnabled && f.Children == nil:
+		return req, errcode.Validationf("choose how many of them are children")
+	default:
+		req.PlusOnes = f.PlusOnes
 		if ev.ChildCountEnabled {
-			req.Children = &f.Children
+			req.Children = f.Children
 		}
 	}
 	if len(f.Answers) > 0 {
 		req.Answers = f.Answers
 	}
-	return req
+	return req, nil
+}
+
+// What hosts do with a suggestion.
+const (
+	scoreUnchanged = "unchanged"
+	scoreCompleted = "completed" // only filled in what was empty
+	scoreCorrected = "corrected"
+	scoreDismissed = "dismissed"
+	scoreEmpty     = "empty" // there was none, and the host entered an answer
+)
+
+// compare says what the host did with a suggestion.
+func (f *Form) compare(accepted *Form) string {
+	if f == nil || f.RSVPStatus == "" {
+		return scoreEmpty
+	}
+	if f.RSVPStatus != accepted.RSVPStatus {
+		return scoreCorrected
+	}
+	if f.RSVPStatus == "declined" {
+		return scoreUnchanged
+	}
+	result := scoreUnchanged
+	see := func(empty, same bool) {
+		switch {
+		case same:
+		case empty && result == scoreUnchanged:
+			result = scoreCompleted
+		case !empty:
+			result = scoreCorrected
+		}
+	}
+	size := func(f *Form) int {
+		if len(f.People) > 0 {
+			return len(f.People)
+		}
+		if f.PlusOnes == nil {
+			return 0
+		}
+		return 1 + *f.PlusOnes
+	}
+	see(size(f) == 0, size(f) == size(accepted))
+	see(f.Children == nil, f.Children == nil && accepted.Children == nil || f.Children != nil && accepted.Children != nil && *f.Children == *accepted.Children)
+	see(f.DietaryNotes == "", strings.TrimSpace(f.DietaryNotes) == strings.TrimSpace(accepted.DietaryNotes))
+	for id, answer := range accepted.Answers {
+		see(f.Answers[id] == "", f.Answers[id] == answer)
+	}
+	for id := range f.Answers {
+		see(false, accepted.Answers[id] != "")
+	}
+	for i, p := range f.People {
+		if i < len(accepted.People) {
+			q := accepted.People[i]
+			see(p.Name == "", p.Name == q.Name)
+			see(p.DietaryNotes == "", p.DietaryNotes == q.DietaryNotes)
+			see(false, p.Child == q.Child)
+		}
+	}
+	return result
+}
+
+// view is what the open replies of a guest come to, as things are now.
+type view struct {
+	reading *Reading // of the last reply; empty when it suggests nothing
+	form    *Form    // nil when nothing is suggested
+	reasons []Reason
+	clear   bool // the suggestion is whole, and nothing asks for a closer look
+}
+
+// look works out the suggestion for the open replies of a guest, oldest first.
+// Only the last one counts, because a guest who writes again may take back what
+// came before. What any of them says about health is never left out.
+func look(ev *event.Event, guest *rsvp.Attendee, open []*Reply, noMail bool) *view {
+	last := open[len(open)-1]
+	v := &view{reading: &Reading{}}
+	add := func(reasons ...Reason) {
+		for _, reason := range reasons {
+			if !slices.Contains(v.reasons, reason) {
+				v.reasons = append(v.reasons, reason)
+			}
+		}
+	}
+	silent := !last.IsAnswer || last.Reading == nil
+	for _, reason := range last.Reasons {
+		switch reason {
+		case ReasonSpoofed, ReasonList, ReasonRobot, ReasonForwarded, ReasonUnread, ReasonMany, ReasonShared:
+			silent = true
+		}
+	}
+	if guest.RSVPStatus != "pending" && guest.UpdatedAt.After(last.SentAt) {
+		add(ReasonStale)
+		silent = true
+	}
+	diet, health := "", false
+	for _, r := range open {
+		add(r.Reasons...)
+		health = health || slices.Contains(r.Reasons, ReasonHealth)
+		if r.Reading != nil {
+			diet = joinNotes(diet, r.Reading.Diet)
+			health = health || r.Reading.Health
+		}
+	}
+	if len(open) > 1 {
+		add(ReasonEarlier)
+	}
+	if !silent {
+		reading := *last.Reading
+		v.reading = &reading
+		add(reading.Unclear...)
+	} else {
+		// These are about a suggestion, and there is none.
+		v.reasons = slices.DeleteFunc(v.reasons, func(r Reason) bool {
+			return r == ReasonStatus || r == ReasonCount || r == ReasonNames || r == ReasonMore
+		})
+	}
+	v.reading.Diet, v.reading.Health = diet, health
+	if health {
+		add(ReasonHealth)
+	}
+	if !takesAnswers(ev) {
+		add(ReasonEvent)
+	}
+	if noMail {
+		add(ReasonNoMail)
+	}
+	if silent {
+		return v
+	}
+
+	v.form = fill(ev, guest, v.reading)
+	comes := v.form.RSVPStatus == "attending" || v.form.RSVPStatus == "maybe"
+	if len(guest.People) > 1 && slices.ContainsFunc(guest.People[1:], describes) &&
+		(v.form.RSVPStatus == "declined" || comes && v.reading.Total > 0 && v.reading.Total < len(guest.People)) {
+		add(ReasonLess)
+	}
+	if comes && (v.form.PlusOnes == nil || v.form.Children == nil && ev.ChildCountEnabled) {
+		add(ReasonCount)
+	}
+	answered := guest.RSVPStatus != "pending"
+	changes := answered && (guest.RSVPStatus != v.form.RSVPStatus || v.form.PlusOnes != nil && *v.form.PlusOnes != guest.PlusOnes)
+	v.clear = v.reading.Clear && len(v.reasons) == 0 && v.form.RSVPStatus != "" && !changes
+	return v
+}
+
+// takesAnswers reports whether a guest can still answer.
+func takesAnswers(ev *event.Event) bool {
+	end := ev.EventDate
+	if ev.EndDate != nil {
+		end = *ev.EndDate
+	}
+	return ev.Status == "published" && time.Now().Before(end) && (ev.RSVPDeadline == nil || time.Now().Before(*ev.RSVPDeadline))
 }

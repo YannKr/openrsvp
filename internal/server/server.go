@@ -64,7 +64,7 @@ type Server struct {
 	securityMw            *security.Middleware
 	uploadsDir            string
 	previewHandler        *preview.Handler
-	replies               *reply.Service // nil when guests cannot answer by email
+	replies               *reply.Service
 	replyHandler          *reply.Handler
 }
 
@@ -985,14 +985,13 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	sched.Register(reminderJob)
 	sched.Register(cleanupJob)
 
-	// Wire up answers by email, if the owner configured a mailbox for them.
+	// Wire up answers by email. They arrive only if the owner configured a mailbox.
 	replyService, mailbox, repliesErr := newReplies(cfg, replyParts{
 		db: db, events: eventService, rsvps: rsvpService, questions: questionService,
 		notify: notifService, organizers: authStore, suppression: suppressionService,
 	}, logger)
-	if replyService != nil {
-		eventService.SetRepliesEnabled(true)
-		cleanupJob.SetEraseReplies(replyService.EraseOld)
+	cleanupJob.SetEraseReplies(replyService.EraseOld)
+	if mailbox != nil {
 		sched.Register(mailbox)
 	}
 	replyHandler := reply.NewHandler(replyService, mailbox, authMiddleware, reply.OrganizerFromCtx(organizerFromCtx), reply.EventOwnershipChecker(checkEventOwner), logger)

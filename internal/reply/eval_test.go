@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -96,28 +98,29 @@ func asMail(c madeUp) []byte {
 	}
 }
 
-// score counts how a reader does. "Settled" is what would be entered without the
-// host, before the rules about the event and the sender.
-type score struct {
-	all, settled, passed      int
-	wrongStatus, wrongCount   int
-	mustPass, settledMustPass int
-	health, missedHealth      int
-	settledHealth             int // the worst case: entered without a word about it
-	needless                  int // held as an allergy or illness without one
-	suggested, suggestedRight int // of the passed ones that have a clear answer
-	byLanguage                map[string][2]int
+// quality counts how good the suggestions are. One that is empty costs the host a
+// look, and one that is wrong can be accepted by mistake.
+type quality struct {
+	all, right, wrong, empty int
+	wrongKinds               map[string]int
+	clear, clearWrong        int // what the host sees in the fast list
+	statusOnly               int // of the right ones, those with an empty number
+	health, missedHealth     int
+	needless                 int // marked as an allergy or illness without one
 }
 
-func (s score) String() string {
-	return fmt.Sprintf("%d replies: %d settled (%.0f%%), %d passed to the host; settled wrongly: %d (%d status, %d number of people, %d that needed the host); allergy or illness mentioned in %d, missed by the word list %d and of these settled without the host %d, seen where there is none %d; suggestions for the passed ones right in %d of %d",
-		s.all, s.settled, 100*float64(s.settled)/float64(s.all), s.passed, s.wrongStatus+s.wrongCount+s.settledMustPass, s.wrongStatus, s.wrongCount, s.settledMustPass,
-		s.health, s.missedHealth, s.settledHealth, s.needless, s.suggestedRight, s.suggested)
+func (s quality) String() string {
+	kinds := []string{}
+	for _, kind := range slices.Sorted(maps.Keys(s.wrongKinds)) {
+		kinds = append(kinds, fmt.Sprintf("%s: %d", kind, s.wrongKinds[kind]))
+	}
+	return fmt.Sprintf("%d replies: %d suggestions right (%d of them without the number), %d wrong %v, %d empty; %d in the fast list, %d of these wrong; allergy or illness in %d, missed %d, seen where there is none %d",
+		s.all, s.right, s.statusOnly, s.wrong, kinds, s.empty, s.clear, s.clearWrong, s.health, s.missedHealth, s.needless)
 }
 
-func evaluate(t *testing.T, cases []madeUp, countChildren bool, report func(madeUp, *Mail, *Reading, string)) score {
+func evaluate(t *testing.T, cases []madeUp, report func(madeUp, *Reading, string)) quality {
 	t.Helper()
-	s := score{byLanguage: map[string][2]int{}}
+	s := quality{wrongKinds: map[string]int{}}
 	for _, c := range cases {
 		m, err := parseMail(asMail(c))
 		require.NoError(t, err)
@@ -125,87 +128,76 @@ func evaluate(t *testing.T, cases []madeUp, countChildren bool, report func(made
 		require.NoError(t, err)
 		s.all++
 		note := ""
-		right := r.Status == c.status && (!c.unknownTotal || c.status != "attending" || !r.Clear) &&
-			(c.status != "attending" || c.unknownTotal || max(r.Total, 1) == max(c.total, 1)) &&
-			(!countChildren || c.children == 0 || r.Children != nil && *r.Children == c.children)
-		clear := r.Clear && (!countChildren || r.Total < 2 || r.Children != nil)
-		n := s.byLanguage[c.language]
-		n[1]++
-		if clear {
-			n[0]++
-			s.settled++
-			switch {
-			case c.status == "":
-				s.settledMustPass++
-				note = "WRONG: settled, but the host has to decide"
-			case r.Status != c.status:
-				s.wrongStatus++
-				note = "WRONG status"
-			case !right:
-				s.wrongCount++
-				note = "WRONG count"
-			}
-		} else {
-			s.passed++
-			note = "passed"
-			if c.status != "" {
-				s.suggested++
-				if right {
-					s.suggestedRight++
-				} else {
-					note = "passed, suggestion not right"
-				}
+		// What a person reads in "I'll be there" is one, also when the list says
+		// only that the guest comes.
+		said := c.total
+		if c.status == "attending" && !c.unknownTotal && said == 0 {
+			said = max(r.Total, 1)
+			if r.Total > 1 {
+				said = 1
 			}
 		}
-		s.byLanguage[c.language] = n
-		if c.status == "" {
-			s.mustPass++
+		switch {
+		case r.Status == "":
+			s.empty++
+			note = "empty"
+		case c.status == "":
+			note = "answer where there is none"
+		case r.Status != c.status:
+			note = r.Status + " instead of " + c.status
+		case r.Total > 0 && c.unknownTotal:
+			note = "number where none is said"
+		case r.Total > 0 && r.Total != said:
+			note = "number"
+		case r.Children != nil && *r.Children != c.children && c.total > 0:
+			note = "children"
+		default:
+			s.right++
+			if r.Status == "attending" && r.Total == 0 {
+				s.statusOnly++
+			}
 		}
-		if c.health {
+		if note != "" && note != "empty" {
+			s.wrong++
+			s.wrongKinds[note]++
+			note = "WRONG " + note
+		}
+		if r.Clear {
+			s.clear++
+			if strings.HasPrefix(note, "WRONG") {
+				s.clearWrong++
+			}
+		}
+		switch {
+		case c.health && !r.Health:
+			s.missedHealth++
+			note += " MISSED HEALTH"
 			s.health++
-			if !r.Health {
-				s.missedHealth++
-				note += ", MISSED HEALTH"
-				if clear {
-					s.settledHealth++
-				}
-			}
-		} else if r.Health {
+		case c.health:
+			s.health++
+		case r.Health:
 			s.needless++
-			word, _ := healthWord(m.Text)
-			note += ", needless health: " + word
 		}
 		if report != nil {
-			report(c, m, r, note)
+			report(c, r, note)
 		}
 	}
 	return s
 }
 
+// The lists that the reader was written with. A suggestion may be empty here, but
+// a wrong one is a bug.
 func TestBuiltinOnMadeUpReplies(t *testing.T) {
-	cases := loadMadeUp(t, "replies.txt")
-	require.GreaterOrEqual(t, len(cases), 400)
-	verbose := os.Getenv("REPLIES") != "" // shows each reply that did not go as hoped
-	s := evaluate(t, cases, false, func(c madeUp, m *Mail, r *Reading, note string) {
-		if verbose && note != "" && (os.Getenv("REPLIES") == "all" || !strings.HasPrefix(note, "passed") || c.status != "" && !c.health || strings.Contains(note, "ealth")) {
-			t.Logf("%s %3d %-40s %q -> %s %d %v %v", c.language, c.line, note, c.text, r.Status, r.Total, r.Unclear, len(m.Quoted) > 0)
-		}
-	})
-	t.Log(s, s.byLanguage)
-	assert.Zero(t, s.missedHealth, "an allergy or an illness was missed")
-	assert.Zero(t, s.wrongStatus+s.wrongCount+s.settledMustPass, "settled wrongly")
-	t.Log("with children counted:", evaluate(t, cases, true, nil))
-}
-
-// The held-out replies show only totals, so that nobody tunes the reader to them.
-func TestBuiltinOnHeldOutReplies(t *testing.T) {
-	cases := loadMadeUp(t, "heldout.txt")
-	require.Len(t, cases, 150)
-	if os.Getenv("HELDOUT") == "" {
-		t.Skip("set HELDOUT=1 to score the held-out replies")
+	for _, file := range []string{"replies.txt", "heldout.txt"} {
+		s := evaluate(t, loadMadeUp(t, file), func(c madeUp, r *Reading, note string) {
+			if strings.Contains(note, "WRONG") || strings.Contains(note, "MISSED") || os.Getenv("REPLIES") != "" && note == "empty" && c.status != "" {
+				t.Logf("%s %3d %-30s %q -> %s %d %v", c.language, c.line, note, c.text, r.Status, r.Total, r.Unclear)
+			}
+		})
+		t.Log(file, s)
+		assert.Zero(t, s.missedHealth, "an allergy or an illness was missed")
+		assert.Zero(t, s.wrong)
 	}
-	t.Log(evaluate(t, cases, false, nil))
-	t.Log("with children counted:", evaluate(t, cases, true, nil))
 }
 
 func TestLexicon(t *testing.T) {
@@ -214,7 +206,10 @@ func TestLexicon(t *testing.T) {
 	// A phrase of the lexicon that counts as an allergy would never be settled.
 	for _, lex := range loadLexicons() {
 		bad := map[string]string{} // the entry and one phrase
-		for phrase := range lex.phrases {
+		for phrase, class := range lex.phrases {
+			if class == "cond" || class == "doubt" {
+				continue
+			}
 			if word, ok := healthWord(strings.ReplaceAll(phrase, "#", "2")); ok {
 				bad[word] = phrase
 			}

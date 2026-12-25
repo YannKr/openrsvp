@@ -23,8 +23,7 @@ type EventSeries struct {
 	ShowGuestList           bool       `json:"showGuestList"`
 	ChildCountEnabled       bool       `json:"childCountEnabled"`
 	NamedGuestsEnabled      bool       `json:"namedGuestsEnabled"`
-	EmailReplies            string     `json:"emailReplies"`
-	ReplyQuestion           bool       `json:"replyQuestion"`
+	EmailReplies            bool       `json:"emailReplies"`
 	RSVPDeadlineOffsetHours *int       `json:"rsvpDeadlineOffsetHours,omitempty"`
 	MaxCapacity             *int       `json:"maxCapacity,omitempty"`
 	CreatedAt               time.Time  `json:"createdAt"`
@@ -49,8 +48,7 @@ type CreateSeriesRequest struct {
 	ShowGuestList           *bool   `json:"showGuestList,omitempty"`
 	ChildCountEnabled       *bool   `json:"childCountEnabled,omitempty"`
 	NamedGuestsEnabled      *bool   `json:"namedGuestsEnabled,omitempty"`
-	EmailReplies            *string `json:"emailReplies,omitempty"`
-	ReplyQuestion           *bool   `json:"replyQuestion,omitempty"`
+	EmailReplies            *bool   `json:"emailReplies,omitempty"`
 	RSVPDeadlineOffsetHours *int    `json:"rsvpDeadlineOffsetHours,omitempty"`
 	MaxCapacity             *int    `json:"maxCapacity,omitempty"`
 }
@@ -71,8 +69,7 @@ type UpdateSeriesRequest struct {
 	ShowGuestList           *bool   `json:"showGuestList,omitempty"`
 	ChildCountEnabled       *bool   `json:"childCountEnabled,omitempty"`
 	NamedGuestsEnabled      *bool   `json:"namedGuestsEnabled,omitempty"`
-	EmailReplies            *string `json:"emailReplies,omitempty"`
-	ReplyQuestion           *bool   `json:"replyQuestion,omitempty"`
+	EmailReplies            *bool   `json:"emailReplies,omitempty"`
 	RSVPDeadlineOffsetHours *int    `json:"rsvpDeadlineOffsetHours,omitempty"`
 	MaxCapacity             *int    `json:"maxCapacity,omitempty"`
 }

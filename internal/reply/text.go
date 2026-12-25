@@ -1,6 +1,8 @@
 package reply
 
 import (
+	"errors"
+	"io"
 	"regexp"
 	"strings"
 	"unicode"
@@ -51,11 +53,12 @@ func fold(s string) string {
 }
 
 // htmlText turns the HTML of a mail into plain text. Quoted mail gets "> " in
-// front, as in a plain text mail. Nothing is loaded and no link is followed.
-func htmlText(src string) string {
+// front, as in a plain text mail. Nothing is loaded and no link is followed. It
+// reports false when a part of the text is missing.
+func htmlText(src string) (text string, whole bool) {
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
-		return ""
+		return bareText(src) // the parser gives up on elements that are nested too deep
 	}
 	var lines []string
 	var line strings.Builder
@@ -72,9 +75,11 @@ func htmlText(src string) string {
 		lines = append(lines, text)
 	}
 	nodes := 0
+	whole = true
 	var walk func(n *html.Node, level int)
 	walk = func(n *html.Node, level int) {
-		if nodes++; nodes > 50_000 || level > 400 {
+		if nodes++; nodes > maxNodes || level > maxLevel {
+			whole = false
 			return
 		}
 		switch n.Type {
@@ -93,6 +98,14 @@ func htmlText(src string) string {
 			return
 		case atom.Br:
 			flush(true)
+			return
+		case atom.Img:
+			// What stands in the place of a picture can be a word.
+			for _, a := range n.Attr {
+				if a.Key == "alt" && strings.TrimSpace(a.Val) != "" {
+					line.WriteString(" [" + a.Val + "] ")
+				}
+			}
 			return
 		case atom.Td, atom.Th:
 			line.WriteByte(' ')
@@ -124,7 +137,38 @@ func htmlText(src string) string {
 	}
 	walk(doc, 0)
 	flush(false)
-	return strings.TrimSpace(strings.Join(lines, "\n"))
+	return strings.TrimSpace(strings.Join(lines, "\n")), whole
+}
+
+const (
+	maxNodes = 200_000
+	maxLevel = 600
+)
+
+// bareText returns the text of HTML without a look at its structure.
+func bareText(src string) (text string, whole bool) {
+	var b strings.Builder
+	z := html.NewTokenizer(strings.NewReader(src))
+	hidden := ""
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return strings.TrimSpace(b.String()), errors.Is(z.Err(), io.EOF)
+		case html.StartTagToken:
+			if name, _ := z.TagName(); hidden == "" && (string(name) == "script" || string(name) == "style") {
+				hidden = string(name)
+			}
+			b.WriteByte('\n')
+		case html.EndTagToken:
+			if name, _ := z.TagName(); string(name) == hidden {
+				hidden = ""
+			}
+		case html.TextToken:
+			if hidden == "" {
+				b.WriteString(strings.Join(strings.Fields(string(z.Text())), " "))
+			}
+		}
+	}
 }
 
 func hasClass(n *html.Node, classes ...string) bool {

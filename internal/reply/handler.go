@@ -23,16 +23,16 @@ type EventOwnershipChecker func(ctx context.Context, eventID, organizerID string
 // Handler provides the HTTP endpoints for the replies of guests. All of them are
 // for hosts.
 type Handler struct {
-	service         *Service // nil when this server receives no replies
-	mailbox         *Mailbox
+	service         *Service
+	mailbox         *Mailbox // nil when this server receives no replies
 	authMiddleware  func(http.Handler) http.Handler
 	organizerFrom   OrganizerFromCtx
 	checkEventOwner EventOwnershipChecker
 	logger          zerolog.Logger
 }
 
-// NewHandler creates a new Handler. The service and the mailbox are nil when this
-// server receives no replies.
+// NewHandler creates a new Handler. The mailbox is nil when this server receives
+// no replies.
 func NewHandler(service *Service, mailbox *Mailbox, authMiddleware func(http.Handler) http.Handler, organizerFrom OrganizerFromCtx, checkEventOwner EventOwnershipChecker, logger zerolog.Logger) *Handler {
 	return &Handler{service, mailbox, authMiddleware, organizerFrom, checkEventOwner, logger}
 }
@@ -67,16 +67,14 @@ func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
 	if eventID == "" {
 		return
 	}
-	if h.service == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"data": Overview{Open: []*OpenCard{}, Done: []*DoneItem{}}})
-		return
-	}
 	view, err := h.service.Overview(r.Context(), eventID)
 	if err != nil {
 		h.fail(w, err, eventID)
 		return
 	}
-	view.Mailbox = h.mailbox.State()
+	if h.mailbox != nil {
+		view.Mailbox = h.mailbox.State()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": view})
 }
 
@@ -97,24 +95,17 @@ func (h *Handler) handleAccept(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
 		return
 	}
-	if h.service == nil {
-		h.fail(w, errNotFound, eventID)
-		return
-	}
-	if err := h.service.Accept(r.Context(), eventID, chi.URLParam(r, "replyId"), req.Form, req.AttendeeUpdatedAt); err != nil {
+	attendee, err := h.service.Accept(r.Context(), eventID, chi.URLParam(r, "replyId"), req.Form, req.AttendeeUpdatedAt)
+	if err != nil {
 		h.fail(w, err, eventID)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"message": "answer entered"}})
+	writeJSON(w, http.StatusOK, map[string]any{"data": attendee})
 }
 
 func (h *Handler) handleDismiss(w http.ResponseWriter, r *http.Request) {
 	eventID := h.eventID(w, r)
 	if eventID == "" {
-		return
-	}
-	if h.service == nil {
-		h.fail(w, errNotFound, eventID)
 		return
 	}
 	if err := h.service.Dismiss(r.Context(), eventID, chi.URLParam(r, "replyId")); err != nil {

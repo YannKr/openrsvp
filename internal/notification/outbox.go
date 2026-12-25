@@ -23,7 +23,6 @@ const (
 	KindConfirmation Kind = "confirmation"
 	KindPromotion    Kind = "promotion"
 	KindCancellation Kind = "cancellation"
-	KindQuestion     Kind = "question"  // about an answer that a guest sent by email
 	KindOrganizer    Kind = "organizer" // to the host or a co-host
 )
 
@@ -32,7 +31,7 @@ const (
 // event that was reopened must not be called cancelled.
 func (k Kind) wantedWhile(status string) bool {
 	switch k {
-	case KindInvitation, KindReminder, KindPromotion, KindQuestion:
+	case KindInvitation, KindReminder, KindPromotion:
 		return status == "published"
 	case KindCancellation:
 		return status == "cancelled" || status == "archived"

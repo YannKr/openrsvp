@@ -107,7 +107,7 @@ func TestHostileModel(t *testing.T) {
 		require.NoError(t, err)
 		plain, err := Builtin{}.Read(context.Background(), req)
 		require.NoError(t, err)
-		r.check(plain)
+		r.check(plain, text)
 		return r
 	}
 	with := func(changes ...string) string {
@@ -153,6 +153,17 @@ func TestHostileModel(t *testing.T) {
 	assert.False(t, read("Yes, there will be 2 of us.", plainYes).Clear)
 	assert.False(t, read("Yes, there will be 3 of us. Is there parking?", plainYes).Clear)
 	assert.False(t, read("We'll be there!", with(`{"total":null,"children":null}`)).Clear)
+
+	// A number counts only when it stands in the reply, or when the built-in
+	// reader comes to the same.
+	assert.Zero(t, read("Yes, I will be there with bells on, that is a promise.", with(`{"total":12}`)).Total)
+	assert.Zero(t, read("Yes, 3 of us will be there with bells on.", with(`{"total":9}`)).Total)
+	assert.Equal(t, 3, read("Yes, 3 of us will be there with bells on.", with(`{"total":3,"children":null}`)).Total)
+	assert.Equal(t, 3, read("Yes, three of us will be there with bells on.", with(`{"total":3,"children":null}`)).Total)
+	assert.Zero(t, read("Yes, we will be there with bells on, a promise.", with(`{"total":1,"children":0}`)).Total, "one is in every text")
+	assert.Equal(t, 4, read("Yes, me, my husband and our two kids", with(`{"total":4,"children":2}`)).Total)
+	assert.Nil(t, read("Yes, 3 of us will be there with bells on.", with(`{"children":2}`)).Children)
+	assert.Empty(t, read("Sorry, we can't come.", plainYes).Status)
 }
 
 func TestUnusableModel(t *testing.T) {

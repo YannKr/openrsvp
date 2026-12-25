@@ -59,11 +59,10 @@ func TestParseMail(t *testing.T) {
 	m = parse("Subject: x\nContent-Type: multipart/mixed; boundary=b\n\n--b\nContent-Type: text/plain\n\nYes\n--b\nContent-Type: image/png\nContent-Disposition: inline; filename=a.png\n\nx\n--b\nContent-Type: text/plain\n\nNo nuts\n--b--")
 	assert.Equal(t, "Yes\nNo nuts", m.Text)
 	assert.Equal(t, 1, m.Attachments)
-	// A picture in a signature is no attachment.
 	m = parse("Subject: x\nContent-Type: multipart/related; boundary=b\n\n--b\nContent-Type: text/html\n\n<p>Yes</p><script>no nuts</script><blockquote>old</blockquote>\n--b\nContent-Type: image/png\nContent-ID: <logo>\n\nx\n--b--")
 	assert.Equal(t, "Yes", m.Text)
 	assert.Equal(t, "> old", m.Quoted)
-	assert.Zero(t, m.Attachments)
+	assert.Equal(t, 1, m.Attachments, "a picture in a signature looks like any other")
 	// Two versions that differ: the one with the allergy counts.
 	m = parse("Subject: x\nContent-Type: multipart/alternative; boundary=b\n\n--b\nContent-Type: text/plain\n\nYes\n--b\nContent-Type: text/html\n\nYes, but no peanuts<br>\n--b--")
 	assert.Equal(t, "Yes, but no peanuts", m.Text)

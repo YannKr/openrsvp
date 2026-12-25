@@ -2,8 +2,9 @@
 //
 // A mail comes in through the mailbox (mailbox.go) and belongs to the guest whose
 // secret address it was sent to. A reader (builtin.go or llm.go) suggests a
-// filled-in RSVP form. The rules in this file decide whether the suggestion is
-// entered or shown to the host, and no reader can change them.
+// filled-in RSVP form (form.go). The host sees the suggestion next to the guest's
+// own words, and only the host enters an answer: accepts it, corrects it, or
+// closes it.
 package reply
 
 import (
@@ -29,20 +30,22 @@ import (
 
 const (
 	maxBody   = 20_000 // letters kept of what the guest wrote
-	maxQuoted = 8_000  // and of the earlier mails below it
+	maxQuoted = 20_000 // and of the earlier mails below it
 
-	// Limits for one guest in a day. They stop two programs that answer each
-	// other, and somebody who floods the host.
-	maxRepliesADay  = 20
-	maxMailsADay    = 5 // to the guest
-	maxHostMailsDay = 8 // to the host, about this guest
+	// maxRepliesADay is how many mails of one guest are stored in a day. It stops
+	// somebody who floods the host. One more row says that there are others.
+	maxRepliesADay = 20
+
+	// readFor bounds the time for reading replies in one visit. The rest waits for
+	// the next one.
+	readFor = 2 * time.Minute
 
 	// After some failures in a row the model gets a rest.
 	modelFailures = 3
 	modelRest     = 5 * time.Minute
 )
 
-// Service receives the replies of guests and deals with them.
+// Service receives the replies of guests and shows them to the host.
 type Service struct {
 	store     *Store
 	events    *event.Service
@@ -61,6 +64,8 @@ type Service struct {
 
 // Options are the settings and connections of a Service.
 type Options struct {
+	// Address is nil when this server receives no replies. The ones that are
+	// stored can still be seen, dealt with and erased.
 	Address  *Address
 	Model    *Model // nil means the built-in reader alone
 	BaseURL  string
@@ -79,6 +84,9 @@ func NewService(store *Store, events *event.Service, rsvps *rsvp.Service, questi
 	}
 }
 
+// Receives reports whether this server receives replies.
+func (s *Service) Receives() bool { return s.address != nil }
+
 // ModelLabel says where the language model runs, or "" without one.
 func (s *Service) ModelLabel() string {
 	if s.model == nil {
@@ -87,158 +95,307 @@ func (s *Service) ModelLabel() string {
 	return s.model.Label()
 }
 
-// KeepDays is how many days the text of a reply is kept after it was dealt with.
-func (s *Service) KeepDays() int { return s.opts.KeepDays }
+// asksForAnswer reports whether an email asks the guest to say whether they come.
+// "No, thanks" means something else as the answer to any other.
+func asksForAnswer(kind string) bool {
+	return kind == string(notification.KindInvitation) || kind == string(notification.KindReminder)
+}
 
 // AddressFor implements notification.ReplyAddressFunc.
-func (s *Service) AddressFor(ctx context.Context, eventID, attendeeID string) (notification.ReplyAddress, error) {
+func (s *Service) AddressFor(ctx context.Context, kind notification.Kind, eventID, attendeeID string) (notification.ReplyAddress, error) {
 	var none notification.ReplyAddress
 	ev, err := s.events.GetByID(ctx, eventID)
 	if err != nil {
 		return none, err
 	}
-	if ev.EmailReplies == event.RepliesOff || !takesAnswers(ev) {
+	if !ev.EmailReplies || !takesAnswers(ev) {
 		return none, nil
 	}
-	token, err := s.store.tell(ctx, attendeeID, s.ModelLabel())
+	a, err := s.store.addresses(ctx, attendeeID)
 	if err != nil {
 		return none, err
 	}
-	return notification.ReplyAddress{Address: s.address.For(token), Note: s.note(token)}, nil
-}
-
-// takesAnswers reports whether a guest can still answer.
-func takesAnswers(ev *event.Event) bool {
-	end := ev.EventDate
-	if ev.EndDate != nil {
-		end = *ev.EndDate
+	if !asksForAnswer(string(kind)) {
+		return notification.ReplyAddress{Address: s.address.For(a.MessageToken), Note: s.messageNote(a.MessageToken)}, nil
 	}
-	return ev.Status == "published" && time.Now().Before(end) && (ev.RSVPDeadline == nil || time.Now().Before(*ev.RSVPDeadline))
+	if err := s.store.told(ctx, attendeeID, s.ModelLabel()); err != nil {
+		return none, err
+	}
+	return notification.ReplyAddress{Address: s.address.For(a.AnswerToken), Note: s.answerNote(a.AnswerToken)}, nil
 }
 
-// Receive takes one mail. An error means that it could not be stored and has to
-// come again. Everything that is not the reply of a guest is left alone.
+// Receive takes one mail that arrived at the given time. An error means that it
+// could not be stored and has to come again. Everything that is not the reply of
+// a guest is left alone. whole reports that the mail was stored with nothing left
+// out, so that nobody needs the one in the mailbox.
 //
 // Nothing in here may write a part of a mail to the log.
-func (s *Service) Receive(ctx context.Context, raw []byte, cutOff bool) (stored bool, err error) {
-	m, err := parseMail(raw)
+func (s *Service) Receive(ctx context.Context, raw []byte, arrived time.Time, cutOff bool) (whole bool, err error) {
+	header, _, err := readHeader(raw)
 	if err != nil {
-		s.logger.Warn().Err(err).Msg("replies: left a mail alone that cannot be read")
+		s.logger.Warn().Err(err).Msg("replies: left a mail alone that has no headers")
 		return false, nil
+	}
+	m, broken := s.parse(raw)
+	if broken {
+		m.readHeaders(header)
 	}
 	// Our own emails say that a program sent them, so they never come back in.
 	if m.Robot || m.From == "" {
 		return false, nil
 	}
-	guest, ambiguous, err := s.guestOf(ctx, m, raw)
-	if err != nil || guest == nil {
+	to, err := s.guestOf(ctx, m)
+	if err != nil || to == nil {
 		return false, err
 	}
-	received, _, err := s.store.today(ctx, guest.ID)
-	if err != nil {
-		return false, err
-	}
-	if received >= maxRepliesADay {
-		s.logger.Warn().Str("attendee_id", guest.ID).Msg("replies: too many mails from one guest today, left one alone")
-		return false, nil
-	}
+	guest := to.guest
 	ev, err := s.events.GetByID(ctx, guest.EventID)
 	if err != nil {
 		return false, err
 	}
-
-	m.Text = strings.TrimSpace(codeInText.ReplaceAllString(m.Text, ""))
-	r := &Reply{
-		EventID: guest.EventID, AttendeeID: guest.ID, MessageID: m.MessageID, MessageKey: messageKey(m, raw),
-		Body: m.Text, Quoted: m.Quoted, ReceivedAt: time.Now(),
+	received, err := s.store.today(ctx, guest.ID)
+	if err != nil {
+		return false, err
 	}
-	// People also change the subject.
-	if subject := m.PlainSubject(); subject != "" && !strings.Contains(fold(subject), fold(ev.Title)) {
-		r.Body = strings.TrimSpace(subject + "\n" + r.Body)
+	if received >= maxRepliesADay {
+		s.logger.Warn().Str("attendee_id", guest.ID).Msg("replies: too many mails from one guest today, stored only that there are more")
+		_, err := s.store.add(ctx, &Reply{EventID: guest.EventID, AttendeeID: guest.ID, MessageKey: "many " + time.Now().UTC().Format("2006-01-02"),
+			SentAt: arrived, Reasons: []Reason{ReasonMany}})
+		return false, err
+	}
+
+	r := &Reply{
+		EventID: guest.EventID, AttendeeID: guest.ID, IsAnswer: to.answer, MessageID: m.MessageID, MessageKey: messageKey(m),
+		Body: strings.TrimSpace(s.address.hide(m.Text)), Quoted: strings.TrimSpace(s.address.hide(m.Quoted)), SentAt: sentAt(arrived, m.Date),
+	}
+	if r.Subject, err = s.changedSubject(ctx, guest.ID, m.PlainSubject()); err != nil {
+		return false, err
 	}
 	if guest.Email == nil || !strings.EqualFold(m.From, *guest.Email) {
 		r.Sender = truncate(m.From, 254)
-		r.because(ReasonSender)
 	}
-	for reason, applies := range map[Reason]bool{
-		ReasonSpoofed: m.Spoofed, ReasonList: m.List, ReasonRobot: m.MaybeRobot, ReasonForwarded: m.Forwarded,
-		ReasonFiles: m.Attachments > 0, ReasonCut: cutOff && m.Attachments == 0 || len(r.Body) > maxBody || ambiguous,
-		ReasonEmpty: r.Body == "",
+	// What is cut below is looked through before.
+	health, err := s.health(ctx, ev, r)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range []struct {
+		reason  Reason
+		applies bool
+	}{
+		{ReasonHealth, health},
+		{ReasonMessage, !to.answer},
+		{ReasonSender, r.Sender != ""},
+		{ReasonSpoofed, m.Spoofed},
+		{ReasonList, m.List},
+		{ReasonRobot, m.MaybeRobot},
+		{ReasonForwarded, m.Forwarded},
+		{ReasonFiles, m.Attachments > 0},
+		{ReasonCut, cutOff || m.Cut || len(r.Body) > maxBody || len(r.Subject) > maxSubject},
+		{ReasonShared, to.shared},
+		{ReasonUnread, broken || r.Body == ""},
 	} {
-		if applies {
-			r.because(reason)
+		if c.applies {
+			r.because(c.reason)
 		}
 	}
-	slices.Sort(r.Reasons)
-	r.Body, r.Quoted = truncate(r.Body, maxBody), truncate(r.Quoted, maxQuoted)
-	return s.store.add(ctx, r)
+	r.Body, r.Subject = truncate(r.Body, maxBody), truncate(r.Subject, maxSubject)
+	if len(r.Quoted) > maxQuoted {
+		r.Quoted = truncate(r.Quoted, maxQuoted) + "\n[The rest of the earlier text is only in the mailbox.]"
+	}
+	if _, err := s.store.add(ctx, r); err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(r.Reasons, func(reason Reason) bool {
+		return reason == ReasonFiles || reason == ReasonCut || reason == ReasonUnread
+	}), nil
+}
+
+const maxSubject = 500
+
+// parse reads a mail. One that makes the parser panic is broken, and the host
+// hears that there is a mail.
+func (s *Service) parse(raw []byte) (m *Mail, broken bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.logger.Error().Str("type", fmt.Sprintf("%T", p)).Msg("replies: a mail broke the parser")
+			m, broken = &Mail{}, true
+		}
+	}()
+	m, err := parseMail(raw)
+	if err != nil {
+		return &Mail{}, true
+	}
+	return m, false
+}
+
+// ReceiveHeader stores that there is a mail from a guest, when only its headers
+// could be loaded.
+func (s *Service) ReceiveHeader(ctx context.Context, head []byte, arrived time.Time) error {
+	_, err := s.Receive(ctx, append(slices.Clone(head), "\r\n\r\n"...), arrived, true)
+	return err
+}
+
+// sentAt returns when a mail was sent: when it arrived, or earlier if it was
+// under way for some days. The sender can write any date, and an old one only
+// makes the host look closer.
+func sentAt(arrived, date time.Time) time.Time {
+	now := time.Now()
+	if arrived.IsZero() || arrived.After(now) {
+		arrived = now
+	}
+	if date.Before(arrived) && date.After(arrived.AddDate(0, 0, -60)) {
+		return date
+	}
+	return arrived
+}
+
+// changedSubject returns a subject that is not one of ours, because people write
+// there too.
+func (s *Service) changedSubject(ctx context.Context, attendeeID, subject string) (string, error) {
+	words := strings.Join(wordsOf(subject), " ")
+	if words == "" {
+		return "", nil
+	}
+	ours, err := s.store.subjects(ctx, attendeeID)
+	if err != nil {
+		return "", err
+	}
+	for _, own := range ours {
+		if strings.Join(wordsOf((&Mail{Subject: own}).PlainSubject()), " ") == words {
+			return "", nil
+		}
+	}
+	return subject, nil
+}
+
+// health reports whether a reply mentions an allergy or an illness, also in the
+// subject or between the lines of the earlier mail. The lines that the host wrote
+// do not count.
+func (s *Service) health(ctx context.Context, ev *event.Event, r *Reply) (bool, error) {
+	if mentionsHealth(r.Body) {
+		return true, nil
+	}
+	if r.Quoted == "" && r.Subject == "" {
+		return false, nil
+	}
+	texts, err := s.store.hostTexts(ctx, ev.ID)
+	if err != nil {
+		return false, err
+	}
+	texts = append(texts, ev.Title, ev.Description, ev.Location)
+	for i := range texts {
+		texts[i] = strings.Join(wordsOf(texts[i]), " ")
+	}
+	known := " " + strings.Join(texts, " \n ") + " "
+	subject := strings.Replace(fold(r.Subject), fold(ev.Title), " ", 1)
+	return mentionsHealth(subject) || mentionsHealth(without(r.Quoted, known)), nil
+}
+
+// without returns the lines of a quoted mail that do not stand in known.
+func without(quoted, known string) string {
+	var rest strings.Builder
+	for line := range strings.Lines(quoted) {
+		if words := strings.Join(wordsOf(line), " "); words != "" && !strings.Contains(known, " "+words+" ") {
+			rest.WriteString(line)
+		}
+	}
+	return rest.String()
+}
+
+// addressee is the guest that a mail belongs to.
+type addressee struct {
+	guest  *rsvp.Attendee
+	answer bool // it answers an invitation or a reminder
+	shared bool // it went to other guests too
 }
 
 // guestOf finds the guest that a mail belongs to, by the secret address that it
 // was sent to or by the email that it answers. Who sent it and what the subject
 // says does not count: anybody can write that.
-func (s *Service) guestOf(ctx context.Context, m *Mail, raw []byte) (guest *rsvp.Attendee, ambiguous bool, err error) {
+func (s *Service) guestOf(ctx context.Context, m *Mail) (*addressee, error) {
+	answer := map[string]bool{} // by guest, whether the address is the one of an invitation
 	var ids []string
-	add := func(id string) {
+	add := func(id string, asked bool) {
 		if id != "" && !slices.Contains(ids, id) {
 			ids = append(ids, id)
+			answer[id] = asked
 		}
 	}
 	byToken := func(token string) error {
 		a, err := s.store.secretByToken(ctx, token)
 		if err == nil && a != nil {
-			add(a.AttendeeID)
+			add(a.AttendeeID, a.AnswerToken == token)
 		}
 		return err
 	}
 	for _, to := range m.Recipients {
 		if token := s.address.Token(to); token != "" {
 			if err := byToken(token); err != nil {
-				return nil, false, err
+				return nil, err
 			}
 		}
 	}
-	if len(ids) == 0 {
-		for _, ref := range m.Refs[:min(len(m.Refs), 10)] {
-			id, err := s.store.guestOfMail(ctx, ref)
-			if err != nil {
-				return nil, false, err
+	if !s.address.tagged {
+		if code := codeInText.FindStringSubmatch(m.Quoted + "\n" + m.Text); code != nil {
+			if err := byToken(code[1]); err != nil {
+				return nil, err
 			}
-			if add(id); id != "" {
+		}
+	}
+	bySecret := len(ids) > 0
+
+	// The mail that this one answers says more than the address, which people pick
+	// from their address book.
+	kind, of := "", ""
+	if m.InReplyTo != "" {
+		var err error
+		if of, kind, err = s.store.guestOfMail(ctx, m.InReplyTo); err != nil {
+			return nil, err
+		}
+	}
+	if !bySecret {
+		add(of, false)
+		for _, ref := range m.Refs[:min(len(m.Refs), 10)] {
+			if len(ids) > 0 {
 				break
 			}
+			id, _, err := s.store.guestOfMail(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			add(id, false)
 		}
 	}
-	if len(ids) == 0 && !s.address.tagged {
-		for _, code := range codeInText.FindAllStringSubmatch(m.Quoted+"\n"+m.Text, 5) {
-			if err := byToken(code[1]); err != nil {
-				return nil, false, err
+	// A mail to two guests at once belongs to the one who sent it.
+	var to *addressee
+	for _, id := range ids {
+		guest, err := s.rsvps.GetByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if guest == nil {
+			continue
+		}
+		if to == nil || guest.Email != nil && strings.EqualFold(*guest.Email, m.From) {
+			to = &addressee{guest: guest, answer: answer[id] && (m.InReplyTo != "" || !s.address.tagged)}
+			if of == id {
+				to.answer = asksForAnswer(kind)
 			}
 		}
 	}
-	// A mail to two guests at once: it belongs to the one who sent it.
-	for i, id := range ids {
-		a, err := s.rsvps.GetByID(ctx, id)
-		if err != nil {
-			return nil, false, err
-		}
-		if a == nil {
-			continue
-		}
-		if guest == nil || a.Email != nil && strings.EqualFold(*a.Email, m.From) {
-			guest = a
-		}
-		ambiguous = i > 0
+	if to != nil {
+		to.shared = len(ids) > 1
 	}
-	return guest, ambiguous, nil
+	return to, nil
 }
 
-func messageKey(m *Mail, raw []byte) string {
+func messageKey(m *Mail) string {
 	h := sha256.New()
 	if m.MessageID != "" {
 		h.Write([]byte("id\n" + m.MessageID))
 	} else {
-		h.Write([]byte("text\n" + m.From + "\n" + m.Subject + "\n" + m.Text + "\n" + m.Quoted))
+		h.Write([]byte("text\n" + m.From + "\n" + m.Date.String() + "\n" + m.Subject + "\n" + m.Text + "\n" + m.Quoted))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -250,36 +407,27 @@ func truncate(s string, n int) string {
 	return strings.ToValidUTF8(s[:n], "")
 }
 
-// Process deals with the replies that were stored and not read yet.
+// Process reads the replies that were stored and not read yet.
 func (s *Service) Process(ctx context.Context) error {
 	replies, err := s.store.unread(ctx)
 	if err != nil {
 		return err
 	}
 	var failed error
+	start := time.Now()
 	for _, r := range replies {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if ctx.Err() != nil || time.Since(start) > readFor {
+			break
 		}
 		if err := s.processOne(ctx, r); err != nil && !errors.Is(err, errDecided) {
 			failed = errors.Join(failed, fmt.Errorf("reply %s: %w", r.ID, err))
 		}
 	}
-	return failed
+	return errors.Join(failed, ctx.Err())
 }
 
-// processOne reads a reply and enters it, asks the guest back, or leaves it to
-// the host.
-func (s *Service) processOne(ctx context.Context, r *Reply) (err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			// The host can still read it.
-			s.logger.Error().Str("reply_id", r.ID).Str("type", fmt.Sprintf("%T", p)).Msg("replies: recovered from panic")
-			r.because(ReasonUnread)
-			err = database.InTx(ctx, s.store.db, decide(StatusNew, StatusOpen, false, "", r))
-		}
-	}()
-
+// processOne reads a reply, puts it on the list of the host and tells both sides.
+func (s *Service) processOne(ctx context.Context, r *Reply) error {
 	guest, err := s.rsvps.GetByID(ctx, r.AttendeeID)
 	if err != nil || guest == nil {
 		return err
@@ -288,74 +436,55 @@ func (s *Service) processOne(ctx context.Context, r *Reply) (err error) {
 	if err != nil {
 		return err
 	}
-	address, err := s.store.secretOf(ctx, guest.ID)
-	if err != nil {
-		return err
-	}
-	open, err := s.store.openOf(ctx, guest.ID)
-	if err != nil {
-		return err
-	}
-
-	// Earlier replies that only wait for the answer to our question belong to this
-	// one. Any other keeps it from being entered.
-	var before *Reading
-	asked := AskNothing
-	for _, o := range open {
-		if !o.waitsForGuest() {
-			r.because(ReasonEarlier)
-			continue
-		}
-		before = combine(before, o.Reading)
-		if address != nil {
-			asked = address.Asked
-		}
-	}
-	if r.Reading, err = s.read(ctx, r, guest, ev, address, asked); err != nil {
-		return err
-	}
-	r.Reading = combine(before, r.Reading)
-	if err := s.judge(ctx, r, guest, ev); err != nil {
-		return err
-	}
-
-	if len(r.Reasons) == 0 {
-		err := s.settle(ctx, r, guest, ev, open)
-		if err == nil || !errcode.IsValidation(err) {
+	if r.IsAnswer && strings.TrimSpace(r.Subject+r.Body) != "" {
+		if r.Reading, err = s.read(ctx, r, guest, ev); err != nil {
 			return err
 		}
-		r.Problem = err.Error()
-		r.because(ReasonRefused)
 	}
-	return s.leaveToHost(ctx, r, guest, ev, address)
+
+	work := []database.TxFunc{decide(StatusNew, StatusOpen, "", r)}
+	if mail, err := s.hostMail(ctx, ev, guest, r); err != nil {
+		return err
+	} else if mail != nil {
+		work = append(work, s.notify.Queued(mail))
+	}
+	if s.mayNote(ctx, ev, guest, r) {
+		mail, err := s.noteMail(ev, guest, r)
+		if err != nil {
+			return err
+		}
+		work = append(work, noted(guest.ID, s.notify.Queued(mail)))
+	}
+	return database.InTx(ctx, s.store.db, work...)
 }
 
-// waitsForGuest reports whether a reply is open only because the guest was asked
-// back.
-func (r *Reply) waitsForGuest() bool {
-	return r.Status == StatusOpen && r.MailedAt != nil && r.Reading != nil && onlyMissing(r.Reasons)
-}
-
-// onlyMissing reports whether nothing is wrong but that something is missing that
-// the guest can tell.
-func onlyMissing(reasons []Reason) bool {
-	missing := false
-	for _, reason := range reasons {
+// mayNote reports whether the guest can be told that the host has the message. A
+// program or a stranger must not get an answer.
+func (s *Service) mayNote(ctx context.Context, ev *event.Event, guest *rsvp.Attendee, r *Reply) bool {
+	for _, reason := range r.Reasons {
 		switch reason {
-		case ReasonStatus, ReasonCount:
-			missing = true
-		case ReasonMode:
-		default:
+		case ReasonSender, ReasonSpoofed, ReasonList, ReasonRobot, ReasonForwarded, ReasonShared, ReasonMany, ReasonUnread:
 			return false
 		}
 	}
-	return missing
+	return ev.EmailReplies && takesAnswers(ev) && !s.noMail(ctx, guest)
+}
+
+// noMail reports whether no email can go to a guest.
+func (s *Service) noMail(ctx context.Context, guest *rsvp.Attendee) bool {
+	return guest.Email == nil || *guest.Email == "" || s.opts.Suppressed(ctx, *guest.Email, guest.EventID)
 }
 
 // read asks the model, if there is one that the guest was told about, and else
-// the built-in reader.
-func (s *Service) read(ctx context.Context, r *Reply, guest *rsvp.Attendee, ev *event.Event, address *secret, asked Ask) (*Reading, error) {
-	req := Request{Text: r.Body, GuestName: guest.Name, Asked: asked}
+// the built-in reader. Whatever a reader does, the host still gets the reply.
+func (s *Service) read(ctx context.Context, r *Reply, guest *rsvp.Attendee, ev *event.Event) (reading *Reading, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.logger.Error().Str("reply_id", r.ID).Str("type", fmt.Sprintf("%T", p)).Msg("replies: a reader panicked")
+			reading, err = nil, nil
+		}
+	}()
+	req := Request{Text: strings.TrimSpace(r.Subject + "\n" + r.Body), GuestName: guest.Name}
 	for _, p := range guest.People {
 		if p.Name != "" {
 			req.Others = append(req.Others, p.Name)
@@ -372,11 +501,17 @@ func (s *Service) read(ctx context.Context, r *Reply, guest *rsvp.Attendee, ev *
 	if err != nil {
 		return nil, err
 	}
-	// Without words there is nothing to ask a model about.
-	if s.model == nil || address == nil || address.ToldModel != s.model.Label() || strings.TrimSpace(r.Body) == "" || s.modelRests() {
+	if s.model == nil || s.modelRests() {
 		return plain, nil
 	}
-	reading, err := s.model.Read(ctx, req)
+	address, err := s.store.secretOf(ctx, guest.ID)
+	if err != nil {
+		return nil, err
+	}
+	if address == nil || address.ToldModel != s.model.Label() {
+		return plain, nil
+	}
+	reading, err = s.model.Read(ctx, req)
 	if ctx.Err() != nil {
 		return nil, ctx.Err() // the server stops; the reply is read after the next start
 	}
@@ -385,7 +520,7 @@ func (s *Service) read(ctx context.Context, r *Reply, guest *rsvp.Attendee, ev *
 		s.logger.Warn().Err(err).Str("reply_id", r.ID).Msg("replies: the language model gave no usable answer, used the built-in reader")
 		return plain, nil
 	}
-	reading.check(plain)
+	reading.check(plain, req.Text)
 	return reading, nil
 }
 
@@ -408,155 +543,6 @@ func (s *Service) modelDid(err error) {
 	}
 }
 
-// judge collects every reason to show a reply to the host. A reply without one is
-// entered.
-func (s *Service) judge(ctx context.Context, r *Reply, guest *rsvp.Attendee, ev *event.Event) error {
-	reading := r.Reading
-	size := 1 + guest.PlusOnes
-	// "We" are as many as the host or the guest said before.
-	if reading.We && reading.Total == 0 && size > 1 {
-		reading.Unclear = slices.DeleteFunc(reading.Unclear, func(have Reason) bool { return have == ReasonCount })
-		reading.Clear = len(reading.Unclear) == 0
-	}
-	r.because(reading.Unclear...)
-	comes := reading.Status == "attending" || reading.Status == "maybe"
-	if reading.Status == "" {
-		r.because(ReasonStatus)
-	}
-	if comes && reading.Total == 0 && !reading.We && size > 1 && guest.RSVPStatus == "pending" {
-		r.because(ReasonCount) // two are invited and one says yes
-	}
-	if comes && ev.ChildCountEnabled && reading.Total > 1 && reading.Total != size && reading.Children == nil {
-		r.because(ReasonCount)
-	}
-
-	if mentionsHealth(r.Body) {
-		reading.Health = true
-	}
-	// An answer can stand between the lines of the earlier mail. The lines that
-	// the host wrote do not count.
-	if r.Quoted != "" && !reading.Health {
-		known, err := s.hostTexts(ctx, ev)
-		if err != nil {
-			return err
-		}
-		if mentionsHealth(without(r.Quoted, known)) {
-			reading.Health = true
-		}
-	}
-	if reading.Health {
-		r.because(ReasonHealth)
-	}
-
-	if comes || reading.Status == "declined" {
-		described := 0
-		for _, p := range guest.People[min(1, len(guest.People)):] {
-			if describes(p) {
-				described++
-			}
-		}
-		if described > 0 && (reading.Status == "declined" || reading.Total > 0 && reading.Total < size) {
-			r.because(ReasonLess)
-		}
-	}
-	// Only the status and the numbers are entered without the host.
-	if len(reading.People) > 0 {
-		r.because(ReasonNames)
-	}
-	if reading.Diet != "" || len(reading.Answers) > 0 {
-		r.because(ReasonMore)
-	}
-	if ev.EmailReplies != event.RepliesAuto {
-		r.because(ReasonMode)
-	}
-	if ev.Status != "published" || !takesAnswers(ev) {
-		r.because(ReasonEvent)
-	}
-	if guest.Email == nil || s.opts.Suppressed(ctx, *guest.Email, ev.ID) {
-		r.because(ReasonNoMail)
-	}
-	_, mailed, err := s.store.today(ctx, guest.ID)
-	if err != nil {
-		return err
-	}
-	if mailed >= maxMailsADay {
-		r.because(ReasonMany)
-	}
-	return nil
-}
-
-// settle enters a reply without the host. The confirmation to the guest is
-// stored in the same transaction, so there is never one without the other.
-func (s *Service) settle(ctx context.Context, r *Reply, guest *rsvp.Attendee, ev *event.Event, open []*Reply) error {
-	req := rsvp.UpdateRSVPRequest{RSVPStatus: &r.Reading.Status}
-	if r.Reading.Status != "declined" && r.Reading.Total > 0 && r.Reading.Total != 1+guest.PlusOnes {
-		plusOnes := r.Reading.Total - 1
-		req.PlusOnes = &plusOnes
-	}
-	if ev.ChildCountEnabled && r.Reading.Children != nil {
-		req.Children = r.Reading.Children
-	}
-	missing, err := s.unanswered(ctx, guest, ev)
-	if err != nil {
-		return err
-	}
-	_, err = s.rsvps.UpdateByTokenWith(ctx, guest.RSVPToken, req, rsvp.UpdateOptions{Also: func(a *rsvp.Attendee) (database.TxFunc, error) {
-		mail, err := s.confirmation(ev, a, r, missing, false)
-		if err != nil {
-			return nil, err
-		}
-		entered := summary(ev, a)
-		return func(ctx context.Context, tx database.Tx) error {
-			if err := decide(StatusNew, StatusSettled, true, entered, r)(ctx, tx); err != nil {
-				return err
-			}
-			if err := decide(StatusOpen, StatusSettled, false, entered, open...)(ctx, tx); err != nil {
-				return err
-			}
-			return s.notify.EnqueueTx(ctx, tx, mail)
-		}, nil
-	}})
-	return err
-}
-
-// leaveToHost puts a reply on the host's list. If only one thing is missing and
-// the host allows it, the guest is asked, once.
-func (s *Service) leaveToHost(ctx context.Context, r *Reply, guest *rsvp.Attendee, ev *event.Event, address *secret) error {
-	question := AskNothing
-	if ev.ReplyQuestion && address != nil && address.AskedAt == nil && onlyMissing(r.Reasons) {
-		question = AskCount
-		if slices.Contains(r.Reasons, ReasonStatus) {
-			question = AskComing
-		}
-	}
-	received, _, err := s.store.today(ctx, guest.ID)
-	if err != nil {
-		return err
-	}
-	var mails []*notification.Outgoing
-	if question != AskNothing {
-		mail, err := s.questionMail(ev, guest, r, question)
-		if err != nil {
-			return err
-		}
-		mails = append(mails, mail)
-	}
-	if received <= maxHostMailsDay {
-		mail, err := s.hostMail(ctx, ev, guest, r, question)
-		if err != nil {
-			return err
-		}
-		if mail != nil {
-			mails = append(mails, mail)
-		}
-	}
-	work := []database.TxFunc{decide(StatusNew, StatusOpen, question != AskNothing, "", r)}
-	if question != AskNothing {
-		work = append(work, ask(guest.ID, question))
-	}
-	return database.InTx(ctx, s.store.db, append(work, s.notify.Queued(mails...))...)
-}
-
 // unanswered returns the labels of the required questions that the guest has not
 // answered.
 func (s *Service) unanswered(ctx context.Context, guest *rsvp.Attendee, ev *event.Event) ([]string, error) {
@@ -577,101 +563,84 @@ func (s *Service) unanswered(ctx context.Context, guest *rsvp.Attendee, ev *even
 	return missing, nil
 }
 
-// hostTexts returns what the host wrote to the guests, folded.
-func (s *Service) hostTexts(ctx context.Context, ev *event.Event) (string, error) {
-	texts := []string{ev.Title, ev.Description, ev.Location}
-	for _, query := range []string{
-		`SELECT subject || ' ' || body FROM messages WHERE event_id = ? AND sender_type = 'organizer'`,
-		`SELECT message FROM reminders WHERE event_id = ?`,
-	} {
-		rows, err := s.store.db.QueryContext(ctx, query, ev.ID)
-		if err != nil {
-			return "", fmt.Errorf("read the texts of the host: %w", err)
-		}
-		for rows.Next() {
-			var text string
-			if err := rows.Scan(&text); err != nil {
-				_ = rows.Close()
-				return "", err
-			}
-			texts = append(texts, text)
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return "", err
-		}
-	}
-	for i := range texts {
-		texts[i] = strings.Join(wordsOf(texts[i]), " ")
-	}
-	return " " + strings.Join(texts, " \n ") + " ", nil
-}
-
-// without returns the lines of a quoted mail that do not stand in known.
-func without(quoted, known string) string {
-	var rest []string
-	for line := range strings.Lines(quoted) {
-		if words := strings.Join(wordsOf(line), " "); words != "" && !strings.Contains(known, " "+words+" ") {
-			rest = append(rest, line)
-		}
-	}
-	return strings.Join(rest, "")
-}
-
 // Accept enters the form that the host accepted, for the open replies of a guest
-// up to the given one.
-func (s *Service) Accept(ctx context.Context, eventID, replyID string, form Form, seen time.Time) error {
+// up to the given one. It returns the RSVP as it is now.
+func (s *Service) Accept(ctx context.Context, eventID, replyID string, form Form, seen time.Time) (*rsvp.Attendee, error) {
 	open, guest, ev, err := s.openUpTo(ctx, eventID, replyID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !seen.IsZero() && !guest.UpdatedAt.Equal(seen) {
-		return errcode.Validationf("this RSVP was changed in the meantime: look at it again before you accept")
+	if !guest.UpdatedAt.Equal(seen) {
+		return nil, errcode.Validationf("this RSVP was changed in the meantime: reload the page and look at it again")
 	}
-	if form.RSVPStatus == "" {
-		return errcode.Validationf("choose whether the guest is coming")
+	req, err := form.request(ev)
+	if err != nil {
+		return nil, err
 	}
 	missing, err := s.unanswered(ctx, guest, ev)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	last := open[len(open)-1]
-	_, err = s.rsvps.UpdateByTokenWith(ctx, guest.RSVPToken, form.request(ev), rsvp.UpdateOptions{ByHost: true, Also: func(a *rsvp.Attendee) (database.TxFunc, error) {
-		var mails []*notification.Outgoing
+	suggested := look(ev, guest, open, false)
+	a, err := s.rsvps.UpdateByTokenWith(ctx, guest.RSVPToken, req, rsvp.UpdateOptions{ByHost: true, Also: func(a *rsvp.Attendee) (database.TxFunc, error) {
+		work := []database.TxFunc{decide(StatusOpen, StatusAccepted, summary(ev, a), open...)}
+		if last.IsAnswer {
+			work = append(work, score(suggested.reading.scoredAs(), suggested.form.compare(&form)))
+		}
 		if a.Email != nil && *a.Email != "" {
 			if len(form.Answers) > 0 {
 				missing = nil
 			}
-			mail, err := s.confirmation(ev, a, last, missing, true)
+			mail, err := s.confirmation(ev, a, last, missing)
 			if err != nil {
 				return nil, err
 			}
-			mails = append(mails, mail)
+			work = append(work, s.notify.Queued(mail))
 		}
-		done := decide(StatusOpen, StatusAccepted, false, summary(ev, a), open...)
-		queued := s.notify.Queued(mails...)
-		return func(ctx context.Context, tx database.Tx) error {
-			if err := done(ctx, tx); err != nil || queued == nil {
+		return inOrder(work), nil
+	}})
+	return a, hostError(err)
+}
+
+// inOrder makes one piece of work of several.
+func inOrder(work []database.TxFunc) database.TxFunc {
+	return func(ctx context.Context, tx database.Tx) error {
+		for _, fn := range work {
+			if err := fn(ctx, tx); err != nil {
 				return err
 			}
-			return queued(ctx, tx)
-		}, nil
-	}})
-	return hostError(err)
+		}
+		return nil
+	}
+}
+
+// scoredAs names the reader in the counts. Which model it was does not matter
+// there.
+func (r *Reading) scoredAs() string {
+	if r.Model != "" {
+		return "model"
+	}
+	return "built-in"
 }
 
 // Dismiss closes the open replies of a guest up to the given one and changes
 // nothing else.
 func (s *Service) Dismiss(ctx context.Context, eventID, replyID string) error {
-	open, _, _, err := s.openUpTo(ctx, eventID, replyID)
+	open, guest, ev, err := s.openUpTo(ctx, eventID, replyID)
 	if err != nil {
 		return err
 	}
-	return hostError(database.InTx(ctx, s.store.db, decide(StatusOpen, StatusDismissed, false, "", open...)))
+	work := []database.TxFunc{decide(StatusOpen, StatusDismissed, "", open...)}
+	if v := look(ev, guest, open, false); v.form != nil && v.form.RSVPStatus != "" {
+		work = append(work, score(v.reading.scoredAs(), scoreDismissed))
+	}
+	return hostError(database.InTx(ctx, s.store.db, work...))
 }
 
 func hostError(err error) error {
 	if errors.Is(err, errDecided) {
-		return errcode.Validationf("this reply was dealt with already: reload the page")
+		return errcode.Validationf("this answer was dealt with already: reload the page")
 	}
 	return err
 }
@@ -709,7 +678,8 @@ func (s *Service) openUpTo(ctx context.Context, eventID, replyID string) ([]*Rep
 
 var errNotFound = errors.New("reply not found")
 
-// EraseOld empties the replies that were dealt with some days ago.
+// EraseOld empties the replies that were dealt with some days ago. It runs also
+// while this server receives no replies.
 func (s *Service) EraseOld(ctx context.Context) error {
 	n, err := s.store.Erase(ctx, time.Now().AddDate(0, 0, -s.opts.KeepDays))
 	if n > 0 {

@@ -29,35 +29,15 @@ type replyParts struct {
 	suppression *suppression.Service
 }
 
-// newReplies wires up the answers by email. It returns nil while the owner has
-// not set them up, and then nothing about the emails or the events changes. A
-// wrong setting is an error that stops the server: a mailbox that nobody reads
-// would lose answers without a word.
+// newReplies wires up the answers by email. The mailbox is nil while the owner has
+// not set one up, and then nothing about the emails or the events changes; the
+// service only shows and erases what came before. A wrong setting is an error that
+// stops the server: a mailbox that nobody reads would lose answers without a word.
 func newReplies(cfg *config.Config, p replyParts, logger zerolog.Logger) (*reply.Service, *reply.Mailbox, error) {
 	c := cfg.Replies
-	if c.Address == "" {
-		return nil, nil, nil
-	}
-	address, err := reply.ParseAddress(c.Address)
-	if err != nil {
-		return nil, nil, fmt.Errorf("invalid REPLY_ADDRESS: %w", err)
-	}
-	if !p.notify.Has(notification.ChannelEmail) {
-		return nil, nil, errors.New("REPLY_ADDRESS is set, but the server cannot send email")
-	}
-	var model *reply.Model
-	if c.ModelProvider != "" {
-		if model, err = reply.NewModel(c.ModelProvider, c.ModelURL, c.ModelName, c.ModelKey); err != nil {
-			return nil, nil, fmt.Errorf("invalid REPLY_MODEL settings: %w", err)
-		}
-	}
-
-	store := reply.NewStore(p.db)
-	service := reply.NewService(store, p.events, p.rsvps, p.questions, p.notify, reply.Options{
-		Address:  address,
-		Model:    model,
+	opts := reply.Options{
 		BaseURL:  cfg.BaseURL,
-		KeepDays: c.KeepDays,
+		KeepDays: max(c.KeepDays, 1),
 		HostEmail: func(ctx context.Context, organizerID string) (string, error) {
 			organizer, err := p.organizers.FindOrganizerByID(ctx, organizerID)
 			if err != nil || organizer == nil {
@@ -66,9 +46,37 @@ func newReplies(cfg *config.Config, p replyParts, logger zerolog.Logger) (*reply
 			return organizer.Email, nil
 		},
 		Suppressed: p.suppression.IsSuppressed,
-	}, logger)
+	}
+	store := reply.NewStore(p.db)
+	var err error
+	if c.Address != "" {
+		err = receive(c, p.notify, &opts)
+	}
+	service := reply.NewService(store, p.events, p.rsvps, p.questions, p.notify, opts, logger)
+	if c.Address == "" || err != nil {
+		return service, nil, err
+	}
+	p.events.SetRepliesEnabled(true)
 	p.notify.SetReplyAddress(service.AddressFor)
 	return service, reply.NewMailbox(mailboxConfig(c), store, service, logger), nil
+}
+
+// receive checks the settings that receiving answers needs, and adds them to opts.
+func receive(c config.RepliesConfig, notify *notification.Service, opts *reply.Options) error {
+	address, err := reply.ParseAddress(c.Address)
+	if err != nil {
+		return fmt.Errorf("invalid REPLY_ADDRESS: %w", err)
+	}
+	if !notify.Has(notification.ChannelEmail) {
+		return errors.New("REPLY_ADDRESS is set, but the server cannot send email")
+	}
+	if c.ModelProvider != "" {
+		if opts.Model, err = reply.NewModel(c.ModelProvider, c.ModelURL, c.ModelName, c.ModelKey); err != nil {
+			return fmt.Errorf("invalid REPLY_MODEL settings: %w", err)
+		}
+	}
+	opts.Address = address
+	return nil
 }
 
 func mailboxConfig(c config.RepliesConfig) reply.MailboxConfig {
@@ -81,12 +89,4 @@ func mailboxConfig(c config.RepliesConfig) reply.MailboxConfig {
 // CheckMailbox signs in to the mailbox for answers by email and changes nothing.
 func CheckMailbox(ctx context.Context, cfg *config.Config) error {
 	return reply.NewMailbox(mailboxConfig(cfg.Replies), nil, nil, zerolog.Nop()).Check(ctx)
-}
-
-// replyModel says where the language model runs that reads answers, or "".
-func (s *Server) replyModel() string {
-	if s.replies == nil {
-		return ""
-	}
-	return s.replies.ModelLabel()
 }

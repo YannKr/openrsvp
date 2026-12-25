@@ -1,18 +1,18 @@
 package reply
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
-	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/charmap"
@@ -20,22 +20,26 @@ import (
 )
 
 const (
-	maxPartBytes = 256 << 10 // of the text in one part of a mail
-	maxParts     = 60
-	maxDepth     = 8
+	maxPartBytes  = maxMailBytes // of the text in one part of a mail
+	maxParts      = 200
+	maxDepth      = 8
+	maxLineOfHead = 16 << 10 // of one header that is searched for addresses
 )
 
 // Mail is what matters of a received mail.
 type Mail struct {
 	MessageID  string   // without angle brackets
-	Refs       []string // the mails that this one answers, the closest first
+	InReplyTo  string   // the mail that this one answers
+	Refs       []string // that mail and the ones before it, the closest first
+	Date       time.Time
 	Recipients []string // every address that the mail was sent or delivered to
 	From       string
 	Subject    string
 
 	Text        string // what the sender wrote
 	Quoted      string // earlier mails and signatures, as far as they are recognized
-	Attachments int    // they are counted and never opened
+	Attachments int    // files and pictures; they are counted and never opened
+	Cut         bool   // a part of the text is missing here
 
 	// Robot is set when a program sent the mail: a bounce, a receipt, or an
 	// automatic reply that says so.
@@ -48,7 +52,7 @@ type Mail struct {
 }
 
 // parseMail reads a mail. It takes whatever it can get out of a mail that breaks
-// the rules or was cut off.
+// the rules or was cut off, and says when something is missing.
 func parseMail(raw []byte) (*Mail, error) {
 	header, body, err := readHeader(raw)
 	if err != nil {
@@ -59,53 +63,55 @@ func parseMail(raw []byte) (*Mail, error) {
 
 	c := &collector{}
 	plain := c.part(textproto.MIMEHeader(header), body, 0)
-	m.Attachments = c.attachments
+	m.Attachments, m.Cut = c.attachments, c.cut
 	m.Text, m.Quoted = splitQuote(plain)
 	return m, nil
 }
 
-// readHeader returns the headers of a mail and a reader for the rest.
-func readHeader(raw []byte) (mail.Header, io.Reader, error) {
+// readHeader returns the headers of a mail and a reader for the rest. Headers
+// that are too long are cut: the ones that matter are short.
+func readHeader(raw []byte) (mail.Header, *bytes.Reader, error) {
 	// Some servers put a line of the mbox format in front.
 	if bytes.HasPrefix(raw, []byte("From ")) {
 		_, raw, _ = bytes.Cut(raw, []byte("\n"))
 	}
-	r := bufio.NewReader(bytes.NewReader(raw))
 	header := mail.Header{}
-	key := ""
+	name := ""
+	var value []string
 	size := 0
-	for {
-		line, err := r.ReadString('\n')
-		if size += len(line); size > 512<<10 {
-			return nil, nil, errors.New("headers are too long")
+	add := func() {
+		if name != "" {
+			header[name] = append(header[name], strings.TrimSpace(clean(strings.Join(value, " "))))
 		}
-		text := strings.TrimRight(line, "\r\n")
-		switch {
-		case text == "":
-			if err != nil && len(header) == 0 {
-				return nil, nil, errors.New("no headers")
-			}
-			if len(header) == 0 {
-				return nil, nil, errors.New("no headers")
-			}
-			return header, r, nil
-		case text[0] == ' ' || text[0] == '\t':
-			if values := header[key]; key != "" && len(values) > 0 {
-				values[len(values)-1] += " " + strings.TrimSpace(clean(text))
-			}
-		default:
-			name, value, found := strings.Cut(text, ":")
-			key = ""
-			// A line that is no header is left out.
-			if found && name != "" && !strings.ContainsAny(name, " \t") {
-				key = textproto.CanonicalMIMEHeaderKey(name)
-				header[key] = append(header[key], strings.TrimSpace(clean(value)))
-			}
+		name, value = "", nil
+	}
+	rest := raw
+	for len(rest) > 0 {
+		line, after, _ := bytes.Cut(rest, []byte("\n"))
+		rest = after
+		line = bytes.TrimRight(line, "\r")
+		if len(line) == 0 {
+			break
 		}
-		if err != nil {
-			return header, r, nil
+		if size += len(line); size > maxHeaderBytes {
+			continue
+		}
+		if line[0] == ' ' || line[0] == '\t' {
+			value = append(value, string(bytes.TrimSpace(line)))
+			continue
+		}
+		add()
+		// A line that is no header is left out.
+		if key, first, found := bytes.Cut(line, []byte(":")); found && len(key) > 0 && !bytes.ContainsAny(key, " \t") {
+			name = textproto.CanonicalMIMEHeaderKey(string(key))
+			value = []string{string(first)}
 		}
 	}
+	add()
+	if len(header) == 0 {
+		return nil, nil, errors.New("no headers")
+	}
+	return header, bytes.NewReader(rest), nil
 }
 
 var (
@@ -125,7 +131,10 @@ func (m *Mail) readHeaders(h mail.Header) {
 		}
 		return out
 	}
-	all := func(name string) string { return strings.Join(h[textproto.CanonicalMIMEHeaderKey(name)], " ") }
+	all := func(name string) string {
+		text := strings.Join(h[textproto.CanonicalMIMEHeaderKey(name)], " ")
+		return text[:min(len(text), maxLineOfHead)]
+	}
 
 	if id := messageIDs.FindStringSubmatch(h.Get("Message-Id")); id != nil {
 		m.MessageID = id[1]
@@ -136,6 +145,10 @@ func (m *Mail) readHeaders(h mail.Header) {
 			m.Refs = append(m.Refs, ids[i][1])
 		}
 	}
+	if id := messageIDs.FindStringSubmatch(h.Get("In-Reply-To")); id != nil {
+		m.InReplyTo = id[1]
+	}
+	m.Date, _ = h.Date()
 	for _, name := range []string{"To", "Cc", "Delivered-To", "X-Original-To", "X-Delivered-To", "Envelope-To", "X-Envelope-To", "X-Forwarded-To", "X-Original-Recipient", "X-Rcpt-To", "Received"} {
 		m.Recipients = append(m.Recipients, addresses.FindAllString(all(name), 200)...)
 	}
@@ -189,11 +202,13 @@ func (m *Mail) PlainSubject() string {
 // collector gathers the text of a mail and counts the attachments.
 type collector struct {
 	parts, attachments int
+	cut                bool
 }
 
 // part returns the text of one part of a mail.
 func (c *collector) part(h textproto.MIMEHeader, body io.Reader, depth int) string {
 	if c.parts++; c.parts > maxParts || depth > maxDepth {
+		c.cut = true
 		return ""
 	}
 	media, params, _ := mime.ParseMediaType(h.Get("Content-Type"))
@@ -203,50 +218,37 @@ func (c *collector) part(h textproto.MIMEHeader, body io.Reader, depth int) stri
 	disposition, _, _ := mime.ParseMediaType(h.Get("Content-Disposition"))
 
 	if strings.HasPrefix(media, "multipart/") && params["boundary"] != "" {
-		var plain, rich []string
-		r := multipart.NewReader(body, params["boundary"])
-		for c.parts <= maxParts {
-			// A mail that was cut off ends with an error. What came before counts.
-			p, err := r.NextRawPart()
-			if err != nil {
-				break
-			}
-			text := c.part(p.Header, p, depth+1)
-			if strings.TrimSpace(text) == "" {
-				continue
-			}
-			partMedia, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
-			if media == "multipart/alternative" && partMedia != "text/plain" && partMedia != "" {
-				rich = append(rich, text)
-			} else {
-				plain = append(plain, text)
-			}
-		}
-		if media != "multipart/alternative" {
-			return strings.Join(plain, "\n")
-		}
-		return pick(strings.Join(plain, "\n"), strings.Join(rich, "\n"))
+		return c.multipart(media, multipart.NewReader(body, params["boundary"]), depth)
 	}
-
 	if disposition == "attachment" || (media != "text/plain" && media != "text/html") {
-		// Pictures inside a signature and digital signatures say nothing.
-		inline := strings.HasPrefix(media, "image/") && disposition != "attachment" && h.Get("Content-Id") != ""
-		if !inline && !strings.HasSuffix(media, "-signature") {
+		if !strings.HasSuffix(media, "-signature") {
 			c.attachments++
 		}
 		return ""
 	}
 
-	switch strings.ToLower(strings.TrimSpace(h.Get("Content-Transfer-Encoding"))) {
-	case "quoted-printable":
-		body = quotedprintable.NewReader(body)
-	case "base64":
-		body = base64.NewDecoder(base64.StdEncoding, &onlyBase64{r: body})
+	raw, err := io.ReadAll(io.LimitReader(body, maxPartBytes+1))
+	if err != nil || len(raw) > maxPartBytes {
+		c.cut = true
 	}
-	raw, _ := io.ReadAll(io.LimitReader(body, maxPartBytes))
+	raw = raw[:min(len(raw), maxPartBytes)]
+	switch strings.ToLower(strings.TrimSpace(h.Get("Content-Transfer-Encoding"))) {
+	case "", "7bit", "8bit", "binary":
+	case "quoted-printable":
+		raw = unquote(raw)
+	case "base64":
+		var whole bool
+		if raw, whole = decode64(raw); !whole {
+			c.cut = true
+		}
+	default:
+		c.cut = true
+	}
 	text := decodeCharset(raw, params["charset"])
 	if media == "text/html" {
-		return htmlText(text)
+		text, whole := htmlText(text)
+		c.cut = c.cut || !whole
+		return text
 	}
 	// Mail programs wrap long lines and mark the wrap with a space at the end.
 	if strings.EqualFold(params["format"], "flowed") {
@@ -255,8 +257,94 @@ func (c *collector) part(h textproto.MIMEHeader, body io.Reader, depth int) stri
 	return text
 }
 
+func (c *collector) multipart(media string, r *multipart.Reader, depth int) string {
+	var plain, rich []string
+	for {
+		p, err := r.NextRawPart()
+		if err != nil {
+			// The end of the last part is missing, so there can have been more.
+			c.cut = c.cut || !errors.Is(err, io.EOF) || c.parts == 0
+			break
+		}
+		if c.parts >= maxParts {
+			c.cut = true
+			break
+		}
+		text := c.part(p.Header, p, depth+1)
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		partMedia, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
+		if media == "multipart/alternative" && partMedia != "text/plain" && partMedia != "" {
+			rich = append(rich, text)
+		} else {
+			plain = append(plain, text)
+		}
+	}
+	if media != "multipart/alternative" {
+		return strings.Join(plain, "\n")
+	}
+	return pick(strings.Join(plain, "\n"), strings.Join(rich, "\n"))
+}
+
+// unquote undoes quoted-printable. What does not follow its rules stays as it is,
+// where the package of the standard library would stop.
+func unquote(raw []byte) []byte {
+	out := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '=' {
+			out = append(out, raw[i])
+			continue
+		}
+		// "=" at the end of a line joins it with the next one.
+		end := i + 1
+		for end < len(raw) && (raw[end] == ' ' || raw[end] == '\t' || raw[end] == '\r') {
+			end++
+		}
+		if end >= len(raw) || raw[end] == '\n' {
+			i = end
+			continue
+		}
+		if i+2 < len(raw) {
+			if b, err := hex.DecodeString(string(raw[i+1 : i+3])); err == nil {
+				out = append(out, b...)
+				i += 2
+				continue
+			}
+		}
+		out = append(out, '=')
+	}
+	return out
+}
+
+// decode64 undoes base64 and reports whether everything could be read. Some
+// servers add a note below, which is no base64.
+func decode64(raw []byte) (out []byte, whole bool) {
+	whole = true
+	var piece []byte
+	flush := func() {
+		if len(piece)%4 == 1 {
+			piece, whole = piece[:len(piece)-1], false
+		}
+		decoded, err := base64.RawStdEncoding.DecodeString(string(piece))
+		out, piece, whole = append(out, decoded...), nil, whole && err == nil
+	}
+	for _, b := range raw {
+		switch {
+		case b >= 'A' && b <= 'Z', b >= 'a' && b <= 'z', b >= '0' && b <= '9', b == '+', b == '/':
+			piece = append(piece, b)
+		case b == '=':
+			flush()
+		case b != ' ' && b != '\t' && b != '\r' && b != '\n':
+			whole = false
+		}
+	}
+	flush()
+	return out, whole
+}
+
 // pick chooses between two versions of the same text. Programs do not always
-// make them equal, so a version that mentions an allergy wins.
+// make them equal, so the one that says more wins, or mentions an allergy.
 func pick(plain, rich string) string {
 	switch {
 	case strings.TrimSpace(plain) == "":
@@ -266,7 +354,8 @@ func pick(plain, rich string) string {
 	}
 	ownPlain, _ := splitQuote(plain)
 	ownRich, _ := splitQuote(rich)
-	if ownPlain == "" && ownRich != "" || mentionsHealth(ownRich) && !mentionsHealth(ownPlain) {
+	a, b := strings.Join(wordsOf(ownPlain), " "), strings.Join(wordsOf(ownRich), " ")
+	if a != b && (strings.Contains(b, a) || mentionsHealth(ownRich) && !mentionsHealth(ownPlain)) {
 		return rich
 	}
 	return plain
@@ -283,26 +372,6 @@ func unwrap(text string) string {
 		out.WriteString(line)
 	}
 	return out.String()
-}
-
-// onlyBase64 leaves out what does not belong to base64, such as spaces and the
-// notes that some servers add.
-type onlyBase64 struct{ r io.Reader }
-
-func (o *onlyBase64) Read(p []byte) (int, error) {
-	for {
-		n, err := o.r.Read(p)
-		kept := 0
-		for _, b := range p[:n] {
-			if b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '+' || b == '/' || b == '=' {
-				p[kept] = b
-				kept++
-			}
-		}
-		if kept > 0 || err != nil {
-			return kept, err
-		}
-	}
 }
 
 func charsetReader(charset string, r io.Reader) (io.Reader, error) {

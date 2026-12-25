@@ -22,6 +22,7 @@ import (
 const (
 	imapDialTimeout = 20 * time.Second
 	imapTimeout     = 3 * time.Minute // for one visit to the mailbox
+	takeFor         = time.Minute     // after that, a visit takes no further mail
 	maxMailsAVisit  = 500
 	maxTries        = 30 // visits, for a mail that cannot be stored
 	maxHeaderBytes  = 128 << 10
@@ -211,12 +212,16 @@ func (m *Mailbox) visit(ctx context.Context) error {
 		slices.Sort(uids)
 		// "From 7 on" gives also the last mail when its number is less than 7.
 		uids = slices.DeleteFunc(uids, func(uid imap.UID) bool { return uint32(uid) <= at.last })
+		start := time.Now()
 		for _, uid := range uids[:min(len(uids), maxMailsAVisit)] {
+			if time.Since(start) > takeFor {
+				break // the rest comes with the next visit
+			}
 			if err := m.take(ctx, c, uid); err != nil {
 				if m.tryAgain(uid) || ctx.Err() != nil {
 					return err
 				}
-				m.logger.Error().Err(err).Uint32("uid", uint32(uid)).Msg("replies: gave up on a mail that cannot be stored; look for it in the mailbox")
+				m.giveUp(ctx, c, uid, err)
 			}
 			at.last = uint32(uid)
 			if err := m.store.savePosition(ctx, m.id(), *at); err != nil {
@@ -250,19 +255,20 @@ func (m *Mailbox) skipAll(ctx context.Context, folder *imap.SelectData) error {
 
 // take loads one mail and hands it over, if it is for a guest.
 func (m *Mailbox) take(ctx context.Context, c *imapclient.Client, uid imap.UID) error {
-	head, err := fetch(c, uid, &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, Peek: true, Partial: &imap.SectionPartial{Size: maxHeaderBytes}})
-	if err != nil || head == nil || !m.service.forGuest(head) {
+	head, err := fetch(c, uid, headerOnly)
+	if err != nil || head == nil || !m.service.forGuest(head.bytes) {
 		return err
 	}
-	raw, err := fetch(c, uid, &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: maxMailBytes}})
-	if err != nil || raw == nil {
+	mail, err := fetch(c, uid, &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: maxMailBytes}})
+	if err != nil || mail == nil {
 		return err
 	}
-	stored, err := m.receive(ctx, raw)
+	whole, err := m.service.Receive(ctx, mail.bytes, mail.arrived, len(mail.bytes) >= maxMailBytes)
 	if err != nil {
 		return fmt.Errorf("store a reply: %w", err)
 	}
-	if !stored || !m.cfg.Delete {
+	// The host is sent to the mailbox for whatever is missing here.
+	if !whole || !m.cfg.Delete {
 		return nil
 	}
 	if err := c.Store(imap.UIDSetNum(uid), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagDeleted}}, nil).Close(); err != nil {
@@ -278,32 +284,44 @@ func (m *Mailbox) take(ctx context.Context, c *imapclient.Client, uid imap.UID) 
 	return nil
 }
 
-// receive hands a mail over. A mail that makes the parser panic must not come
-// back with every visit.
-func (m *Mailbox) receive(ctx context.Context, raw []byte) (stored bool, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			m.logger.Error().Str("type", fmt.Sprintf("%T", p)).Msg("replies: left a mail alone that broke the parser")
-			stored, err = false, nil
-		}
-	}()
-	return m.service.Receive(ctx, raw, len(raw) >= maxMailBytes)
+// giveUp passes over a mail that failed in many visits. If its headers can be
+// loaded, the host hears that there is a mail.
+func (m *Mailbox) giveUp(ctx context.Context, c *imapclient.Client, uid imap.UID, cause error) {
+	m.logger.Error().Err(cause).Uint32("uid", uint32(uid)).Msg("replies: gave up on a mail that cannot be loaded or stored; look for it in the mailbox")
+	head, err := fetch(c, uid, headerOnly)
+	if err != nil || head == nil || !m.service.forGuest(head.bytes) {
+		return
+	}
+	if err := m.service.ReceiveHeader(ctx, head.bytes, head.arrived); err != nil {
+		m.logger.Error().Err(err).Msg("replies: could not store that there is a mail either")
+	}
 }
 
-// fetch loads a part of a mail. It returns nil for a mail that is gone.
-func fetch(c *imapclient.Client, uid imap.UID, section *imap.FetchItemBodySection) ([]byte, error) {
-	messages, err := c.Fetch(imap.UIDSetNum(uid), &imap.FetchOptions{UID: true, BodySection: []*imap.FetchItemBodySection{section}}).Collect()
+var headerOnly = &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, Peek: true, Partial: &imap.SectionPartial{Size: maxHeaderBytes}}
+
+// fetched is a part of a mail, and when the mail arrived in the mailbox.
+type fetched struct {
+	bytes   []byte
+	arrived time.Time
+}
+
+// fetch loads a part of a mail. It returns nil for a mail that is gone. A server
+// that refuses may give the mail later, so that is an error.
+func fetch(c *imapclient.Client, uid imap.UID, section *imap.FetchItemBodySection) (*fetched, error) {
+	messages, err := c.Fetch(imap.UIDSetNum(uid), &imap.FetchOptions{UID: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{section}}).Collect()
 	if err != nil {
-		var refused *imap.Error
-		if errors.As(err, &refused) {
-			return nil, nil // the server cannot give this mail to anybody
-		}
 		return nil, fmt.Errorf("load a mail: %w", err)
 	}
 	for _, message := range messages {
-		for _, part := range message.BodySection {
-			return part.Bytes, nil
+		if message.UID != uid {
+			continue // news about another mail
 		}
+		for _, part := range message.BodySection {
+			if part.Bytes != nil {
+				return &fetched{part.Bytes, message.InternalDate}, nil
+			}
+		}
+		return nil, errors.New("load a mail: the server sent no text")
 	}
 	return nil, nil
 }

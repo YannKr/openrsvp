@@ -94,8 +94,8 @@ func (s *Server) routes() *chi.Mux {
 					"smsEnabled": s.cfg.SMSEnabled(),
 					// Answers by email, and the language model that reads them, if
 					// any. Guests are told about both in each email.
-					"emailReplies": s.replies != nil,
-					"replyModel":   s.replyModel(),
+					"emailReplies": s.replies.Receives(),
+					"replyModel":   s.replies.ModelLabel(),
 				},
 			})
 		})

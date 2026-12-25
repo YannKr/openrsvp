@@ -1,20 +1,23 @@
-# What the built-in reader understands. A reply is only settled when every word
-# in it belongs to one of these phrases, so a phrase that is missing here costs
-# the host a look, and a phrase in the wrong place costs a guest a wrong answer.
-# Leave out whatever can mean two things.
+# What the built-in reader understands. A suggestion that is empty costs the host
+# a look. One that is wrong can cost a guest their place. So leave out whatever
+# can mean two things.
 #
 # Accents, capitals, apostrophes and hyphens do not matter. (a|b) is a choice,
 # [a] can be left out, # is a number, and a $ at the end means that nothing but
-# punctuation may follow.
+# punctuation may follow. The class that comes first gets a phrase.
 #
-#   yes, yes1, yesw   comes; "yes1" speaks of one person, "yesw" of several
-#   wish              comes, unless a refusal follows ("I'd love to, but …")
-#   ok                probably comes, but that is not said
+#   yes               comes, and it does not say who speaks
+#   yes1, yesw        "I come" and "we come"
+#   wish              would like to come: not an answer, unless a refusal follows
+#   ok                can mean "got it"
 #   no, maybe
+#   away              has another plan, and so most likely does not come
+#   regret            is sorry
 #   fill              says nothing about the answer
-#   regret            fits a refusal only
 #   hi, bye           can be followed by names
 #   but, with, and
+#   cond              makes an answer depend on something
+#   doubt             can turn an answer around
 #   self, partner     the guest, and one adult who is not named
 #   kids              children without a number
 #   with+partner      says both in one word, as Turkish does
@@ -24,14 +27,15 @@
 
 [en]
 numbers: a|an|one=1 two|couple=2 three=3 four=4 five=5 six=6 seven=7 eight=8 nine=9 ten=10
-yes: yes|yep|yeah|yup|yes please|absolutely|definitely|of course|for sure|sure|sure thing|certainly|with pleasure|count (me|us) in|gladly
-yes1: [yes] i (will|can|shall) (come|be there|be coming|attend|join|join you|make it|be attending)|ill (come|be there|be coming|attend|join|join you|make it)|(i am|im) (coming|in|attending|joining|there|happy to (come|attend|join)|delighted to (come|attend|join)|able to (come|attend|make it))|(i|we) (would not|wouldnt) miss it [for the world]|(would not|wouldnt) miss it [for the world]|i accept [with pleasure]|count me in|(will|would) be there|i can make it|(im|i am) so there|happy to (come|attend|join)|be there [or be square]
-yesw: we (will|can|shall) [all|both] (come|be there|be coming|attend|join|join you|make it|be attending)|well [all|both] (come|be there|be coming|attend|join|join you|make it)|(we are|were) [all|both] (coming|in|attending|joining|there|happy to (come|attend|join)|delighted to (come|attend|join)|able to (come|attend|make it))|we accept [with pleasure]|count us in
-wish: (i|we) (would love|would be happy|would be delighted|would like) to [(come|join|be there|attend|join you)]|(id|wed) (love|be happy|be delighted|like) to [(come|join|be there|attend|join you)]|would love to [(come|join|be there|attend|join you)]
+yes: yes|yep|yeah|yup|yes please|absolutely|definitely|of course|for sure|sure|sure thing|certainly|with pleasure|gladly|will be there|(would not|wouldnt) miss it [for the world]|happy to (come|attend|join)|be there or be square
+yes1: [yes] i (will|can|shall) (come|be there|be coming|attend|join|join you|make it|be attending)|ill (come|be there|be coming|attend|join|join you|make it)|(i am|im) (coming|in|attending|joining|there|happy to (come|attend|join)|delighted to (come|attend|join)|able to (come|attend|make it))|i accept [with pleasure]|count me in|i can make it|(im|i am) so there|i (would not|wouldnt) miss it [for the world]
+yesw: we (will|can|shall) [all|both] (come|be there|be coming|attend|join|join you|make it|be attending)|well [all|both] (come|be there|be coming|attend|join|join you|make it)|(we are|were) [all|both] (coming|in|attending|joining|there|happy to (come|attend|join)|delighted to (come|attend|join)|able to (come|attend|make it))|we accept [with pleasure]|count us in|we (would not|wouldnt) miss it [for the world]
+wish: (i|we) (would love|would be happy|would be delighted|would like) to [(come|join|be there|attend|join you)]|(id|wed) (love|be happy|be delighted|like) to [(come|join|be there|attend|join you)]|would love to [(come|join|be there|attend|join you)]|(i|we) would have (loved|liked) to (come|join|be there|attend)|(id|wed) have (loved|liked) to (come|join|be there|attend)|would have (loved|liked) to (come|join|be there|attend)
 ok: ok|okay|good|perfect|alright|noted|got it
-no: no$|nope$|no thanks|no thank you|(i|we) (can not|cannot|cant|could not|couldnt|will not|wont) [be able to] (come|make it|attend|join|join you|be there|be attending|be coming)|(cannot|can not|cant|wont) [be able to] (come|make it|attend|join|be there)|(i|we) (cannot|can not|cant|wont)$|(im|i am|we are|were) (not coming|not able to (come|make it|attend)|unable to (come|make it|attend)|not attending|out)|(i|we) [must|have to|regretfully must|regret that i must] decline|(ill|well|i will|we will) have to (pass|decline)|have to (pass|decline)|(cant|cannot|can not) make it|no can do|not [this time|for me|for us|possible]$|(im|i am) afraid (i|we) (can not|cannot|cant|wont be able to|have to (pass|decline)) [come|make it|attend|join|be there]
+no: no$|nope$|(i|we) [will|must|need to] have to cancel|(i|we) (have|need) to cancel|(i|we) must cancel|no thanks|no thank you|(i|we) (can not|cannot|cant|could not|couldnt|will not|wont) [be able to] (come|make it|attend|join|join you|be there|be attending|be coming)|(cannot|can not|cant|wont) [be able to] (come|make it|attend|join|be there)|(i|we) (cannot|can not|cant|wont)$|(im|i am|we are|were) (not coming|not able to (come|make it|attend)|unable to (come|make it|attend)|not attending|out)|(i|we) [must|have to|regretfully must|regret that i must] decline|(ill|well|i will|we will) have to (pass|decline)|have to (pass|decline)|(cant|cannot|can not) make it|no can do|not [this time|for me|for us|possible]$|(im|i am) afraid (i|we) (can not|cannot|cant|wont be able to|have to (pass|decline)) [come|make it|attend|join|be there]
 maybe: maybe|perhaps|possibly|(im|i am|we are|were) not sure [yet]|not sure [yet]|(i|we) (dont|do not) know [yet]|dont know [yet]|its a maybe [(from|for) (me|us)]|undecided|(i|we) might [(come|make it|be there)]|(ill|i will|well|we will) (let you know|confirm) [later|soon|next week]
 fill: thanks|thank you|thx|many thanks|(thanks|thank you|thx) [so much|very much|a lot|again] [for (the|your|this) [kind|lovely] (invite|invitation)]|(thanks|thank you) [so much] for (inviting|having|thinking of) (me|us)|for (the|your) [kind|lovely] (invite|invitation)|so much|very much|a lot|great|awesome|wonderful|lovely|amazing|fantastic|nice|cool|yay|(cant|can not|cannot) wait [to see (you|you all|everyone)]|(i|we) (cant|can not|cannot) wait [to see (you|you all|everyone)]|[really|very much|so] looking forward to (it|seeing (you|you all|everyone)|the party|the celebration)|(im|i am|we are|were) [really|so|very much] looking forward to (it|seeing (you|you all|everyone)|the party)|see you [(all|there|then|soon)] [(there|then|soon)]|see you [on|this|next] (monday|tuesday|wednesday|thursday|friday|saturday|sunday)|sorry for (the|my) late (reply|answer|response)|(that|this|it) (sounds|will be|is) (great|lovely|fun|wonderful|amazing|good|awesome|so much fun)|(sounds|what) (great|lovely|fun|good|a lovely idea|a great idea)|so excited|(im|i am|we are|were) so excited|happy birthday|congratulations|congrats|please
+away: we have (another party|other plans|plans|something else) [that day|on that day|already]|i have (another party|other plans|plans|something else|to work) [that day|on that day|already]|(we are|were|im|i am) (away|on holiday|on vacation|out of town|travelling|traveling) [(that|this) (weekend|day)]
 regret: unfortunately|sadly|regretfully|(i am|im|we are|were) [so|very|really] sorry [to miss (it|this|the party|out)]|sorry [to miss (it|this|the party|out)]|so sorry [to miss (it|this)]|what a (shame|pity)|too bad|(have|hope you have) (a (great|good|lovely|wonderful) (time|party|day)|fun)|have fun|[maybe] next time|(im|i am) afraid|(this|for this) time|we have (another party|other plans|plans|something else) [that day|on that day|already]|i have (another party|other plans|plans|something else|to work) [that day|on that day|already]|(we are|were|im|i am) (away|on holiday|on vacation|out of town|busy|travelling|traveling) [(that|this) (weekend|day)]
 hi: hi|hello|hey|dear|hi there|hello there|hi all|good (morning|evening|afternoon)
 bye: best|best wishes|kind regards|regards|warm regards|best regards|love|lots of love|cheers|yours|sincerely|take care|xoxo|xx|x|bye|many thanks
@@ -42,22 +46,25 @@ self: me|i|myself
 partner: my (wife|husband|partner|spouse|girlfriend|boyfriend|fiance|fiancee|other half)|a guest|a friend
 kids: [the|my|our] (kids|children|little ones)
 alone: just (me|myself)|only me|by myself|on my own|alone
-both: both of us|the two of us|(we both|we two)
+both: both of us|[just] the two of us|(we both|we two)
 total: [all|the] # of us|we (are|will be) [a party of|a group of] # [people|persons]|(well|were) be # [people|persons]|were # [people|persons]|(there will be|therell be|there are) # [of us|people]|(party|group|table|family) of #|# (people|persons|guests) [in total|total]|for # (people|persons)|# in total|# seats
 adults: # (adult|adults|grown ups|grownups|grown up)
 child: [our|my|the] # (kid|kids|child|children|little ones)
 plus: +#|plus #
+cond: if|unless|except|only|until|depends|depending|provided|whether|when|in case|as long as
+doubt: not|no|never|none|nobody|without|instead|kidding|joking|joke|jk|lol|hopefully|hope|hoping|try|trying|might|may|could|should|probably|likely|wish|wished|wanted|planned|used|rather|either|neither|nor|or|dont|doesnt|didnt|isnt|arent|wasnt|havent|hasnt|cant|cannot|couldnt|wont|wouldnt|shouldnt|said|says|thought|spirit|wait|actually|unfortunately not|cancel|cancelled|again|still|yet|now|mark|almost|nearly
 
 [de]
 numbers: ein|eine|einem|einen|einer|eins=1 zwei|zweien|zweit=2 drei|dritt|dreien=3 vier|viert|vieren=4 funf|funft=5 sechs|sechst=6 sieben|siebt=7 acht=8 neun=9 zehn=10
 yes: ja|jawohl|ja gerne|ja gern|auf jeden fall|klar|na klar|naturlich|selbstverstandlich|aber gerne|sicher|gerne|gern|sehr gerne|sehr gern|mit vergnugen|mit freude|zusage|zugesagt|unbedingt
 yes1: [ja] ich komme [sehr|total] [gerne|gern] [vorbei|mit]|komme [sehr] (gerne|gern)|[ich] bin [naturlich|auf jeden fall|gerne|gern|sicher] dabei|[ich] (bin da|werde da sein|werde kommen|kann kommen|sage zu|freue mich und komme [gerne|gern])|(zahl|zahlt|rechne|rechnet) (auf mich|mit mir)|das lasse ich mir nicht entgehen|ich komme auf jeden fall
 yesw: [ja] wir kommen [alle|beide] [sehr] [gerne|gern] [vorbei]|wir kommen auf jeden fall|kommen (gerne|gern)|(wir sind|sind) [alle|naturlich|auf jeden fall|gerne|gern|sicher|selbstverstandlich] (dabei|da)|wir (werden da sein|werden kommen|konnen kommen|sagen zu|freuen uns [sehr] und (kommen [gerne|gern]|sind [naturlich] dabei))|(zahl|zahlt|rechne|rechnet) (auf uns|mit uns)|das lassen wir uns nicht entgehen|und kommen [gerne|gern]|und sind [naturlich|auf jeden fall] dabei
-wish: (ich wurde|wurde|wir wurden|ich ware|wir waren) [so|sehr] (gerne|gern) (kommen|dabei sein|dabei|gekommen)|(ich ware|wir waren|ware) [so|sehr] (gerne|gern) (gekommen|dabei|dabei gewesen)
+wish: (ich wurde|wurde|wir wurden|ich ware|wir waren) [so|sehr] (gerne|gern) (kommen|dabei sein|dabei|gekommen)|(ich ware|wir waren|ware) [so|sehr] (gerne|gern) (gekommen|dabei|dabei gewesen)|(ware|waren) [so|sehr] (gerne|gern) gekommen
 ok: ok|okay|passt|alles klar|super|gut|geht klar|in ordnung|perfekt
 no: nein$|nein danke|nein leider nicht|leider nicht|leider nein|[ich] kann [leider|aber leider|dieses mal leider|diesmal leider] nicht [kommen|dabei sein]|kann ich [leider] nicht [kommen|dabei sein]|(wir konnen|konnen wir|konnen) [leider|aber leider|diesmal leider] nicht [kommen|dabei sein]|(ich komme|wir kommen) [leider] nicht|(ich schaffe|wir schaffen|schaffe|schaffen) es [leider] nicht|(ich bin|wir sind|bin|sind) [leider] (nicht dabei|raus|verhindert)|(ich muss|wir mussen|muss ich|mussen wir|muss|mussen) [leider] absagen|(ich sage|wir sagen) [leider] ab|absage|das wird [bei (mir|uns)] [leider] nichts|es klappt [bei (mir|uns)] [leider] nicht|es geht [bei (mir|uns)] [leider] nicht|passe leider
 maybe: vielleicht|eventuell|(ich weiss|wir wissen|weiss|wissen) [es] [leider] noch nicht|(ich weiss|weiss) es [leider] [noch] nicht|bin [mir] [noch] nicht sicher|noch unsicher|ich melde mich [noch|spater|bald]|wir melden uns [noch|spater|bald]|(kann|konnen) [ich|wir] [dir|euch|ihnen] [leider] (erst|noch nicht) [nachste woche|spater|bald] sagen
 fill: danke|vielen dank|vielen lieben dank|herzlichen dank|danke schon|dankeschon|lieben dank|danke dir|danke euch|[ganz herzlich] fur die [liebe|nette|schone] einladung|fur (deine|eure|ihre) [liebe|nette] einladung|(ich freue mich|wir freuen uns|freue mich|freuen uns|freu mich) [schon|sehr|riesig|total] [darauf|drauf|auf (euch|dich|sie|die feier|das fest|die party)]|toll|wie schon|schon|(tolle|super|schone) idee|das (klingt|ist|wird) (toll|super|schon|gut|prima)|(klingt|wird) (toll|super|schon|gut|prima)|bis dann|bis bald|bis (montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)|alles gute [zum geburtstag]|herzlichen gluckwunsch|gluckwunsch|aber naturlich|bitte|sehr|also
+away: (wir sind|ich bin) [an dem (wochenende|tag)|da|dann] [leider] (verreist|im urlaub|weg|schon verplant|verplant|nicht da)|da (sind wir|bin ich) [leider] [schon] (verplant|verreist|im urlaub|weg|nicht da)|(wir haben|ich habe) [da|leider] [schon|leider schon] (was|etwas) (vor|anderes vor)
 regret: leider|schade|sehr schade|tut mir [sehr|so] leid|es tut (mir|uns) [sehr|so] leid|sorry|viel spass [euch|dir|ihnen]|(euch|dir) viel spass|feiert schon|(wir sind|ich bin) [an dem (wochenende|tag)|da|dann] [leider] (verreist|im urlaub|weg|unterwegs|schon verplant|verplant|nicht da)|da (sind wir|bin ich) [leider] [schon] (verplant|verreist|im urlaub|weg|unterwegs|nicht da)|(wir haben|ich habe) [da|leider] [schon|leider schon] (was|etwas) (vor|anderes vor)|ein andermal|(nachstes|diesmal|dieses) mal|diesmal
 hi: hallo|hi|hey|liebe|lieber|moin|servus|gruss gott|guten (tag|morgen|abend)|hallo ihr lieben|hallo zusammen|ihr lieben|gruezi
 bye: liebe grusse|viele grusse|lg|vg|mfg|mit freundlichen grussen|freundliche grusse|herzliche grusse|beste grusse|gruss|grusse|tschuss|bis dahin|alles liebe
@@ -73,17 +80,20 @@ total: wir (sind|kommen|waren) [zu|mit|insgesamt] # [personen|leute|leuten]|(sin
 adults: # (erwachsene|erwachsenen|erwachsener|erwachsenem|grosse)
 child: [unsere|unseren|die|den|meine|meinen] # (kind|kinder|kindern|kids)
 plus: +#|plus #
+cond: wenn|falls|sofern|ausser|nur|erst|bis|es sei denn|kommt drauf an|ob|solange|vorausgesetzt
+doubt: nicht|nein|kein|keine|keinen|nie|niemals|niemand|ohne|statt|stattdessen|spass|scherz|quatsch|hoffentlich|hoffe|hoffen|versuche|versuchen|konnte|konnten|wollte|wollten|sollte|sollten|wahrscheinlich|vermutlich|eher|oder|weder|doch|sagte|dachte|eigentlich|nee|ne|ware|waren|hatte|hatten|wurde|wurden|sondern|fast|im geiste|gedanken
 
 [fr]
 numbers: un|une=1 deux=2 trois=3 quatre=4 cinq=5 six=6 sept=7 huit=8 neuf=9 dix=10
 yes: oui|ouais|bien sur|avec [grand] plaisir|volontiers|avec joie|absolument|certainement|evidemment|present|presente|partant|partante|sans faute
 yes1: je (viens|viendrai|vais venir|serai la|serai present|serai presente|suis la|suis partant|suis partante|serai des votres|peux venir|confirme ma presence|confirme) [avec [grand] plaisir|volontiers]|(compte|comptez) sur moi|ca marche pour moi|jaccepte [avec [grand] plaisir]
 yesw: (on|nous) (vient|venons|viendra|viendrons|va venir|allons venir|sera la|serons la|serons presents|sera presents|sera present|sommes partants|serons des votres|peut venir|pouvons venir|confirmons notre presence) [tous|toutes] [avec [grand] plaisir|volontiers]|(compte|comptez) sur nous|presents|partants|(viendrons|serons presents|serons la) [avec [grand] plaisir]
-wish: (jaurais|nous aurions|on aurait) [tellement|vraiment|beaucoup] (adore|aime|voulu) [venir|etre la|etre presents]|(jaimerais|nous aimerions|on aimerait) [beaucoup|bien|tellement] venir
+wish: (jaurais|nous aurions|on aurait) [tellement|vraiment|beaucoup] (adore|aime|voulu) [venir|etre la|etre presents]|(jaimerais|nous aimerions|on aimerait) [beaucoup|bien|tellement] venir|(jaurais|nous aurions|on aurait) [tellement|vraiment|beaucoup] (adore|aime|voulu) (venir|etre la)
 ok: ok|daccord|parfait|super|ca marche|entendu|bien recu
 no: non$|non merci|non desole|non desolee|(je|on|nous) [ne] (peux|peut|pouvons|pourrai|pourra|pourrons) [malheureusement|helas] pas [venir|etre la|etre present|etre presents|etre des votres|y aller]|(je ne|nous ne|on ne) (serai|serons|sera|suis|sommes|est) pas (la|disponible|disponibles|present|presente|presents|des votres)|(je|on|nous) [ne] (viens|vient|venons|viendrai|viendra|viendrons) pas|impossible pour (moi|nous)|ce sera sans (moi|nous)|(je suis|nous sommes) (au regret|dans lobligation|obliges|oblige) de decliner|je decline|nous declinons|(je|on|nous) (dois|doit|devons) (decliner|annuler)
 maybe: peut etre|(je|on|nous) ne (sais|sait|savons) pas encore|je sais pas [encore]|(je|on) ne sais pas|pas (sur|sure|surs) [encore]|je (te|vous) (tiens|tiendrai) au courant|(on|nous) (te|vous) (tient|tiendra|tenons|tiendrons) au courant|je (te|vous) (confirme|dirai|redis) [ca] [la semaine prochaine|bientot|plus tard]|a confirmer
 fill: merci|merci beaucoup|mille mercis|un grand merci|grand merci|[pour] (linvitation|cette invitation|ton invitation|votre invitation|cette belle invitation)|pour linvitation|merci a (toi|vous)|super|genial|chouette|cool|trop bien|quelle (bonne|belle) (idee|nouvelle|surprise)|(jai|on a|nous avons) hate [dy etre|de vous voir|de te voir]|(on|nous) (se rejouit|nous rejouissons)|je me rejouis|a (bientot|samedi|dimanche|vendredi|lundi|mardi|mercredi|jeudi|tres vite|tres bientot)|joyeux anniversaire|bon anniversaire|felicitations|sil (te|vous) plait|svp|stp|pour nous
+away: (nous sommes|je suis|on est) (en vacances|en voyage|absents|absent|absente|deja pris|deja prise|pris) [ce (jour|week end) la|ce week end]
 regret: malheureusement|helas|desole|desolee|desoles|[je suis|nous sommes] [vraiment|tellement|tres] (desole|desolee|desoles)|dommage|quel dommage|cest dommage|amusez vous bien|bonne fete|passez une [tres] (bonne|belle) (soiree|journee|fete)|(nous sommes|je suis|on est) (en vacances|en voyage|absents|absent|absente|deja pris|deja prise|pris) [ce (jour|week end) la|ce week end]|une prochaine fois|la prochaine fois|cette fois [ci]
 hi: bonjour|salut|coucou|bonsoir|cher|chere|chers|hello|hey
 bye: bises|bisous|gros bisous|cordialement|amicalement|a plus|bien a (toi|vous)|bonne (journee|soiree)|amities|je tembrasse|je vous embrasse
@@ -99,17 +109,20 @@ total: (nous serons|nous sommes|on sera|on est|serons|on vient a|nous viendrons 
 adults: # (adulte|adultes|grands)
 child: [nos|mes|les] # (enfant|enfants|petits)
 plus: +#|plus #
+cond: si|sauf|seulement|que si|a condition|a moins|jusqu|ca depend|quand|tant que
+doubt: pas|non|ne|n|jamais|aucun|aucune|personne|sans|plutot|blague|plaisante|espere|esperons|essaie|essaierai|essaierons|pourrais|pourrait|devrais|devrait|probablement|sans doute|ou|ni|voulais|voulait|pensais|disait|dit|presque|aurais|aurait|aurions|serais|serait|serions|maintenant|finalement|en pensee
 
 [es]
 numbers: un|una|uno=1 dos=2 tres=3 cuatro=4 cinco=5 seis=6 siete=7 ocho=8 nueve=9 diez=10
 yes: sii|si$|claro|claro que (sii|si)|por supuesto|con [mucho] gusto|encantado|encantada|encantados|encantadas|desde luego|seguro que (sii|si)
-yes1: [sii] (voy|ire|alli estare|ahi estare|alla estare|asistire|si voy|puedo ir|yo voy|estare alli|estare ahi) [encantado|encantada|con [mucho] gusto|sii|seguro]|me apunto|cuenta conmigo|cuenten conmigo|contad conmigo|no me lo pierdo [por nada]|(confirmo|confirmo mi asistencia)
+yes1: [sii] (voy|ire|alli estare|ahi estare|alla estare|asistire|puedo ir|yo voy|estare alli|estare ahi) [encantado|encantada|con [mucho] gusto|sii|seguro]|me apunto|cuenta conmigo|cuenten conmigo|contad conmigo|no me lo pierdo [por nada]|(confirmo|confirmo mi asistencia)
 yesw: (vamos|iremos|alli estaremos|ahi estaremos|alla estaremos|asistiremos|estaremos alli|estaremos ahi|podemos ir|nosotros vamos) [todos|todas] [encantados|encantadas|con [mucho] gusto|seguro]|nos apuntamos|(cuenta|cuenten|contad) con nosotros|no nos lo perdemos [por nada]|confirmamos [nuestra asistencia]
-wish: (me|nos) (encantaria|gustaria [mucho]|habria encantado|hubiera encantado|hubiese encantado) [ir|asistir|estar|poder ir]
+wish: (me|nos) (encantaria|gustaria [mucho]|habria encantado|hubiera encantado|hubiese encantado) [ir|asistir|estar|poder ir]|me encantaria|nos encantaria|(me|nos) (hubiera|habria|hubiese) (encantado|gustado) [mucho] [ir|asistir|estar]
 ok: ok|vale|perfecto|de acuerdo|genial|bueno|listo|dale
 no: no$|no gracias|[yo] no (puedo|podre|podemos|podremos|vamos a poder|voy a poder) [ir|asistir|estar|acudir]|no (voy|ire|vamos|iremos|asistire|asistiremos)$|(me|nos) (es|resulta|va a ser) imposible [ir|asistir]|imposible|(tengo|tenemos) que (cancelar|declinar|decir que no)|no va a poder ser|no contéis (conmigo|con nosotros)|esta vez no
 maybe: quizas|quiza|tal vez|a lo mejor|(todavia|aun) no (lo se|se|lo sabemos|sabemos|estoy seguro|estoy segura)|no (lo se|se|lo sabemos) [todavia|aun]|(te|os|les|le) (aviso|avisare|confirmo|confirmare|digo|dire) [luego|pronto|mas adelante]|(te|os|les|le) lo (confirmo|confirmare|digo|dire) [la semana que viene|la proxima semana|pronto|luego]|ya (te|os|les) (aviso|digo|dire)
 fill: gracias|muchas gracias|muchisimas gracias|mil gracias|[por] (la|tu|vuestra|su) invitacion|por (invitarme|invitarnos)|gracias por todo|que (bien|ilusion|alegria|guay|divertido|bonito)|genial|estupendo|fantastico|nos vemos [alli|ahi|pronto|el (lunes|martes|miercoles|jueves|viernes|sabado|domingo)]|(tengo|tenemos) muchas ganas|feliz cumpleanos|felicidades|enhorabuena|por favor|hasta (pronto|luego|entonces|el (lunes|martes|miercoles|jueves|viernes|sabado|domingo))|alli nos vemos|ahi nos vemos
+away: (ese dia|ese fin de semana|esa fecha) [ya] (tenemos (planes|otro compromiso)|tengo (planes|otro compromiso)|estamos (de viaje|fuera|ocupados)|estoy (de viaje|fuera|ocupado|ocupada))|(estamos|estoy) (de viaje|fuera|de vacaciones)
 regret: lamentablemente|desgraciadamente|desafortunadamente|por desgracia|lo siento [mucho]|lo sentimos [mucho]|perdon|que (pena|lastima)|una pena|una lastima|que lo (paseis|pasen|paseis) [muy] (bien|genial)|pasadlo [muy] bien|otra vez sera|la proxima|(ese dia|ese fin de semana|esa fecha) (ya)? tenemos (planes|otro compromiso)|(ese dia|ese fin de semana|esa fecha) [ya] (tenemos (planes|otro compromiso)|tengo (planes|otro compromiso)|estamos (de viaje|fuera|ocupados)|estoy (de viaje|fuera|ocupado|ocupada))|(estamos|estoy) (de viaje|fuera|de vacaciones)|esta vez
 hi: hola|buenas|buenos dias|buenas (tardes|noches)|querido|querida|queridos|estimado|estimada|hey
 bye: un abrazo|abrazos|besos|un beso|saludos|un saludo|cordialmente|atentamente|muchos besos
@@ -125,17 +138,20 @@ total: (seremos|somos|vamos|iremos|seriamos) [los|las] # [personas]|# personas [
 adults: # (adulto|adultos|mayores|adulta|adultas)
 child: [nuestros|nuestras|mis|los] # (nino|nina|ninos|ninas|hijo|hija|hijos|hijas|peques|menor|menores)
 plus: +#|mas #
+cond: si|salvo|excepto|solo|solamente|a menos|siempre que|depende|cuando|hasta
+doubt: no|nunca|jamas|ninguno|ninguna|nadie|sin|broma|ojala|espero|esperamos|intentare|intentaremos|podria|podriamos|deberia|probablemente|seguramente|o|ni|queria|queriamos|pensaba|dijo|casi|habria|hubiera|hubiese|ahora|al final|mejor
 
 [it]
 numbers: un|una|uno=1 due=2 tre=3 quattro=4 cinque=5 sei=6 sette=7 otto=8 nove=9 dieci=10
-yes: sii|si$|certo|certamente|certo che (sii|si)|volentieri|molto volentieri|con [molto] piacere|assolutamente (sii|si)|sicuramente|naturalmente|ovviamente
-yes1: [sii] (vengo|verro|ci saro|ci sono|partecipo|partecipero|posso venire|ci vengo|saro presente|saro dei vostri) [volentieri|con [molto] piacere|sicuramente|di sicuro]|(conta|contate) su di me|contaci|non manchero|non me lo perdo [per niente al mondo]|accetto [con piacere|volentieri]|confermo [la mia presenza]
+yes: sii|si$|certo|certamente|certo che (sii|si)|volentieri|molto volentieri|con [molto] piacere|assolutamente (sii|si)|sicuramente|naturalmente|ovviamente|contaci
+yes1: [sii] (vengo|verro|ci saro|ci sono|partecipo|partecipero|posso venire|ci vengo|saro presente|saro dei vostri) [volentieri|con [molto] piacere|sicuramente|di sicuro]|(conta|contate) su di me|non manchero|non me lo perdo [per niente al mondo]|accetto [con piacere|volentieri]|confermo [la mia presenza]
 yesw: (veniamo|verremo|ci saremo|ci siamo|partecipiamo|parteciperemo|possiamo venire|saremo presenti|saremo dei vostri) [tutti] [volentieri|con [molto] piacere|sicuramente|di sicuro]|(conta|contate) su di noi|contateci|non mancheremo|accettiamo [con piacere|volentieri]|confermiamo [la nostra presenza]
-wish: (mi|ci) (piacerebbe|sarebbe piaciuto) [molto|tanto] [venire|esserci|partecipare]
+wish: (mi|ci) (piacerebbe|sarebbe piaciuto) [molto|tanto] [venire|esserci|partecipare]|(mi|ci) sarebbe piaciuto [molto|tanto|davvero] [venire|esserci|partecipare]
 ok: ok|okay|va bene|perfetto|daccordo|bene
 no: no$|no grazie|[io] non (posso|potro|possiamo|potremo|riesco [a]|riusciamo [a]|riusciro [a]|riusciremo [a]) [venire|esserci|partecipare]|non (vengo|verro|veniamo|verremo|ci saro|ci saremo|ci sono|ci siamo)|impossibile [per (me|noi)]|(devo|dobbiamo) (declinare|disdire|rinunciare|annullare)|stavolta passo
 maybe: forse|magari|non (lo so|so|sappiamo|lo sappiamo) ancora|ancora non (lo so|so|lo sappiamo)|non sono (sicuro|sicura) [ancora]|non (lo so|lo sappiamo)|(ti|vi) (faccio sapere|faro sapere|facciamo sapere|faremo sapere|confermo|confermero|dico|diro) [la settimana prossima|presto|piu avanti]
 fill: grazie|grazie mille|mille grazie|molte grazie|tante grazie|[per] linvito|per (il tuo|il vostro) invito|per (avermi|averci) (invitato|invitata|invitati)|che (bello|bella idea|bella notizia)|bellissimo|fantastico|ottimo|(non vedo|non vediamo) lora|ci vediamo [li|la|presto|(lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)]|a (presto|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)|buon compleanno|[tanti] auguri|congratulazioni|complimenti|per favore
+away: (abbiamo|ho) gia [un] (impegno|altri impegni|impegni|altro impegno)|(quel (giorno|fine settimana|weekend)) (siamo (via|in viaggio|fuori|impegnati|in vacanza)|sono (via|in viaggio|fuori|impegnato|impegnata|in vacanza))|(siamo|sono) (via|in viaggio|in vacanza)
 regret: purtroppo|mi dispiace [molto|tanto]|ci dispiace [molto|tanto]|scusa|scusate|scusami|[che] peccato|buon divertimento|divertitevi|buona festa|(abbiamo|ho) gia [un] (impegno|altri impegni|impegni|altro impegno)|(quel (giorno|fine settimana|weekend)) (siamo (via|in viaggio|fuori|impegnati|in vacanza)|sono (via|in viaggio|fuori|impegnato|impegnata|in vacanza))|(siamo|sono) (via|in viaggio|in vacanza)|sara per la prossima [volta]|alla prossima|stavolta|questa volta
 hi: ciao|salve|buongiorno|buonasera|caro|cara|cari|gentile|hey
 bye: un abbraccio|abbracci|baci|un bacio|un saluto|saluti|cordiali saluti|cordialmente|un caro saluto|tanti saluti
@@ -151,17 +167,20 @@ total: (saremo|siamo|veniamo|verremo|ci saremo) [in|tutti e] # [persone]|# perso
 adults: # (adulto|adulti|grandi|adulta)
 child: [i nostri|i miei|nostri|i] # (bambino|bambina|bambini|bambine|figlio|figlia|figli|figlie|bimbi|bimbo)
 plus: +#|piu #
+cond: se|salvo|tranne|solo|soltanto|a meno|purche|dipende|quando|finche
+doubt: non|no|mai|nessuno|senza|scherzo|scherzavo|spero|speriamo|provo|provero|proveremo|potrei|potremmo|dovrei|probabilmente|o|oppure|ne|volevo|volevamo|pensavo|detto|quasi|avrei|avremmo|sarei|saremmo|ora|alla fine|invece|piuttosto
 
 [pt]
 numbers: um|uma=1 dois|duas=2 tres=3 quatro=4 cinco=5 seis=6 sete=7 oito=8 nove=9 dez=10
 yes: sim|claro|claro que sim|com certeza|com [todo|muito] (prazer|gosto)|com o maior prazer|certamente|sem duvida|obvio
 yes1: [sim] [eu] (vou|irei|estarei la|estou la|la estarei|vou estar la|posso ir|vou comparecer|estarei presente) [sim|com [muito|todo] (prazer|gosto)|com certeza]|(conta|conte|contem|podes contar|pode contar|podem contar) comigo|nao perco [por nada]|nao falto|aceito [com [muito|todo] (prazer|gosto)]|confirmo [a minha] presenca
 yesw: [sim] [nos] (vamos|iremos|estaremos la|la estaremos|vamos estar la|podemos ir|estaremos presentes) [todos|todas] [sim|com [muito|todo] (prazer|gosto)|com certeza]|(conta|conte|contem|podes contar|pode contar|podem contar) (connosco|conosco)|nao perdemos [por nada]|nao faltaremos|aceitamos [com [muito|todo] (prazer|gosto)]|confirmamos [a nossa] presenca
-wish: (adorava|adoraria|gostava [muito] de|gostaria [muito] de|adoravamos|adorariamos|gostavamos [muito] de|gostariamos [muito] de|queria [muito]) (ir|estar presente|estar la|comparecer)
+wish: (adorava|adoraria|gostava [muito] de|gostaria [muito] de|adoravamos|adorariamos|gostavamos [muito] de|gostariamos [muito] de|queria [muito]) (ir|estar presente|estar la|comparecer)|(adorava|adoraria|gostava|gostaria) [muito] [de] ter (ido|estado la)
 ok: ok|combinado|perfeito|esta bem|tudo bem|beleza|otimo
 no: nao$|nao (obrigado|obrigada)|[eu] nao (posso|poderei|podemos|poderemos|consigo|conseguimos|vou (conseguir|poder)|vamos (conseguir|poder)|conseguirei|conseguiremos) [ir|estar presente|estar la|comparecer]|nao (vou|vamos|irei|iremos)$|impossivel [para (mim|nos)]|(tenho|temos) (de|que) (cancelar|recusar|declinar)|nao vai dar|desta vez nao [vai dar]|nao da
 maybe: talvez|se calhar|(ainda|por enquanto) nao (sei|sabemos)|nao (sei|sabemos) [ainda]|nao tenho a certeza [ainda]|(depois|mais tarde) (digo|confirmo|aviso)|(confirmo|digo|aviso) (depois|mais tarde|na proxima semana|em breve)|(eu)? aviso
 fill: obrigado|obrigada|muito (obrigado|obrigada)|muito obrigados|obrigadao|[pelo] (convite|vosso convite|teu convite|seu convite)|pelo (convite|vosso convite|teu convite|seu convite)|por (me|nos) (convidar|convidares|convidarem)|que (bom|bem|alegria|fixe|legal|ideia gira)|que boa ideia|fantastico|excelente|maravilha|la nos vemos|vemo nos la|ate (la|breve|logo|ja|sabado|domingo|sexta|segunda|terca|quarta|quinta)|(estou|estamos) (ansioso|ansiosa|ansiosos|ansiosas) [por isso]|parabens|feliz aniversario|por favor
+away: [ja] (temos|tenho) (planos|compromisso|outro compromisso|outros planos) [para esse dia|nesse dia]|(nesse|esse) (fim de semana|dia) (estamos|estou) (fora|de viagem|de ferias|ocupado|ocupada|ocupados)|(estamos|estou) (fora|de viagem|de ferias)
 regret: infelizmente|desculpa|desculpe|desculpem|lamento [muito]|lamentamos [muito]|[que] pena|tenho [muita] pena|divirtam se|boa festa|[ja] (temos|tenho) (planos|compromisso|outro compromisso|outros planos) [para esse dia|nesse dia]|(nesse|esse) (fim de semana|dia) (estamos|estou) (fora|de viagem|de ferias|ocupado|ocupada|ocupados)|(estamos|estou) (fora|de viagem|de ferias)|fica para a proxima|desta vez
 hi: ola|oi|bom dia|boa (tarde|noite)|caro|cara|caros|querido|querida|queridos|hey
 bye: beijinhos|beijos|um beijo|um beijinho|abraco|abracos|um abraco|cumprimentos|melhores cumprimentos|com os melhores cumprimentos|atenciosamente|bjs
@@ -178,17 +197,20 @@ total: (seremos|somos|vamos|iremos|vamos ser) [os|as|em] # [pessoas]|# pessoas [
 adults: # (adulto|adultos|adulta|adultas)
 child: [os nossos|as nossas|os meus|os] # (crianca|criancas|filho|filha|filhos|filhas|miudo|miudos|menor|menores)
 plus: +#|mais #
+cond: se|salvo|exceto|so|apenas|somente|a menos|desde que|depende|quando|ate
+doubt: nao|nunca|jamais|nenhum|nenhuma|ninguem|sem|brincadeira|espero|esperamos|tento|tentar|tentaremos|podia|poderia|deveria|provavelmente|ou|nem|queria|queriamos|pensei|disse|quase|teria|teriamos|agora|afinal|em vez
 
 [nl]
 numbers: een|1tje=1 twee|tweeen|tweetjes=2 drie|drieen=3 vier|vieren=4 vijf|vijven=5 zes|zessen=6 zeven=7 acht=8 negen=9 tien=10
 yes: ja|jazeker|jawel|zeker|zeker weten|natuurlijk|tuurlijk|graag|heel graag|met [veel] plezier|absoluut|uiteraard|ja graag|ja hoor
 yes1: [ja] ik kom [heel] [graag|zeker|natuurlijk]|kom [heel] graag|[ik] ben [er zeker|zeker|natuurlijk] (erbij|er bij|van de partij)|ik ben er [bij|zeker bij]|ik kan komen|ik zal er zijn|reken (maar|er maar)? op mij|reken [maar] op mij|(dat|dit) wil ik niet missen|ik zeg ja
 yesw: [ja] (wij|we) komen [allemaal|allebei|heel] [graag|zeker|natuurlijk]|komen [heel] graag|zijn [er zeker|zeker|natuurlijk|allebei|allemaal] (erbij|er bij)|(wij|we) zijn [er zeker|zeker|natuurlijk|allemaal] (erbij|er bij|van de partij)|(wij|we) zijn er [bij|zeker bij]|(wij|we) kunnen komen|(wij|we) zullen er zijn|reken [maar] op ons|(dat|dit) willen we niet missen
-wish: (ik|wij|we) (zou|zouden) [heel|zo] graag (komen|erbij zijn|gekomen zijn)|(ik was|we waren|wij waren) [heel|zo] graag (gekomen|erbij geweest)
+wish: (ik|wij|we) (zou|zouden) [heel|zo] graag (komen|erbij zijn|gekomen zijn)|(ik was|we waren|wij waren) [heel|zo] graag (gekomen|erbij geweest)|(ik was|we waren|wij waren|was|waren) [heel|zo] graag (gekomen|erbij geweest)
 ok: ok|oke|prima|goed|is goed|top|akkoord|perfect
 no: nee$|nee bedankt|nee dank je|nee sorry|nee helaas|[nee] helaas niet|(ik|wij|we) (kan|kunnen) [helaas|dan helaas|echt] niet [komen|erbij zijn]|(kan|kunnen) (ik|we|wij) [helaas] [er] niet (komen|bij zijn|erbij zijn)|(kan|kunnen) [helaas] niet [komen|erbij zijn]|(ik|wij|we) (kom|komen) [helaas] niet|(ik ben|wij zijn|we zijn) er [helaas] niet [bij]|(ik|wij|we) (moet|moeten) [helaas] (afzeggen|afslaan|overslaan)|(het|dat) (gaat|lukt) (mij|me|ons) [helaas] niet [lukken]|deze keer sla ik over|(ik sla|we slaan) [deze keer] over
 maybe: misschien|wellicht|(ik|wij|we) (weet|weten) [het] nog niet [zeker]|(weet|weten) [het] nog niet|(ik|wij|we) (weet|weten) het niet [zeker]|(ik|wij|we) (laat|laten) het [je|jullie] [nog|volgende week|snel|later] weten|nog niet zeker|onder voorbehoud
 fill: bedankt|dank je [wel]|dankjewel|dank jullie wel|dank u [wel]|heel erg bedankt|hartelijk (dank|bedankt)|[voor] de [leuke|lieve] uitnodiging|voor (je|jullie|uw) [leuke|lieve] uitnodiging|leuk|wat (leuk|fijn|gezellig)|gezellig|super|geweldig|heel leuk|(ik heb|we hebben|heb) er [veel|nu al] zin in|zin in|veel zin in|tot (dan|snel|zaterdag|zondag|vrijdag|maandag|dinsdag|woensdag|donderdag)|gefeliciteerd|van harte [gefeliciteerd]|alsjeblieft|graag gedaan
+away: (we hebben|wij hebben|ik heb) [dan] [al] (plannen|andere plannen|iets anders|al plannen|al iets)|(dat|dit) weekend (zijn we|ben ik) [helaas] (weg|op vakantie|op reis|er niet)|(die|dan) (dag|zijn we|ben ik) (weg|op vakantie|op reis)|(we zijn|ik ben) (weg|op vakantie|op reis)
 regret: helaas|jammer|wat jammer|heel jammer|sorry|het spijt (me|mij|ons)|veel plezier|[maak er] een (leuk|mooi) feest [van]|(we hebben|wij hebben|ik heb) [dan] [al] (plannen|andere plannen|iets anders|al plannen|al iets)|(dat|dit) weekend (zijn we|ben ik) [helaas] (weg|op vakantie|op reis|er niet)|(die|dan) (dag|zijn we|ben ik) (weg|op vakantie|op reis)|(we zijn|ik ben) (weg|op vakantie|op reis)|volgende keer|een andere keer|deze keer
 hi: hallo|hoi|hey|hi|dag|beste|lieve|goedemorgen|goedemiddag|goedenavond|he
 bye: groetjes|groeten|gr|groet|met vriendelijke groet|vriendelijke groet|liefs|veel liefs|kusjes|kus|hartelijke groet|warme groet|doei
@@ -204,17 +226,20 @@ total: (we|wij) (zijn|komen) met [zn|zijn|ons] # [personen|man]|met [zn|zijn|ons
 adults: # (volwassene|volwassenen|groten)
 child: [onze|de|mijn] # (kind|kinderen|kids|kleintjes)
 plus: +#|plus #
+cond: als|tenzij|behalve|alleen|pas|totdat|mits|hangt ervan af|indien|wanneer|zolang
+doubt: niet|nee|geen|nooit|niemand|zonder|grapje|hopelijk|hoop|hopen|probeer|proberen|zou|zouden|kon|konden|wilde|wilden|moest|waarschijnlijk|of|noch|dacht|zei|bijna|was|waren|had|hadden|nu|toch|eigenlijk|liever|in gedachten
 
 [pl]
 numbers: jeden|jedna|jednym|jedno|jednego=1 dwa|dwoje|dwie|dwojka|dwojke|dwojgiem|dwoch=2 trzy|troje|trojka|trojke|trojgiem|trzech=3 cztery|czworo|czworka|czworke|czworgiem|czterech=4 piec|piecioro|piatke|piatka|pieciu=5 szesc|szescioro|szostke|szesciu=6 siedem|siedmioro=7 osiem|osmioro=8 dziewiec=9 dziesiec=10
 yes: tak|jasne|oczywiscie|pewnie|z [wielka|mila] (przyjemnoscia|checia)|chetnie|bardzo chetnie|na pewno|no pewnie
 yes1: [tak] [chetnie|z przyjemnoscia|na pewno] (bede|przyjde|przyjade|wpadne|przybede) [na pewno|chetnie|z przyjemnoscia]|moge przyjsc|mozesz na mnie liczyc|mozecie na mnie liczyc|liczcie na mnie|licz na mnie|potwierdzam [obecnosc|przybycie]
 yesw: [tak] [chetnie|z przyjemnoscia|na pewno] (bedziemy|przyjdziemy|przyjedziemy|wpadniemy|przybedziemy) [wszyscy|na pewno|chetnie|z przyjemnoscia]|mozemy przyjsc|(mozesz|mozecie) na nas liczyc|liczcie na nas|licz na nas|potwierdzamy [obecnosc|przybycie]
-wish: [bardzo] (chetnie|chcialbym|chcialabym|chcielibysmy) [bym|bysmy] (przyszla|przyszedl|przyszlabym|przyszedlbym|przyjsc|przyszli)|chetnie (przyszlabym|przyszedlbym|przyszlibysmy)
+wish: [bardzo] (chetnie|chcialbym|chcialabym|chcielibysmy) [bym|bysmy] (przyszla|przyszedl|przyszlabym|przyszedlbym|przyjsc|przyszli)|chetnie (przyszlabym|przyszedlbym|przyszlibysmy)|chetnie (bym|bysmy) (przyszla|przyszedl|przyszli)
 ok: ok|okej|dobrze|super|w porzadku|spoko|fajnie
 no: nie$|nie dziekuje|niestety nie|[niestety] nie (moge|mozemy|bede mogl|bede mogla|bedziemy mogli) [przyjsc|byc|przyjechac]|[niestety] nie (przyjde|przyjdziemy|bede|bedziemy|bedzie mnie|bedzie nas)|nie (dam|damy) rady [przyjsc|przyjechac]|(musze|musimy) (odmowic|odwolac|zrezygnowac)|tym razem (nie|odpuszczam|odpuszczamy)|nie uda (mi|nam) sie [przyjsc]
 maybe: moze|byc moze|(jeszcze) nie (wiem|wiemy)|nie (wiem|wiemy) [jeszcze]|nie jestem (pewien|pewna)|(dam|damy) znac [pozniej|wkrotce]|potwierdze [w przyszlym tygodniu|pozniej|wkrotce]|potwierdzimy [w przyszlym tygodniu|pozniej]
 fill: dziekuje|dziekujemy|dzieki|[bardzo|serdecznie] (dziekuje|dziekujemy) [bardzo] [za (zaproszenie|mile zaproszenie|pamiec)]|dzieki [wielkie] za zaproszenie|wielkie dzieki|za zaproszenie|swietnie|wspaniale|ale (fajnie|super)|swietny pomysl|(nie moge|nie mozemy) sie doczekac|do (zobaczenia|soboty|niedzieli|piatku|poniedzialku|wtorku|srody|czwartku)|ciesze sie|cieszymy sie|wszystkiego najlepszego|gratulacje|sto lat|prosze
+away: (mam|mamy) [juz] [inne] plany [na ten dzien]|w (ten|tamten) weekend (wyjezdzamy|wyjezdzam|nas nie ma|mnie nie ma)|(jestesmy|jestem) [wtedy] (w podrozy|na wakacjach|na urlopie)
 regret: niestety|przepraszam|przepraszamy|szkoda|[bardzo] przykro (mi|nam)|przykro mi|(bawcie sie|bawcie|milej zabawy) [dobrze]|milej zabawy|udanej (zabawy|imprezy)|(mam|mamy) [juz] [inne] plany [na ten dzien]|w (ten|tamten) weekend (wyjezdzamy|wyjezdzam|nas nie ma|mnie nie ma)|(jestesmy|jestem) (wtedy)? (w podrozy|na wakacjach|na urlopie)|nastepnym razem|innym razem|tym razem
 hi: czesc|hej|witam|witaj|witajcie|dzien dobry|dobry wieczor|kochani|kochana|kochany|drogi|droga|drodzy|siema
 bye: pozdrawiam|pozdrawiamy|pozdrowienia|serdecznie pozdrawiam|usciski|buziaki|caluje|calusy|z powazaniem|pa
@@ -230,17 +255,20 @@ total: (bedziemy|przyjdziemy|jestesmy|bedzie nas) [w|we] # [osoby|osob]|(w|we) #
 adults: # (dorosly|dorosla|dorosli|doroslych|dorosle)
 child: # (dziecko|dziecka|dzieci|dzieckiem|dziecmi|maluchy)
 plus: +#|plus #
+cond: jesli|jezeli|jak|chyba ze|oprocz|tylko|dopiero|o ile|zalezy|gdy|dopoki
+doubt: nie|nigdy|nikt|bez|zart|zartuje|zartowalem|mam nadzieje|sprobuje|sprobujemy|moglbym|moglabym|moglibysmy|powinnam|powinienem|prawdopodobnie|raczej|albo|lub|ani|chcialam|chcialem|chcielismy|myslalam|myslalem|prawie|bym|by|bysmy|teraz|jednak nie|zamiast
 
 [sv]
 numbers: en|ett=1 tva=2 tre=3 fyra=4 fem=5 sex=6 sju=7 atta=8 nio=9 tio=10
-yes: ja|javisst|absolut|sjalvklart|garna|mycket garna|visst|naturligtvis|ja tack|jajamensan|givetvis|med noje|jadå
-yes1: [ja] jag kommer [mycket] [garna|sjalvklart|absolut|definitivt]|kommer [mycket] [garna]|jag (ar med|ar dar|kan komma|dyker upp|tackar ja)|(rakna|du kan rakna|ni kan rakna) med mig|(det|detta) vill jag inte missa
+yes: ja|javisst|absolut|sjalvklart|garna|mycket garna|visst|naturligtvis|ja tack|jajamensan|givetvis|med noje|jadå|kommer [mycket] [garna]
+yes1: [ja] jag kommer [mycket] [garna|sjalvklart|absolut|definitivt]|jag (ar med|ar dar|kan komma|dyker upp|tackar ja)|(rakna|du kan rakna|ni kan rakna) med mig|(det|detta) vill jag inte missa
 yesw: [ja] vi kommer [alla|bada] [mycket] [garna|sjalvklart|absolut|definitivt]|vi (ar [alla|sjalvklart] med|ar dar|kan komma|dyker upp|tackar ja)|(rakna|du kan rakna|ni kan rakna) med oss|(det|detta) vill vi inte missa
-wish: (jag|vi) skulle [sa|valdigt] (garna|gärna) [vilja] (komma|kommit|vara med|velat komma)|(jag|vi) (hade|skulle) [sa|valdigt] garna [velat] (kommit|komma|varit med)
+wish: (jag|vi) skulle [sa|valdigt] (garna|gärna) [vilja] (komma|kommit|vara med|velat komma)|(jag|vi) (hade|skulle) [sa|valdigt] garna [velat] (kommit|komma|varit med)|(jag|vi) (hade|skulle) [sa|valdigt] garna (kommit|varit med|velat komma)|hade [sa|valdigt] garna (kommit|varit med)
 ok: ok|okej|bra|perfekt|toppen|okey
 no: nej$|nej tack|nej tyvarr|[tyvarr|men] (kan jag|kan vi|jag kan|vi kan) [tyvarr] inte [komma|vara med|narvara]|kan [tyvarr] inte [komma|vara med]|(jag|vi) kommer [tyvarr] inte|(jag|vi) (maste|far) [tyvarr] tacka nej|(jag|vi) tackar nej|det gar [tyvarr] inte [for (mig|oss)]|(jag|vi) star over [den har gangen]|vi maste stalla in|jag maste stalla in|tyvarr inte
 maybe: kanske|(jag|vi)? vet inte [an|annu]|(jag|vi) vet inte [an|annu]|vet (inte an|inte annu|ej)|osaker|(jag|vi) ar inte sakra [an]|(jag|vi) (hor av (mig|oss)|aterkommer|bekraftar) [nasta vecka|senare|snart]
 fill: tack|tack [sa mycket]|stort tack|tusen tack|[tack] for [den fina] (inbjudan|inbjudningen)|for att (jag|vi) far komma|vad (roligt|kul|trevligt)|kul|roligt|harligt|trevligt|jattekul|det (blir|later) (kul|roligt|trevligt|bra|harligt)|(jag|vi) ser fram emot (det|att traffa er)|ser fram emot (det|att traffa er)|vi ses [da|pa (lordag|sondag|fredag|mandag|tisdag|onsdag|torsdag)]|grattis [pa fodelsedagen]|gratulerar|snalla
+away: (vi|jag) har [redan] [andra] planer|(vi|jag) ar (bortresta|bortrest|upptagna|upptagen|pa semester|bortresta den (helgen|dagen)|bortrest den (helgen|dagen))|(jag|vi) (jobbar|maste jobba) [da|den dagen]
 regret: tyvarr|forlat|ledsen|vad (synd|trakigt)|synd|trakigt|(jag|vi) ar ledsna|ha (sa kul|det sa roligt|det sa kul|en bra fest|en trevlig fest)|(vi|jag) (har) [redan] [andra] planer|(vi|jag) ar (bortresta|bortrest|upptagna|upptagen|pa semester|bortresta den (helgen|dagen)|bortrest den (helgen|dagen))|(jag|vi) (jobbar|maste jobba) [da|den dagen]|nasta gang|en annan gang|den har gangen
 hi: hej|hejsan|tjena|hallå|tja|kara|god (morgon|kvall)|hej hej|hejhej
 bye: halsningar|manga halsningar|vanliga halsningar|med vanliga halsningar|kram|kramar|mvh|puss|basta halsningar|ha det bra|varma halsningar
@@ -256,6 +284,8 @@ total: vi (blir|ar|kommer) [alla] # [personer|st|stycken]|# (personer|st|stycken
 adults: # (vuxen|vuxna)
 child: [vara|mina|de] # (barn|ungar|smabarn)
 plus: +#|plus #
+cond: om|forutom|bara|endast|forst|tills|sa lange|beror pa|nar|utom|savida
+doubt: inte|ej|nej|aldrig|ingen|inget|inga|utan|istallet|skojar|skamtar|hoppas|forsoker|forsoka|kunde|borde|skulle|troligen|formodligen|nog|eller|varken|ville|trodde|sa att|nastan|hade|nu|egentligen|hellre|i tanken
 
 [tr]
 numbers: bir=1 iki=2 uc=3 dort=4 bes=5 alti=6 yedi=7 sekiz=8 dokuz=9 on=10
@@ -267,6 +297,7 @@ ok: tamam|olur|peki|ok|super
 no: hayir$|hayir tesekkurler|hayir maalesef|[maalesef] (gelemiyorum|gelemiyoruz|gelemem|gelemeyiz|gelemeyecegim|gelemeyecegiz|katilamiyorum|katilamiyoruz|katilamayacagim|katilamayacagiz|gelmiyorum|gelmiyoruz)|(benim|bizim) icin mumkun degil|mumkun degil|iptal etmek zorundayim|iptal etmek zorundayiz
 maybe: belki|(henuz|daha) (bilmiyorum|bilmiyoruz|belli degil|emin degilim)|bilmiyorum|emin degilim|(sonra)? (haber veririm|haber verecegim|haber veririz|haber verecegiz)|haftaya (kesinlestiririm|haber veririm)
 fill: tesekkurler|tesekkur ederim|tesekkur ederiz|cok (tesekkurler|tesekkur ederim|tesekkur ederiz)|cok sagol|sagol|sagolun|davet icin|davetiniz icin|davetin icin|(davet|davetiniz|davetin) icin [cok] (tesekkurler|tesekkur ederim|tesekkur ederiz)|harika|ne guzel|cok guzel|cok (sevindim|sevindik)|sabirsizlaniyorum|sabirsizlaniyoruz|gorusuruz|orada gorusuruz|gorusmek uzere|(dogum gunun|dogum gununuz) kutlu olsun|tebrikler|lutfen
+away: (o gun|o hafta sonu) (sehir disindayiz|sehir disindayim|baska planimiz var|baska planim var|musait degiliz|musait degilim)|(baska planimiz|baska planim) var
 regret: maalesef|ne yazik ki|ne yazik|yazik|uzgunum|uzgunuz|cok uzgunum|kusura bakma|kusura bakmayin|iyi eglenceler|(o gun|o hafta sonu) (sehir disindayiz|sehir disindayim|baska planimiz var|baska planim var|musait degiliz|musait degilim)|(baska planimiz|baska planim) var|bir dahaki sefere|bu sefer
 hi: merhaba|merhabalar|selam|selamlar|sevgili|iyi (gunler|aksamlar)|gunaydin
 bye: sevgiler|selamlar|saygilar|saygilarimla|sevgilerimle|opuyorum|optum|gorusmek uzere|hoscakal|hoscakalin
@@ -284,3 +315,5 @@ adults: # (yetiskin|yetiskiniz|buyuk)
 child: # (cocuk|cocugumuz|cocugum)
 with+child: # (cocukla|cocugumla|cocugumuzla)
 plus: +#|arti #
+cond: eger|yoksa|haric|sadece|yalnizca|kadar|bagli|sartiyla|ancak
+doubt: degil|hayir|yok|hic|asla|kimse|olmadan|saka|saka yapiyorum|umarim|insallah|calisirim|calisacagim|calisacagiz|muhtemelen|galiba|herhalde|veya|ya da|ne|isterdim|isterdik|istiyordum|sanmistim|dedi|neredeyse|simdi|aslinda|yerine|mu|mi|mumkun

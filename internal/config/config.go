@@ -141,10 +141,14 @@ func loadReplies() (RepliesConfig, error) {
 		ModelName:     strings.TrimSpace(getEnv("REPLY_MODEL_NAME", "")),
 		ModelKey:      getEnv("REPLY_MODEL_KEY", ""),
 	}
-	if c.Address == "" {
-		return RepliesConfig{}, nil
-	}
 	var err error
+	if c.KeepDays, err = strconv.Atoi(getEnv("REPLY_KEEP_DAYS", "14")); err != nil || c.KeepDays < 1 || c.KeepDays > 365 {
+		return c, fmt.Errorf("invalid REPLY_KEEP_DAYS: must be a number from 1 to 365")
+	}
+	if c.Address == "" {
+		// Replies that came while it was on are still erased in time.
+		return RepliesConfig{KeepDays: c.KeepDays}, nil
+	}
 	if c.IMAPHost == "" || c.IMAPUsername == "" || c.IMAPPassword == "" {
 		return c, fmt.Errorf("REPLY_ADDRESS needs a mailbox: set IMAP_HOST, IMAP_USERNAME and IMAP_PASSWORD")
 	}
@@ -153,9 +157,6 @@ func loadReplies() (RepliesConfig, error) {
 	}
 	if c.CheckEvery, err = time.ParseDuration(getEnv("REPLY_CHECK_EVERY", "1m")); err != nil || c.CheckEvery < 10*time.Second || c.CheckEvery > 24*time.Hour {
 		return c, fmt.Errorf("invalid REPLY_CHECK_EVERY: must be a time from 10s to 24h, such as 1m")
-	}
-	if c.KeepDays, err = strconv.Atoi(getEnv("REPLY_KEEP_DAYS", "14")); err != nil || c.KeepDays < 1 || c.KeepDays > 365 {
-		return c, fmt.Errorf("invalid REPLY_KEEP_DAYS: must be a number from 1 to 365")
 	}
 	return c, nil
 }

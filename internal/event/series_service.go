@@ -88,7 +88,7 @@ func (s *SeriesService) CreateSeries(ctx context.Context, organizerID string, re
 	if req.NamedGuestsEnabled != nil {
 		namedGuestsEnabled = *req.NamedGuestsEnabled
 	}
-	emailReplies := RepliesOff
+	emailReplies := false
 	if req.EmailReplies != nil {
 		if err := checkReplies(*req.EmailReplies, s.eventService.repliesEnabled); err != nil {
 			return nil, err
@@ -129,7 +129,6 @@ func (s *SeriesService) CreateSeries(ctx context.Context, organizerID string, re
 		ChildCountEnabled:       childCountEnabled,
 		NamedGuestsEnabled:      namedGuestsEnabled,
 		EmailReplies:            emailReplies,
-		ReplyQuestion:           req.ReplyQuestion != nil && *req.ReplyQuestion,
 		RSVPDeadlineOffsetHours: req.RSVPDeadlineOffsetHours,
 		MaxCapacity:             req.MaxCapacity,
 	}
@@ -347,9 +346,6 @@ func (s *SeriesService) UpdateSeries(ctx context.Context, seriesID, organizerID 
 		}
 		series.EmailReplies = *req.EmailReplies
 	}
-	if req.ReplyQuestion != nil {
-		series.ReplyQuestion = *req.ReplyQuestion
-	}
 	if req.RSVPDeadlineOffsetHours != nil {
 		series.RSVPDeadlineOffsetHours = req.RSVPDeadlineOffsetHours
 	}
@@ -399,7 +395,6 @@ func (s *SeriesService) updateFutureOccurrences(ctx context.Context, series *Eve
 		ev.ChildCountEnabled = series.ChildCountEnabled
 		ev.NamedGuestsEnabled = series.NamedGuestsEnabled
 		ev.EmailReplies = series.EmailReplies
-		ev.ReplyQuestion = series.ReplyQuestion
 		ev.MaxCapacity = series.MaxCapacity
 		ev.WaitlistEnabled = series.MaxCapacity != nil
 
@@ -556,7 +551,6 @@ func (s *SeriesService) buildOccurrenceFromSeries(series *EventSeries, eventDate
 		ChildCountEnabled:  series.ChildCountEnabled,
 		NamedGuestsEnabled: series.NamedGuestsEnabled,
 		EmailReplies:       series.EmailReplies,
-		ReplyQuestion:      series.ReplyQuestion,
 		RSVPDeadline:       rsvpDeadline,
 		MaxCapacity:        series.MaxCapacity,
 		WaitlistEnabled:    waitlistEnabled,

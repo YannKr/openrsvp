@@ -23,6 +23,7 @@ import (
 	"net/mail"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,6 +45,24 @@ type testMailbox struct {
 	user *imapmemserver.User
 	port int
 	tls  *tls.Config // trusts the server
+
+	arrived    time.Time    // when the next mails arrived, if not now
+	refuse     atomic.Int32 // so many loads of a mail fail
+	refuseBody atomic.Bool  // only headers can be loaded
+}
+
+// refusing is a session of a server that cannot give a mail at the moment.
+type refusing struct {
+	imapserver.Session
+	m *testMailbox
+}
+
+func (r refusing) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *imap.FetchOptions) error {
+	body := len(options.BodySection) > 0 && options.BodySection[0].Specifier == imap.PartSpecifierNone
+	if r.m.refuse.Load() > 0 && r.m.refuse.Add(-1) >= 0 || body && r.m.refuseBody.Load() {
+		return &imap.Error{Type: imap.StatusResponseTypeNo, Code: "UNAVAILABLE", Text: "try again later"}
+	}
+	return r.Session.Fetch(w, set, options)
 }
 
 func newTestMailbox(t *testing.T) *testMailbox {
@@ -65,7 +84,7 @@ func newTestMailbox(t *testing.T) *testMailbox {
 	backend.AddUser(m.user)
 	server := imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			return backend.NewSession(), nil, nil
+			return refusing{backend.NewSession(), m}, nil, nil
 		},
 		Caps:   imap.CapSet{imap.CapIMAP4rev1: {}, imap.CapUIDPlus: {}},
 		Logger: log.New(io.Discard, "", 0),
@@ -80,7 +99,11 @@ func newTestMailbox(t *testing.T) *testMailbox {
 
 func (m *testMailbox) deliver(raw string) {
 	m.t.Helper()
-	_, err := m.user.Append("INBOX", literal{strings.NewReader(raw), int64(len(raw))}, &imap.AppendOptions{Time: time.Now()})
+	arrived := m.arrived
+	if arrived.IsZero() {
+		arrived = time.Now()
+	}
+	_, err := m.user.Append("INBOX", literal{strings.NewReader(raw), int64(len(raw))}, &imap.AppendOptions{Time: arrived})
 	require.NoError(m.t, err)
 }
 
@@ -166,7 +189,7 @@ func setupReplies(t *testing.T, settings map[string]any, configure func(*config.
 	return e
 }
 
-func auto() map[string]any { return map[string]any{"emailReplies": "auto"} }
+func on() map[string]any { return map[string]any{"emailReplies": true} }
 
 // visit runs one visit to the mailbox.
 func (e *replyEnv) visit() {
@@ -245,7 +268,6 @@ func (e *replyEnv) reply(to sentMail, from, text string, headers ...string) {
 
 type overview struct {
 	Enabled bool
-	Model   string
 	Mailbox struct {
 		CheckedAt string
 		Failing   bool
@@ -255,16 +277,16 @@ type overview struct {
 		Attendee struct {
 			ID, Name, RSVPStatus, UpdatedAt string
 		}
-		Mails      []struct{ Text, Quoted, Sender string }
+		Mails      []struct{ Subject, Text, Quoted, Sender string }
 		Reasons    []string
-		Problem    string
-		Asked      string
-		Health     bool
-		Status     string
+		Clear      bool
 		Model      string
 		Suggestion map[string]any
 	}
-	Done []struct{ Status, Entered, Text, Name string }
+	Done []struct {
+		Status, Entered, Name string
+		Mail                  struct{ Text string }
+	}
 }
 
 func (e *replyEnv) overview() overview {
@@ -283,10 +305,14 @@ func (e *replyEnv) rsvp(address string) string {
 	return strings.TrimSpace(fmt.Sprintf("%s %d/%d %s", status, 1+plusOnes, children, diet))
 }
 
+// accept enters the suggestion of a card, after a change to it if there is one.
 func (e *replyEnv) accept(card int, change func(map[string]any)) *httptest.ResponseRecorder {
 	e.t.Helper()
 	open := e.overview().Open[card]
 	form := open.Suggestion
+	if form == nil {
+		form = map[string]any{}
+	}
 	form["attendeeUpdatedAt"] = open.Attendee.UpdatedAt
 	if change != nil {
 		change(form)
@@ -294,152 +320,358 @@ func (e *replyEnv) accept(card int, change func(map[string]any)) *httptest.Respo
 	return authedJSON(e.t, e.srv.http.Handler, e.session, http.MethodPost, "/api/v1/replies/event/"+e.ev.ID+"/"+open.ID+"/accept", form)
 }
 
-func TestClearReplyIsEnteredAndConfirmed(t *testing.T) {
-	e := setupReplies(t, auto(), nil)
+func (e *replyEnv) dismiss(card int) *httptest.ResponseRecorder {
+	e.t.Helper()
+	return authedJSON(e.t, e.srv.http.Handler, e.session, http.MethodPost, "/api/v1/replies/event/"+e.ev.ID+"/"+e.overview().Open[card].ID+"/dismiss", nil)
+}
+
+// suggested describes what the first card suggests, such as "attending 3".
+func (e *replyEnv) suggested() string {
+	e.t.Helper()
+	form := e.overview().Open[0].Suggestion
+	if form == nil {
+		return "nothing"
+	}
+	number := "?"
+	if n, ok := form["plusOnes"].(float64); ok {
+		number = fmt.Sprint(1 + int(n))
+	}
+	return strings.TrimSpace(fmt.Sprint(form["rsvpStatus"], " ", number))
+}
+
+// to returns the emails to one address out of the next n.
+func (e *replyEnv) to(address string, n int) (found []sentMail) {
+	e.t.Helper()
+	for _, m := range e.mails(n) {
+		if m.to == address {
+			found = append(found, m)
+		}
+	}
+	return found
+}
+
+func (e *replyEnv) scores() map[string]int {
+	e.t.Helper()
+	rows, err := e.db.QueryContext(context.Background(), "SELECT outcome, count FROM reply_scores")
+	require.NoError(e.t, err)
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var outcome string
+		var n int
+		require.NoError(e.t, rows.Scan(&outcome, &n))
+		out[outcome] = n
+	}
+	require.NoError(e.t, rows.Err())
+	return out
+}
+
+func TestNothingIsEnteredWithoutTheHost(t *testing.T) {
+	e := setupReplies(t, on(), nil)
 	invitation := e.invite("Anna Berg", "anna@example.com")
 	assert.Regexp(t, `^party\+[a-z2-7]{26}@example\.com$`, invitation.replyTo)
 	assert.Contains(t, invitation.text, "answer this email in your own words")
-	assert.Contains(t, invitation.text, "the host can read it too")
+	assert.Contains(t, invitation.text, "The host reads your answer")
 	assert.NotContains(t, invitation.text, "AI language model")
 	assert.Equal(t, "auto-generated", invitation.auto)
 
 	e.reply(invitation, "Anna Berg <anna@example.com>", "Yes, there will be 3 of us! See you there.")
-	assert.Equal(t, "attending 3/0", e.rsvp("anna@example.com"))
-	confirmation := e.mails(1)[0]
-	assert.Equal(t, "anna@example.com", confirmation.to)
-	assert.Contains(t, confirmation.text, "3 people")
-	assert.Contains(t, confirmation.text, "/r/")
-	assert.Equal(t, "<1@mail.example.org>", confirmation.inReplyTo)
-	assert.Equal(t, invitation.replyTo, confirmation.replyTo)
+	assert.Equal(t, "pending 1/0", e.rsvp("anna@example.com"))
+	got := e.mails(2)
+	for _, m := range got {
+		switch m.to {
+		case "host@example.com":
+			assert.Contains(t, m.text, "Yes, there will be 3 of us! See you there.")
+			assert.Empty(t, m.replyTo, "the host must not answer as the guest")
+		case "anna@example.com":
+			assert.Contains(t, m.subject, "Your message about")
+			assert.Contains(t, m.text, "The host reads it and enters your answer")
+			assert.Equal(t, "<1@mail.example.org>", m.inReplyTo)
+			assert.NotEqual(t, invitation.replyTo, m.replyTo, "an answer to this is no answer to the invitation")
+		}
+	}
 	view := e.overview()
 	assert.True(t, view.Enabled)
 	assert.NotEmpty(t, view.Mailbox.CheckedAt)
+	require.Len(t, view.Open, 1)
+	assert.True(t, view.Open[0].Clear, view.Open[0].Reasons)
+	assert.Equal(t, "attending 3", e.suggested())
+
+	// Somebody changed the RSVP since the host looked.
+	rr := e.accept(0, func(form map[string]any) { form["attendeeUpdatedAt"] = "2020-01-01T00:00:00Z" })
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	rr = e.accept(0, nil)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Contains(t, rr.Body.String(), `"rsvpStatus":"attending"`)
+	assert.Equal(t, "attending 3/0", e.rsvp("anna@example.com"))
+	confirmation := e.mails(1)[0]
+	assert.Equal(t, "anna@example.com", confirmation.to)
+	assert.Contains(t, confirmation.text, "the host entered")
+	assert.Contains(t, confirmation.text, "3 people")
+	assert.Contains(t, confirmation.text, "/r/")
+	view = e.overview()
 	assert.Empty(t, view.Open)
 	require.Len(t, view.Done, 1)
-	assert.Equal(t, "settled", view.Done[0].Status)
+	assert.Equal(t, "accepted", view.Done[0].Status)
 	assert.Equal(t, "Attending, 3 people", view.Done[0].Entered)
-	assert.Equal(t, "Yes, there will be 3 of us! See you there.", view.Done[0].Text)
 
 	// The same mail again, as a server can deliver it twice.
 	e.sent--
 	e.reply(invitation, "anna@example.com", "Yes, there will be 3 of us! See you there.")
 	e.noMoreMails()
+	assert.NotContains(t, e.log.String(), `"level":"error"`)
 
-	// A change is entered too, and confirmed.
-	e.reply(confirmation, "anna@example.com", "Sorry, we can't make it.")
+	// A later answer goes to the host again. The guest hears of it when it is
+	// entered, and gets no second note.
+	e.reply(invitation, "anna@example.com", "Sorry, we can't make it.")
+	assert.Equal(t, "declined 1", e.suggested())
+	assert.False(t, e.overview().Open[0].Clear, "it turns a yes into a no")
+	assert.Equal(t, "attending 3/0", e.rsvp("anna@example.com"))
+	assert.Equal(t, "host@example.com", e.mails(1)[0].to)
+	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
 	assert.Equal(t, "declined 1/0", e.rsvp("anna@example.com"))
 	assert.Contains(t, e.mails(1)[0].text, "Can't make it")
-	assert.NotContains(t, e.log.String(), "error")
+	e.noMoreMails()
 }
 
-func TestHostAcceptsEachReply(t *testing.T) {
-	e := setupReplies(t, map[string]any{"emailReplies": "ask", "childCountEnabled": true, "namedGuestsEnabled": true}, nil)
+func TestHostCorrectsASuggestion(t *testing.T) {
+	e := setupReplies(t, map[string]any{"emailReplies": true, "childCountEnabled": true, "namedGuestsEnabled": true}, nil)
 	invitation := e.invite("Anna Berg", "anna@example.com")
 	e.reply(invitation, "anna@example.com", "Yes! 2 adults and 1 child.")
-	assert.Equal(t, "pending 1/0", e.rsvp("anna@example.com"))
-	toHost := e.mails(1)[0]
-	assert.Equal(t, "host@example.com", toHost.to)
-	assert.Contains(t, toHost.text, "Yes! 2 adults and 1 child.")
-	assert.Empty(t, toHost.replyTo, "the host must not answer as the guest")
-
-	view := e.overview()
-	require.Len(t, view.Open, 1)
-	assert.Equal(t, []string{"mode"}, view.Open[0].Reasons)
-	assert.EqualValues(t, "attending", view.Open[0].Suggestion["rsvpStatus"])
-	assert.EqualValues(t, 2, view.Open[0].Suggestion["plusOnes"])
-	assert.EqualValues(t, 1, view.Open[0].Suggestion["children"])
-
-	// Somebody else changed the RSVP since the host looked.
-	rr := e.accept(0, func(form map[string]any) { form["attendeeUpdatedAt"] = "2020-01-01T00:00:00Z" })
-	assert.Equal(t, http.StatusBadRequest, rr.Code)
-	rr = e.accept(0, func(form map[string]any) {
+	e.mails(2)
+	form := e.overview().Open[0].Suggestion
+	assert.EqualValues(t, 2, form["plusOnes"])
+	assert.EqualValues(t, 1, form["children"])
+	rr := e.accept(0, func(form map[string]any) {
 		form["people"].([]any)[1].(map[string]any)["name"] = "Ben <b>Berg</b>"
 	})
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, "attending 3/1", e.rsvp("anna@example.com"))
 	confirmation := e.mails(1)[0]
-	assert.Equal(t, "anna@example.com", confirmation.to)
-	assert.Contains(t, confirmation.text, "the host entered")
 	assert.Contains(t, confirmation.text, "Ben Berg")
 	assert.Contains(t, confirmation.text, "2 adults, 1 child")
-	assert.Empty(t, e.overview().Open)
+	assert.Equal(t, map[string]int{"completed": 1}, e.scores())
 
-	// A second click changes nothing.
-	assert.Equal(t, http.StatusBadRequest, authedJSON(t, e.srv.http.Handler, e.session, http.MethodPost, "/api/v1/replies/event/"+e.ev.ID+"/"+view.Open[0].ID+"/accept", view.Open[0].Suggestion).Code)
-	e.noMoreMails()
+	// How many of them are children is not said, so the host has to say it.
+	e.reply(e.invite("Bob", "bob@example.com"), "bob@example.com", "There will be 4 of us")
+	e.mails(2)
+	form = e.overview().Open[0].Suggestion
+	assert.EqualValues(t, 3, form["plusOnes"])
+	assert.Nil(t, form["children"])
+	noPeople := func(children any) func(map[string]any) {
+		return func(form map[string]any) { delete(form, "people"); form["children"] = children }
+	}
+	rr = e.accept(0, noPeople(nil))
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Contains(t, rr.Body.String(), "children")
+	require.Equal(t, http.StatusOK, e.accept(0, noPeople(2)).Code)
+	assert.Equal(t, "attending 4/2", e.rsvp("bob@example.com"))
 }
 
-func TestAllergyGoesToTheHostInFull(t *testing.T) {
-	e := setupReplies(t, map[string]any{"emailReplies": "auto", "replyQuestion": true}, nil)
+func TestWhatIsNotSaidStaysEmpty(t *testing.T) {
+	e := setupReplies(t, on(), func(cfg *config.Config) { cfg.AdminEmails = []string{"host@example.com"} })
+	e.reply(e.invite("Anna Berg", "anna@example.com"), "anna@example.com", "Count us in!")
+	assert.Equal(t, "attending ?", e.suggested())
+	assert.False(t, e.overview().Open[0].Clear)
+	rr := e.accept(0, nil)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Contains(t, rr.Body.String(), "how many")
+	require.Equal(t, http.StatusOK, e.accept(0, func(form map[string]any) { form["plusOnes"] = 3 }).Code)
+	assert.Equal(t, "attending 4/0", e.rsvp("anna@example.com"))
+	e.mails(3)
+
+	e.reply(e.invite("Bob", "bob@example.com"), "bob@example.com", "Wir wären so gerne gekommen.")
+	assert.Equal(t, "?", e.suggested())
+	assert.Equal(t, http.StatusBadRequest, e.accept(0, nil).Code)
+	require.Equal(t, http.StatusOK, e.accept(0, func(form map[string]any) { form["rsvpStatus"] = "declined" }).Code)
+	e.mails(3)
+	e.reply(e.invite("Cleo", "cleo@example.com"), "cleo@example.com", "No, sorry")
+	require.Equal(t, http.StatusOK, e.accept(0, func(form map[string]any) { form["rsvpStatus"], form["plusOnes"] = "attending", 0 }).Code)
+	e.mails(3)
+	e.reply(e.invite("Dan", "dan@example.com"), "dan@example.com", "No, sorry")
+	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+	assert.Equal(t, "pending 1/0", e.rsvp("dan@example.com"))
+	e.mails(2)
+	e.reply(e.invite("Eve", "eve@example.com"), "eve@example.com", "I'll be there!")
+	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
+
+	// Only counts are kept, and the owner sees them.
+	assert.Equal(t, map[string]int{"completed": 1, "empty": 1, "corrected": 1, "dismissed": 1, "unchanged": 1}, e.scores())
+	assert.Contains(t, e.call(t, http.MethodGet, "/api/v1/admin/stats", nil), `"suggestions":{"unchanged":1,"completed":1,"corrected":1,"dismissed":1,"empty":1}`)
+}
+
+// "No, thanks!" declines an invitation. As the answer to anything else it does
+// not.
+func TestOnlyAnswersToAnInvitationSuggestOne(t *testing.T) {
+	e := setupReplies(t, on(), nil)
+	invitation := e.invite("Anna Berg", "anna@example.com")
+	e.reply(invitation, "anna@example.com", "Yes, there will be 4 of us")
+	note := e.to("anna@example.com", 2)[0]
+	e.reply(note, "anna@example.com", "No, thanks!")
+	card := e.overview().Open[0]
+	assert.Nil(t, card.Suggestion, "the last mail counts, and it says nothing about coming")
+	assert.Len(t, card.Mails, 2)
+	assert.Contains(t, card.Reasons, "earlier")
+	require.Equal(t, http.StatusOK, e.accept(0, func(form map[string]any) { form["rsvpStatus"], form["plusOnes"] = "attending", 3 }).Code)
+	confirmation := e.to("anna@example.com", 2)[0]
+	assert.Contains(t, confirmation.text, "Is something wrong")
+
+	e.call(t, http.MethodPost, "/api/v1/messages/event/"+e.ev.ID, map[string]any{"subject": "Dinosaur Dig: parking", "body": "Do you need a parking space?", "recipientType": "group", "recipientId": "attending"})
+	message := e.mails(1)[0]
+	for _, m := range []sentMail{confirmation, message} {
+		e.reply(m, "anna@example.com", "No, thanks!")
+		toHost := e.mails(1)[0]
+		assert.Contains(t, toHost.subject, "wrote to you")
+		card := e.overview().Open[0]
+		assert.Nil(t, card.Suggestion)
+		assert.Contains(t, card.Reasons, "message")
+		assert.False(t, card.Clear)
+		// The address of an invitation from the address book changes nothing.
+		m.replyTo = invitation.replyTo
+		time.Sleep(200 * time.Millisecond) // until the message ID is in the log
+		e.reply(m, "anna@example.com", "No, thank you!")
+		e.mails(1)
+		assert.Nil(t, e.overview().Open[0].Suggestion)
+		require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+	}
+	// A new mail to the address of the invitation answers nothing that we know.
+	e.mailbox.deliver("From: anna@example.com\r\nTo: " + invitation.replyTo + "\r\nSubject: Hello\r\nMessage-ID: <new@x>\r\n\r\nNo")
+	e.visit()
+	assert.Nil(t, e.overview().Open[0].Suggestion)
+	assert.Equal(t, "Hello", e.overview().Open[0].Mails[0].Subject)
+	assert.Equal(t, "attending 4/0", e.rsvp("anna@example.com"))
+
+	// A reminder asks again.
+	bob := e.invite("Bob", "bob@example.com")
+	_ = bob
+	_, err := e.db.ExecContext(context.Background(), "UPDATE reminders SET remind_at = ? WHERE event_id = ?", time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), e.ev.ID)
+	require.NoError(t, err)
+	require.NoError(t, e.srv.scheduler.RunNow(context.Background(), "reminder"))
+	reminder := e.to("bob@example.com", 1)
+	for len(reminder) == 0 {
+		reminder = e.to("bob@example.com", 1)
+	}
+	e.reply(reminder[0], "bob@example.com", "No, thanks!")
+	open := e.overview().Open
+	assert.Equal(t, "declined", open[len(open)-1].Suggestion["rsvpStatus"])
+}
+
+func TestAnOldMailDoesNotBeatANewerAnswer(t *testing.T) {
+	e := setupReplies(t, on(), nil)
+	invitation := e.invite("Anna Berg", "anna@example.com")
+	var token string
+	require.NoError(t, e.db.QueryRowContext(context.Background(), "SELECT rsvp_token FROM attendees").Scan(&token))
+	e.call(t, http.MethodPatch, "/api/v1/rsvp/public/token/"+token, map[string]any{"rsvpStatus": "declined"})
+
+	// It lay in the mailbox while the server was down.
+	e.mailbox.arrived = time.Now().Add(-2 * time.Hour)
+	e.reply(invitation, "anna@example.com", "Yes, I'll be there!")
+	card := e.overview().Open[0]
+	assert.Contains(t, card.Reasons, "stale")
+	assert.Nil(t, card.Suggestion)
+	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+
+	// Or it was under way for two days, which only the sender's date says.
+	e.mailbox.arrived = time.Time{}
+	e.reply(invitation, "anna@example.com", "Yes, I'll be there!", "Date: "+time.Now().Add(-48*time.Hour).Format(time.RFC1123Z))
+	assert.Contains(t, e.overview().Open[0].Reasons, "stale")
+	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+
+	// The guest answers on the page after the mail, and before the host looks.
+	e.reply(invitation, "anna@example.com", "Yes, I'll be there!")
+	assert.Equal(t, "attending 1", e.suggested())
+	time.Sleep(1100 * time.Millisecond) // times are kept in seconds
+	e.call(t, http.MethodPatch, "/api/v1/rsvp/public/token/"+token, map[string]any{"rsvpStatus": "maybe"})
+	assert.Equal(t, "nothing", e.suggested())
+	assert.Equal(t, "maybe 1/0", e.rsvp("anna@example.com"))
+}
+
+func TestAllergyIsAlwaysShown(t *testing.T) {
+	e := setupReplies(t, on(), nil)
 	const words = "Yes, there will be 3 of us! Mia can't have nuts, she carries an EpiPen."
-	e.reply(e.invite("Anna Berg", "anna@example.com"), "anna@example.com", words)
+	anna := e.invite("Anna Berg", "anna@example.com")
+	e.reply(anna, "anna@example.com", words)
 	assert.Equal(t, "pending 1/0", e.rsvp("anna@example.com"))
-	toHost := e.mails(1)[0]
+	toHost := e.to("host@example.com", 2)[0]
 	assert.Contains(t, toHost.text, "Mia can't have nuts, she carries an EpiPen.")
 	assert.Contains(t, toHost.text, "allergy")
 	card := e.overview().Open[0]
-	assert.True(t, card.Health)
+	assert.Contains(t, card.Reasons, "health")
+	assert.False(t, card.Clear)
 	assert.Equal(t, words, card.Mails[0].Text)
 	assert.Equal(t, "Mia can't have nuts, she carries an EpiPen.", card.Suggestion["dietaryNotes"])
+
+	// A later mail that says nothing about it does not hide it.
+	e.reply(anna, "anna@example.com", "Yes, there will be 4 of us")
+	card = e.overview().Open[0]
+	assert.Contains(t, card.Reasons, "health")
+	assert.Len(t, card.Mails, 2)
+	assert.Equal(t, "Mia can't have nuts, she carries an EpiPen.", card.Suggestion["dietaryNotes"])
 	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
-	assert.Equal(t, "attending 3/0 Mia can't have nuts, she carries an EpiPen.", e.rsvp("anna@example.com"))
-	assert.Contains(t, e.mails(1)[0].text, "Mia can't have nuts")
+	assert.Equal(t, "attending 4/0 Mia can't have nuts, she carries an EpiPen.", e.rsvp("anna@example.com"))
+	e.mails(2)
 
-	// Between the lines of our own email, where a mail program does not mark it.
-	invitation := e.invite("Bob", "bob@example.com")
-	e.mailbox.deliver("From: bob@example.com\r\nTo: " + invitation.replyTo + "\r\nSubject: Re: Dinosaur Dig\r\nMessage-ID: <inline@x>\r\n\r\nYes, I'll be there\r\n\r\nFrom: Party\r\nSent: Friday\r\nTo: Bob\r\nSubject: Dinosaur Dig\r\n\r\nYou've been invited!\r\nPeanuts are a problem for me\r\n")
-	e.visit()
-	assert.Equal(t, "pending 1/0", e.rsvp("bob@example.com"))
-	assert.Contains(t, e.overview().Open[0].Mails[0].Quoted, "Peanuts are a problem")
-
-	// Later mail that says nothing about it does not close the open one.
-	e.reply(invitation, "bob@example.com", "Yes, I'll be there!")
-	assert.Equal(t, "pending 1/0", e.rsvp("bob@example.com"))
-	assert.Len(t, e.overview().Open[0].Mails, 2)
-}
-
-func TestOneQuestionBack(t *testing.T) {
-	e := setupReplies(t, map[string]any{"emailReplies": "auto", "replyQuestion": true}, nil)
-	invitation := e.invite("Anna Berg", "anna@example.com")
-	e.reply(invitation, "anna@example.com", "Wir kommen gerne!")
-	got := map[string]sentMail{}
-	for _, m := range e.mails(2) {
-		got[m.to] = m
+	head := func(to sentMail, subject string) string {
+		e.sent++
+		return "From: bob@example.com\r\nTo: " + to.replyTo + "\r\nSubject: " + subject + "\r\nMessage-ID: <" + fmt.Sprint(e.sent) + "@h>\r\nIn-Reply-To: " + to.id + "\r\n"
 	}
-	question := got["anna@example.com"]
-	assert.Contains(t, question.text, "Wie viele Personen kommen insgesamt")
-	assert.Contains(t, question.text, "How many people are coming")
-	assert.Contains(t, got["host@example.com"].text, "We asked the guest")
-	assert.Equal(t, "count", e.overview().Open[0].Asked)
-
-	e.reply(question, "anna@example.com", "4")
-	assert.Equal(t, "attending 4/0", e.rsvp("anna@example.com"))
-	assert.Contains(t, e.mails(1)[0].text, "4 people")
-	assert.Empty(t, e.overview().Open)
-	assert.Len(t, e.overview().Done, 2)
-
-	// Never a second question.
-	e.reply(question, "anna@example.com", "OK")
-	assert.Equal(t, "host@example.com", e.mails(1)[0].to)
-	assert.Empty(t, e.overview().Open[0].Asked)
-	e.noMoreMails()
+	bob := e.invite("Bob", "bob@example.com")
+	for name, raw := range map[string]string{
+		"between the lines of our email":    head(bob, "Re: "+bob.subject) + "\r\nYes, I'll be there\r\n\r\nFrom: Party\r\nSent: Friday\r\nTo: Bob\r\nSubject: Dinosaur Dig\r\n\r\nYou've been invited!\r\nPeanuts are a problem for me\r\n",
+		"in the subject":                    head(bob, "Re: "+bob.subject+" - Bob has a severe NUT ALLERGY") + "\r\nYes, I'll be there!",
+		"after broken quoted-printable":     head(bob, "Re: "+bob.subject) + "Content-Transfer-Encoding: quoted-printable\r\n\r\nYes, I'll be there!\r\nPS =) I am allergic to peanuts\r\n",
+		"after a big picture":               head(bob, "Re: "+bob.subject) + "Content-Type: text/html\r\n\r\n<p>Yes, I'll be there!</p><img src=\"data:image/png;base64," + strings.Repeat("QUJD", 80000) + "\"><p>I am severely allergic to peanuts</p>",
+		"at the end of a long earlier mail": head(bob, "Re: "+bob.subject) + "\r\nYes, I'll be there!\r\n\r\nOn Friday a@b.c wrote:\r\n" + strings.Repeat("> hello hello hello\r\n", 3000) + "> I am allergic to peanuts\r\n",
+	} {
+		e.mailbox.deliver(raw)
+		e.visit()
+		card := e.overview().Open[0]
+		assert.Contains(t, card.Reasons, "health", name)
+		assert.False(t, card.Clear, name)
+		require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+	}
 }
 
-func TestNoQuestionWithoutTheHost(t *testing.T) {
-	e := setupReplies(t, auto(), nil)
-	e.reply(e.invite("Anna Berg", "anna@example.com"), "anna@example.com", "We'll be there!")
-	assert.Equal(t, "host@example.com", e.mails(1)[0].to)
-	e.noMoreMails()
+func TestWhatIsMissingIsSaid(t *testing.T) {
+	e := setupReplies(t, on(), func(cfg *config.Config) { cfg.Replies.IMAPDelete = true })
+	anna := e.invite("Anna Berg", "anna@example.com")
+	to := "To: " + anna.replyTo + "\r\nFrom: anna@example.com\r\nIn-Reply-To: " + anna.id + "\r\nSubject: Re: " + "Dinosaur Dig" + "\r\n"
+	photo := base64.StdEncoding.EncodeToString(make([]byte, 5<<20))
+	picture := func(disposition string) string {
+		return "--b\r\nContent-Type: image/jpeg\r\nContent-Id: <a>\r\nContent-Disposition: " + disposition + "\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+	}
+	text := to + "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nYes, I'll be there!\r\n"
+	for name, c := range map[string]struct {
+		raw  string
+		want string
+	}{
+		"a photo of 5 MB":         {text + picture("attachment; filename=a.jpg") + photo + "\r\n--b--\r\n", "cut"},
+		"a picture in the text":   {text + picture("inline") + "QUJD\r\n--b--\r\n", "files"},
+		"a very long text":        {to + "\r\nYes, I'll be there!\r\n" + strings.Repeat("Hello again and again. ", 2000), "cut"},
+		"text that is not base64": {to + "Content-Transfer-Encoding: base64\r\n\r\n!!!!", "cut"},
+	} {
+		e.mailbox.deliver("Message-ID: <" + strings.ReplaceAll(name, " ", "") + "@x>\r\n" + c.raw)
+		left := e.mailbox.count()
+		e.visit()
+		card := e.overview().Open[0]
+		assert.Contains(t, card.Reasons, c.want, name)
+		assert.False(t, card.Clear, name)
+		assert.Equal(t, left, e.mailbox.count(), "%s: the host is sent to the mailbox, so the mail must stay there", name)
+		require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+	}
+	left := e.mailbox.count()
+	e.reply(anna, "anna@example.com", "Yes, I'll be there!")
+	assert.Equal(t, left, e.mailbox.count(), "a whole reply is deleted when the owner wants that")
 }
 
 func TestReplyFromAnotherAddress(t *testing.T) {
-	e := setupReplies(t, map[string]any{"emailReplies": "auto", "replyQuestion": true}, nil)
+	e := setupReplies(t, on(), nil)
 	invitation := e.invite("Anna Berg", "anna@example.com")
 	e.reply(invitation, "Mallory <mallory@example.net>", "Sorry, I can't come.")
-	assert.Equal(t, "pending 1/0", e.rsvp("anna@example.com"))
-	assert.Equal(t, "host@example.com", e.mails(1)[0].to)
+	assert.Equal(t, "host@example.com", e.mails(1)[0].to, "a stranger gets no note")
 	card := e.overview().Open[0]
 	assert.Contains(t, card.Reasons, "sender")
+	assert.False(t, card.Clear)
 	assert.Equal(t, "mallory@example.net", card.Mails[0].Sender)
 	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
 	assert.Equal(t, "anna@example.com", e.mails(1)[0].to, "the guest hears of it, and nobody else")
@@ -450,14 +682,15 @@ func TestReplyFromAnotherAddress(t *testing.T) {
 	assert.Empty(t, e.overview().Open)
 	// The server that received it says that the sender is false.
 	e.reply(invitation, "anna@example.com", "Yes, I'll be there", "Authentication-Results: mx.example.com; spf=fail; dmarc=fail")
-	assert.Contains(t, e.overview().Open[0].Reasons, "spoofed")
-	assert.Equal(t, "declined 1/0", e.rsvp("anna@example.com"))
-	e.mails(1)
+	card = e.overview().Open[0]
+	assert.Contains(t, card.Reasons, "spoofed")
+	assert.Nil(t, card.Suggestion)
+	assert.Equal(t, "host@example.com", e.mails(1)[0].to)
 	e.noMoreMails()
 }
 
 func TestRobotsGetNoAnswer(t *testing.T) {
-	e := setupReplies(t, map[string]any{"emailReplies": "auto", "replyQuestion": true}, nil)
+	e := setupReplies(t, on(), nil)
 	invitation := e.invite("Anna Berg", "anna@example.com")
 	for _, header := range []string{
 		"Auto-Submitted: auto-replied", "X-Autoreply: yes", "Precedence: auto_reply", "Return-Path: <>",
@@ -467,7 +700,6 @@ func TestRobotsGetNoAnswer(t *testing.T) {
 	}
 	e.reply(invitation, "MAILER-DAEMON@example.com", "Yes")
 	assert.Empty(t, e.overview().Open)
-
 	// Our own emails, should they ever come back.
 	e.mailbox.deliver("From: party@example.com\r\nTo: " + invitation.replyTo + "\r\nAuto-Submitted: auto-generated\r\nSubject: x\r\n\r\nYes")
 	e.visit()
@@ -475,23 +707,21 @@ func TestRobotsGetNoAnswer(t *testing.T) {
 	e.noMoreMails()
 
 	// Only the subject says so: a person may have written it, so the host looks.
-	e.mailbox.deliver("From: anna@example.com\r\nTo: " + invitation.replyTo + "\r\nSubject: Automatische Antwort: Dinosaur Dig\r\nMessage-ID: <ooo@x>\r\n\r\nIch kann nicht")
-	e.reply(invitation, "anna@example.com", "Yes, I'll be there", "List-Id: <family.example.com>")
-	assert.Equal(t, "pending 1/0", e.rsvp("anna@example.com"))
-	view := e.overview()
-	require.Len(t, view.Open, 1)
-	assert.Contains(t, view.Open[0].Reasons, "robot")
-	assert.Contains(t, view.Open[0].Reasons, "list")
-	for _, m := range e.mails(2) {
-		assert.Equal(t, "host@example.com", m.to)
+	for _, headers := range []string{"Subject: Automatische Antwort: Dinosaur Dig", "Subject: Re: x\r\nList-Id: <family.example.com>", "Subject: Fwd: x"} {
+		e.sent++
+		e.mailbox.deliver("From: anna@example.com\r\nTo: " + invitation.replyTo + "\r\nIn-Reply-To: " + invitation.id + "\r\nMessage-ID: <" + fmt.Sprint(e.sent) + "@r>\r\n" + headers + "\r\n\r\nNo")
+		e.visit()
+		assert.Equal(t, "nothing", e.suggested(), headers)
+		assert.Equal(t, "host@example.com", e.mails(1)[0].to)
+		require.Equal(t, http.StatusOK, e.dismiss(0).Code)
 	}
 	e.noMoreMails()
 }
 
-func TestTwoProgramsStopAnsweringEachOther(t *testing.T) {
-	e := setupReplies(t, auto(), nil)
+func TestFloodIsBoundedAndSaid(t *testing.T) {
+	e := setupReplies(t, on(), nil)
 	invitation := e.invite("Anna Berg", "anna@example.com")
-	for range 30 {
+	for range 25 {
 		e.reply(invitation, "anna@example.com", "Yes")
 	}
 	time.Sleep(time.Second)
@@ -503,49 +733,52 @@ func TestTwoProgramsStopAnsweringEachOther(t *testing.T) {
 			toHost++
 		}
 	}
-	assert.Equal(t, 5, toGuest)
-	assert.LessOrEqual(t, toHost, 8)
-	var stored int
-	require.NoError(t, e.db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM guest_replies").Scan(&stored))
-	assert.Equal(t, 20, stored)
+	assert.Equal(t, 1, toGuest)
+	assert.Equal(t, 21, toHost)
+	card := e.overview().Open[0]
+	assert.Len(t, card.Mails, 21)
+	assert.Contains(t, card.Reasons, "many")
+	assert.Nil(t, card.Suggestion)
 }
 
 func TestHostsAnswerIsNotTheGuests(t *testing.T) {
 	// A mailbox with one address, which is also where our emails come from.
-	e := setupReplies(t, auto(), func(cfg *config.Config) { cfg.Replies.Address = "party@example.com" })
+	e := setupReplies(t, on(), func(cfg *config.Config) { cfg.Replies.Address = "party@example.com" })
 	invitation := e.invite("Anna Berg", "anna@example.com")
 	assert.Equal(t, "party@example.com", invitation.replyTo)
 	assert.Contains(t, invitation.text, "[code ")
 
 	e.reply(invitation, "anna@example.com", "Is there parking?")
-	toHost := e.mails(1)[0]
+	toHost := e.to("host@example.com", 2)[0]
 	assert.NotContains(t, toHost.text, "[code ")
 	toHost.replyTo = "party@example.com"
 	e.reply(toHost, "host@example.com", "Yes")
-	assert.Equal(t, "pending 1/0", e.rsvp("anna@example.com"))
 	assert.Len(t, e.overview().Open[0].Mails, 1)
 	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
 
 	// The mail that is answered says whose answer it is.
 	e.reply(invitation, "anna@example.com", "Yes, I'll be there")
-	assert.Equal(t, "attending 1/0", e.rsvp("anna@example.com"))
-	e.mails(1)
+	assert.Equal(t, "attending 1", e.suggested())
+	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
+	e.mails(2)
 	// Without that, the code in the quoted text does.
 	bob := e.invite("Bob", "bob@example.com")
 	bob.id = ""
 	e.reply(bob, "bob@example.com", "No, sorry")
-	assert.Equal(t, "declined 1/0", e.rsvp("bob@example.com"))
-	e.mails(1)
+	assert.Equal(t, "declined 1", e.suggested())
+	e.mails(2)
+	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
 	// And a mail that has neither is not for us.
 	e.mailbox.deliver("From: anna@example.com\r\nTo: party@example.com\r\nSubject: Dinosaur Dig\r\n\r\nNo")
 	e.visit()
-	assert.Equal(t, "attending 1/0", e.rsvp("anna@example.com"))
+	assert.Empty(t, e.overview().Open)
 	e.noMoreMails()
-}
 
-func (e *replyEnv) dismiss(card int) *httptest.ResponseRecorder {
-	e.t.Helper()
-	return authedJSON(e.t, e.srv.http.Handler, e.session, http.MethodPost, "/api/v1/replies/event/"+e.ev.ID+"/"+e.overview().Open[card].ID+"/dismiss", nil)
+	// The secrets of a guest are not kept with the text.
+	var stored int
+	require.NoError(t, e.db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM guest_replies WHERE quoted LIKE '%[code%' OR body LIKE '%[code%'").Scan(&stored))
+	assert.Zero(t, stored)
+	assert.NotContains(t, e.call(t, http.MethodGet, "/api/v1/auth/me/export", nil), "[code ")
 }
 
 func TestNothingChangesWhileRepliesAreOff(t *testing.T) {
@@ -558,9 +791,9 @@ func TestNothingChangesWhileRepliesAreOff(t *testing.T) {
 
 	// Off for the server.
 	d := setupDelivery(t, time.Now().AddDate(0, 1, 0))
-	rr := authedJSON(t, d.srv.http.Handler, d.session, http.MethodPut, "/api/v1/events/"+d.ev.ID, map[string]any{"emailReplies": "auto"})
+	rr := authedJSON(t, d.srv.http.Handler, d.session, http.MethodPut, "/api/v1/events/"+d.ev.ID, map[string]any{"emailReplies": true})
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
-	d.call(t, http.MethodPut, "/api/v1/events/"+d.ev.ID, map[string]any{"emailReplies": "off", "title": "Dig"})
+	d.call(t, http.MethodPut, "/api/v1/events/"+d.ev.ID, map[string]any{"emailReplies": false, "title": "Dig"})
 	assert.Contains(t, d.call(t, http.MethodGet, "/api/v1/replies/event/"+d.ev.ID, nil), `"enabled":false`)
 	assert.Contains(t, d.call(t, http.MethodGet, "/api/v1/config", nil), `"emailReplies":false`)
 	d.importGuests(t, 0, 1, true)
@@ -573,41 +806,66 @@ func TestNothingChangesWhileRepliesAreOff(t *testing.T) {
 	assert.Zero(t, tokens)
 }
 
-func TestRepliesFollowTheRulesOfTheForm(t *testing.T) {
-	settings := auto()
+// The owner takes the mailbox away. What guests wrote before must neither vanish
+// from the host nor stay for ever.
+func TestStoredRepliesOutliveTheFeature(t *testing.T) {
+	e := setupReplies(t, on(), nil)
+	e.reply(e.invite("Bob", "bob@example.com"), "bob@example.com", "Yes, I'll be there!")
+	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
+	e.mails(3)
+	e.reply(e.invite("Anna Berg", "anna@example.com"), "anna@example.com", "Yes, but I am allergic to peanuts")
+	e.mails(2)
+
+	cfg := *e.srv.cfg
+	cfg.Replies = config.RepliesConfig{KeepDays: 14}
+	off := New(&cfg, e.db, zerolog.Nop())
+	require.NoError(t, off.setupErr)
+	e.srv, off = off, e.srv
+	defer func() { e.srv = off }()
+	view := e.overview()
+	assert.False(t, view.Enabled)
+	require.Len(t, view.Open, 1)
+	assert.Contains(t, view.Open[0].Reasons, "health")
+	assert.Contains(t, view.Open[0].Mails[0].Text, "allergic to peanuts")
+	_, err := e.db.ExecContext(context.Background(), "UPDATE guest_replies SET decided_at = '2020-01-01T00:00:00Z' WHERE status = 'accepted'")
+	require.NoError(t, err)
+	require.NoError(t, e.srv.scheduler.RunNow(context.Background(), "cleanup"))
+	var left int
+	require.NoError(t, e.db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM guest_replies WHERE status = 'accepted' AND body <> ''").Scan(&left))
+	assert.Zero(t, left)
+	require.Equal(t, http.StatusOK, e.accept(0, func(form map[string]any) { form["rsvpStatus"], form["plusOnes"] = "attending", 0 }).Code)
+	assert.Equal(t, "attending 1/0 Yes, but I am allergic to peanuts", e.rsvp("anna@example.com"))
+}
+
+func TestAcceptFollowsTheRulesOfTheForm(t *testing.T) {
+	settings := on()
 	settings["maxCapacity"] = 2
 	e := setupReplies(t, settings, nil)
 	anna := e.invite("Anna Berg", "anna@example.com")
 	e.reply(anna, "anna@example.com", "There will be 3 of us")
-	assert.Equal(t, "pending 1/0", e.rsvp("anna@example.com"))
-	card := e.overview().Open[0]
-	assert.Equal(t, []string{"refused"}, card.Reasons)
-	assert.Contains(t, card.Problem, "capacity")
-	e.mails(1)
+	e.mails(2)
 	rr := e.accept(0, nil)
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Contains(t, rr.Body.String(), "capacity")
+	assert.Len(t, e.overview().Open, 1, "it still waits")
 
 	// The host can still enter an answer after the deadline.
 	e.call(t, http.MethodPut, "/api/v1/events/"+e.ev.ID, map[string]any{"maxCapacity": 0, "rsvpDeadline": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)})
-	e.reply(anna, "anna@example.com", "There will be 3 of us")
+	assert.Contains(t, e.overview().Open[0].Reasons, "event")
 	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
 	assert.Equal(t, "attending 3/0", e.rsvp("anna@example.com"))
-	for _, m := range e.mails(2) {
-		assert.Empty(t, m.replyTo, "after the deadline there is no address to answer to")
-	}
+	assert.Empty(t, e.mails(1)[0].replyTo, "after the deadline there is no address to answer to")
 
-	// A guest who wants no email gets no confirmation, so nothing is entered.
+	// A guest who wants no email gets none, and the host sees that.
 	e.call(t, http.MethodPut, "/api/v1/events/"+e.ev.ID, map[string]any{"rsvpDeadline": ""})
 	_, err := e.db.ExecContext(context.Background(), "INSERT INTO email_suppressions (id, email, event_id, reason, created_at) VALUES ('s1', 'anna@example.com', NULL, 'unsubscribe', '2030-01-01T00:00:00Z')")
 	require.NoError(t, err)
 	e.reply(anna, "anna@example.com", "Sorry, I can't come")
-	assert.Equal(t, "attending 3/0", e.rsvp("anna@example.com"))
 	assert.Contains(t, e.overview().Open[0].Reasons, "no-mail")
 }
 
 func TestNobodyWhomTheGuestDescribedIsLost(t *testing.T) {
-	settings := auto()
+	settings := on()
 	settings["namedGuestsEnabled"] = true
 	e := setupReplies(t, settings, nil)
 	invitation := e.invite("Anna Berg", "anna@example.com")
@@ -615,12 +873,14 @@ func TestNobodyWhomTheGuestDescribedIsLost(t *testing.T) {
 	require.NoError(t, e.db.QueryRowContext(context.Background(), "SELECT rsvp_token FROM attendees").Scan(&token))
 	e.call(t, http.MethodPatch, "/api/v1/rsvp/public/token/"+token, map[string]any{"rsvpStatus": "attending", "people": []partyMember{{}, {Name: "Ben", DietaryNotes: "no nuts"}, {}}})
 
-	e.reply(invitation, "anna@example.com", "Sorry, I can't come")
-	e.reply(invitation, "anna@example.com", "2 people")
+	for _, text := range []string{"Sorry, I can't come", "I'll be there"} {
+		e.reply(invitation, "anna@example.com", text)
+		assert.Contains(t, e.overview().Open[0].Reasons, "less", text)
+		require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+	}
 	assert.Equal(t, "attending 3/0", e.rsvp("anna@example.com"))
-	assert.Contains(t, e.overview().Open[0].Reasons, "less")
-	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
 	e.reply(invitation, "anna@example.com", "Yes, there will be 4 of us")
+	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
 	assert.Equal(t, "attending 4/0", e.rsvp("anna@example.com"))
 	var diet string
 	require.NoError(t, e.db.QueryRowContext(context.Background(), "SELECT dietary_notes FROM party_people WHERE name = 'Ben'").Scan(&diet))
@@ -628,12 +888,13 @@ func TestNobodyWhomTheGuestDescribedIsLost(t *testing.T) {
 }
 
 func TestTextOfRepliesGoesAway(t *testing.T) {
-	e := setupReplies(t, auto(), nil)
+	e := setupReplies(t, on(), nil)
 	const secretWord = "Xylophonprobe"
 	anna := e.invite("Anna Berg", "anna@example.com")
 	e.reply(anna, "anna@example.com", "Yes, I'll be there!")
+	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
 	e.reply(anna, "mallory@example.net", secretWord+" "+secretWord)
-	e.mails(2)
+	e.mails(4)
 	bob := e.invite("Bob", "bob@example.com")
 	e.reply(bob, "bob@example.com", secretWord+"! My insulin needs a fridge.")
 
@@ -641,6 +902,7 @@ func TestTextOfRepliesGoesAway(t *testing.T) {
 	export := e.call(t, http.MethodGet, "/api/v1/auth/me/export", nil)
 	assert.Contains(t, export, "insulin needs a fridge")
 	assert.Contains(t, export, "Yes, I'll be there!")
+	assert.NotContains(t, export, strings.Split(strings.Split(anna.replyTo, "+")[1], "@")[0], "the secret address")
 	assert.NotContains(t, e.log.String(), secretWord)
 	assert.NotContains(t, e.log.String(), "insulin")
 	var token string
@@ -648,7 +910,6 @@ func TestTextOfRepliesGoesAway(t *testing.T) {
 	for _, page := range []string{"/api/v1/rsvp/public/" + e.ev.ShareToken, "/api/v1/rsvp/public/token/" + token, "/i/" + e.ev.ShareToken, "/r/" + token, "/api/v1/notifications/event/" + e.ev.ID} {
 		rr := authedJSON(t, e.srv.http.Handler, e.session, http.MethodGet, page, nil)
 		assert.NotContains(t, rr.Body.String(), secretWord, page)
-		assert.NotContains(t, rr.Body.String(), "guest_replies", page)
 	}
 	other := createSession(t, e.db, "other@example.com")
 	assert.Equal(t, http.StatusNotFound, authedJSON(t, e.srv.http.Handler, other, http.MethodGet, "/api/v1/replies/event/"+e.ev.ID, nil).Code)
@@ -663,7 +924,7 @@ func TestTextOfRepliesGoesAway(t *testing.T) {
 		require.NoError(t, e.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM guest_replies WHERE "+where).Scan(&n))
 		return n
 	}
-	assert.Equal(t, 1, rows("status = 'settled' AND body = '' AND reading = '' AND entered = '' AND message_id = '' AND quoted = ''"))
+	assert.Equal(t, 1, rows("status = 'accepted' AND body = '' AND subject = '' AND reading = '' AND entered = '' AND message_id = '' AND quoted = ''"))
 	assert.Equal(t, 2, rows("status = 'open' AND body <> ''"))
 	assert.Empty(t, e.overview().Done)
 	// The same mail is still known.
@@ -680,14 +941,14 @@ func TestTextOfRepliesGoesAway(t *testing.T) {
 	var addresses int
 	require.NoError(t, e.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM reply_addresses").Scan(&addresses))
 	assert.Zero(t, addresses)
+	assert.Equal(t, map[string]int{"unchanged": 1}, e.scores(), "the counts stay")
 }
 
 func TestStrangeMailDoesNotStopTheMailbox(t *testing.T) {
-	e := setupReplies(t, auto(), func(cfg *config.Config) { cfg.Replies.IMAPDelete = true })
+	e := setupReplies(t, on(), nil)
 	anna := e.invite("Anna Berg", "anna@example.com")
 	to := "To: " + anna.replyTo + "\r\nFrom: anna@example.com\r\n"
-	before := e.mailbox.count()
-	for _, raw := range []string{
+	for i, raw := range []string{
 		"", "\r\n", "not a mail at all", ":\r\n\r\n", strings.Repeat("A: b\r\n", 40000) + "\r\nx",
 		to + "Content-Type: multipart/mixed; boundary=\r\n\r\nx", to + "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n--b\r\n--b",
 		to + "Subject: =?utf-8?B?////?=\r\nContent-Type: text/plain; charset=nonsense\r\nContent-Transfer-Encoding: base64\r\n\r\n!!!!",
@@ -696,35 +957,56 @@ func TestStrangeMailDoesNotStopTheMailbox(t *testing.T) {
 		to + strings.Repeat("Content-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\n", 30) + "\r\nhm",
 		to + "\r\n\x00\x01\xff\xfe hm",
 	} {
+		if strings.HasPrefix(raw, "To:") {
+			raw = fmt.Sprintf("Message-ID: <%d@strange>\r\n%s", i, raw)
+		}
 		e.mailbox.deliver(raw)
 	}
 	e.visit()
 	assert.Equal(t, "pending 1/0", e.rsvp("anna@example.com"))
 	assert.False(t, e.overview().Mailbox.Failing, e.log.String())
-	require.NotEmpty(t, e.overview().Open)
-	assert.Greater(t, e.mailbox.count(), before, "only what was stored is deleted")
-	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+	assert.Len(t, e.overview().Open[0].Mails, 7, "each mail that is for the guest")
+}
 
-	// A photo of 5 MB: the text counts, the photo is never opened.
-	photo := base64.StdEncoding.EncodeToString(make([]byte, 5<<20))
-	e.mailbox.deliver(to + "Subject: Re: Dinosaur Dig\r\nMessage-ID: <photo@x>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nYes, I'll be there!\r\n--b\r\nContent-Type: image/jpeg; name=a.jpg\r\nContent-Disposition: attachment; filename=a.jpg\r\nContent-Transfer-Encoding: base64\r\n\r\n" + photo + "\r\n--b--\r\n")
-	left := e.mailbox.count()
+// A server that cannot give a mail at the moment must be asked again.
+func TestAMailThatCannotBeLoadedComesLater(t *testing.T) {
+	e := setupReplies(t, on(), nil)
+	anna := e.invite("Anna Berg", "anna@example.com")
+	e.mailbox.refuse.Store(2)
+	e.reply(anna, "anna@example.com", "Yes, but I am allergic to peanuts")
+	assert.Empty(t, e.overview().Open)
+	assert.True(t, e.overview().Mailbox.Failing)
+	assert.Contains(t, e.log.String(), "cannot read the mailbox")
 	e.visit()
+	e.visit()
+	view := e.overview()
+	require.Len(t, view.Open, 1)
+	assert.Contains(t, view.Open[0].Mails[0].Text, "allergic to peanuts")
+	assert.False(t, view.Mailbox.Failing)
+
+	// One that never comes does not hold up the others, and the host hears of it.
+	e.mailbox.refuseBody.Store(true)
+	e.reply(anna, "anna@example.com", "Yes, 2 of us")
+	for range 30 {
+		e.visit()
+	}
+	e.mailbox.refuseBody.Store(false)
 	card := e.overview().Open[0]
-	assert.Equal(t, []string{"files"}, card.Reasons)
-	assert.Equal(t, "Yes, I'll be there!", card.Mails[0].Text)
-	assert.Equal(t, left-1, e.mailbox.count(), "a stored reply is deleted when the owner wants that")
+	assert.Len(t, card.Mails, 2)
+	assert.Contains(t, card.Reasons, "unread")
+	e.reply(anna, "anna@example.com", "Yes, 3 of us")
+	assert.Len(t, e.overview().Open[0].Mails, 3)
 }
 
 func TestMailboxProblemsShow(t *testing.T) {
-	e := setupReplies(t, auto(), func(cfg *config.Config) { cfg.Replies.IMAPPassword = "wrong-pass" })
+	e := setupReplies(t, on(), func(cfg *config.Config) { cfg.Replies.IMAPPassword = "wrong-pass" })
 	e.visit()
 	assert.True(t, e.overview().Mailbox.Failing)
 	assert.Equal(t, 1, strings.Count(e.log.String(), "cannot read the mailbox"), "once, and not with every visit")
 	assert.NotContains(t, e.log.String(), "wrong-pass")
 
 	// A certificate that nobody vouches for is refused.
-	e = setupReplies(t, auto(), func(cfg *config.Config) { cfg.Replies.TLS = nil })
+	e = setupReplies(t, on(), func(cfg *config.Config) { cfg.Replies.TLS = nil })
 	assert.True(t, e.overview().Mailbox.Failing)
 	assert.Contains(t, e.log.String(), "certificate")
 }
@@ -767,45 +1049,46 @@ func modelServer(t *testing.T, form *string, asked *int) string {
 func TestModelReadsOnlyWhatGuestsWereToldAbout(t *testing.T) {
 	form, asked := `{"status":"attending","total":2,"children":0,"people":[],"diet":"","answers":[],"health":false,"asks":false,"covered":true}`, 0
 	url := modelServer(t, &form, &asked)
-	e := setupReplies(t, auto(), func(cfg *config.Config) {
+	e := setupReplies(t, on(), func(cfg *config.Config) {
 		cfg.Replies.ModelProvider, cfg.Replies.ModelURL, cfg.Replies.ModelName = "openai", url, "small"
 	})
 	assert.Contains(t, e.call(t, http.MethodGet, "/api/v1/config", nil), `"replyModel":"local"`)
 	anna := e.invite("Anna Berg", "anna@example.com")
-	assert.Contains(t, anna.text, "An AI language model that runs on this site’s own server reads your answer")
+	assert.Contains(t, anna.text, "An AI language model that runs on this site’s own server prepares it")
 
-	// The built-in reader would leave this to the host.
 	e.reply(anna, "anna@example.com", "Yes! The two of us will come along happily.")
 	assert.Equal(t, 1, asked)
-	assert.Equal(t, "attending 2/0", e.rsvp("anna@example.com"))
-	e.mails(1)
+	assert.Equal(t, "attending 2", e.suggested())
+	assert.Equal(t, "local", e.overview().Open[0].Model)
+	note := e.to("anna@example.com", 2)[0]
+	assert.NotContains(t, note.text, "AI language model")
 
 	// It says that there is no allergy. The rules know better.
 	e.reply(anna, "anna@example.com", "Yes! The two of us will come along happily, Mia is allergic to nuts.")
 	card := e.overview().Open[0]
-	assert.True(t, card.Health)
-	assert.Contains(t, card.Mails[0].Text, "allergic to nuts")
-	assert.Equal(t, "local", card.Model)
-	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
-	e.mails(1)
+	assert.Contains(t, card.Reasons, "health")
+	require.Equal(t, http.StatusOK, e.accept(0, nil).Code)
+	assert.Contains(t, e.rsvp("anna@example.com"), "Mia is allergic to nuts")
 
-	// A guest who was told about another model, or none.
+	// A message is not for the model, and neither is the answer of a guest who was
+	// told about another one, or none.
+	asked = 0
+	e.reply(note, "anna@example.com", "Thank you!")
+	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
 	_, err := e.db.ExecContext(context.Background(), "UPDATE reply_addresses SET told_model = 'llm.example.com'")
 	require.NoError(t, err)
-	asked = 0
 	e.reply(anna, "anna@example.com", "Yes, there will be 3 of us")
 	assert.Zero(t, asked)
-	assert.Equal(t, "attending 3/0", e.rsvp("anna@example.com"))
-	e.mails(1) // which tells the guest about the model of today
+	assert.Equal(t, "attending 3", e.suggested())
 
 	// Without a usable answer the built-in reader takes over, and after some
 	// failures the model gets a rest.
+	_, err = e.db.ExecContext(context.Background(), "UPDATE reply_addresses SET told_model = 'local'")
+	require.NoError(t, err)
 	form = ""
-	for n := range 3 {
+	for n := range 5 {
 		e.reply(anna, "anna@example.com", fmt.Sprintf("Yes, there will be %d of us", 2+n))
-		assert.Equal(t, fmt.Sprintf("attending %d/0", 2+n), e.rsvp("anna@example.com"), e.log.String())
+		assert.Equal(t, fmt.Sprintf("attending %d", 2+n), e.suggested())
 	}
-	assert.Equal(t, 3, asked)
-	e.reply(anna, "anna@example.com", "No")
 	assert.Equal(t, 3, asked)
 }
