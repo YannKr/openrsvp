@@ -21,14 +21,23 @@ func NewStore(db database.DB) *Store {
 
 // Create inserts a new attendee record into the database.
 func (s *Store) Create(ctx context.Context, a *Attendee) error {
+	return s.CreateWith(ctx, a, nil)
+}
+
+// CreateWith inserts a new attendee and runs also in the same transaction.
+// also may be nil.
+func (s *Store) CreateWith(ctx context.Context, a *Attendee, also database.TxFunc) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO attendees (id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at)
+	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO attendees (id, event_id, name, email, phone, rsvp_status, rsvp_token, contact_method, dietary_notes, plus_ones, import_source, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.EventID, a.Name, a.Email, a.Phone, a.RSVPStatus,
-		a.RSVPToken, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.ImportSource, now, now,
-	)
+			a.ID, a.EventID, a.Name, a.Email, a.Phone, a.RSVPStatus,
+			a.RSVPToken, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.ImportSource, now, now,
+		)
+		return err
+	}, also)
 	if err != nil {
 		return fmt.Errorf("create attendee: %w", err)
 	}
@@ -104,13 +113,22 @@ func (s *Store) FindByEventAndPhone(ctx context.Context, eventID, phone string) 
 
 // Update persists changes to an existing attendee record.
 func (s *Store) Update(ctx context.Context, a *Attendee) error {
+	return s.UpdateWith(ctx, a, nil)
+}
+
+// UpdateWith persists changes to an attendee and runs also in the same
+// transaction. also may be nil.
+func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFunc) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE attendees SET name = ?, email = ?, phone = ?, rsvp_status = ?, contact_method = ?, dietary_notes = ?, plus_ones = ?, updated_at = ?
+	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`UPDATE attendees SET name = ?, email = ?, phone = ?, rsvp_status = ?, contact_method = ?, dietary_notes = ?, plus_ones = ?, updated_at = ?
 		 WHERE id = ?`,
-		a.Name, a.Email, a.Phone, a.RSVPStatus, a.ContactMethod, a.DietaryNotes, a.PlusOnes, now, a.ID,
-	)
+			a.Name, a.Email, a.Phone, a.RSVPStatus, a.ContactMethod, a.DietaryNotes, a.PlusOnes, now, a.ID,
+		)
+		return err
+	}, also)
 	if err != nil {
 		return fmt.Errorf("update attendee: %w", err)
 	}

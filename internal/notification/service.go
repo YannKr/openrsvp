@@ -61,14 +61,19 @@ type Options struct {
 	// Suppression is the optional suppression dependency. When nil, the
 	// suppression gate and unsubscribe footer are disabled.
 	Suppression SuppressionChecker
+	// Workers is the number of messages sent at the same time. Zero means
+	// DefaultWorkers.
+	Workers int
 }
 
-// Service dispatches notifications via registered providers and logs results.
+// Service stores outgoing messages in an outbox and sends them through the
+// registered providers in the background (see outbox.go and worker.go).
 type Service struct {
 	registry *Registry
 	db       database.DB
 	logger   zerolog.Logger
 	opts     Options
+	worker   worker
 }
 
 // NewService creates a new notification Service with default (disabled)
@@ -85,81 +90,12 @@ func NewServiceWithOptions(registry *Registry, db database.DB, logger zerolog.Lo
 		db:       db,
 		logger:   logger,
 		opts:     opts,
+		worker:   worker{id: uuid.Must(uuid.NewV7()).String()},
 	}
 }
 
-// Send delivers a single notification and logs the result.
-func (s *Service) Send(ctx context.Context, eventID, attendeeID string, ch Channel, msg *Message) error {
-	provider, err := s.registry.Get(ch)
-	if err != nil {
-		return fmt.Errorf("get provider: %w", err)
-	}
-
-	// Suppression gate: skip email recipients that have unsubscribed, bounced,
-	// or complained. SMS is not gated by email suppression.
-	if s.isSuppressedEmail(ctx, ch, msg.To, eventID) {
-		s.logger.Info().Str("recipient", msg.To).Str("event_id", eventID).Msg("recipient suppressed, skipping send")
-		return nil
-	}
-
-	logID := uuid.Must(uuid.NewV7()).String()
-	now := time.Now().UTC()
-
-	// For email, append an unsubscribe footer and embed the open-tracking
-	// pixel keyed on this log row's id before logging/sending.
-	if ch == ChannelEmail {
-		s.applyUnsubscribeFooter(ctx, msg, eventID)
-		s.embedOpenPixel(msg, logID)
-	}
-
-	// Insert pending log entry with recipient and subject for tracking.
-	if err := s.insertLog(ctx, logID, eventID, attendeeID, string(ch), provider.Name(), "pending", "", msg.To, msg.Subject, nil, now); err != nil {
-		s.logger.Error().Err(err).Msg("failed to insert notification log")
-	}
-
-	// Attempt delivery with retry on transient errors.
-	const maxAttempts = 3
-	var sendErr error
-	var result *SendResult
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		result, sendErr = provider.Send(ctx, msg)
-		if sendErr == nil {
-			break
-		}
-
-		if attempt < maxAttempts {
-			// Check if context is already cancelled before retrying.
-			if ctx.Err() != nil {
-				s.logger.Warn().Err(ctx.Err()).Int("attempt", attempt).Msg("context cancelled, skipping retry")
-				break
-			}
-
-			backoff := time.Duration(1<<(attempt-1)) * time.Second // 1s, 2s, 4s
-			s.logger.Warn().Err(sendErr).Int("attempt", attempt).Dur("backoff", backoff).Msg("notification send failed, retrying")
-			time.Sleep(backoff)
-		}
-	}
-
-	if sendErr != nil {
-		// Update log to failed.
-		if err := s.updateLog(ctx, logID, "failed", sendErr.Error(), "", nil); err != nil {
-			s.logger.Error().Err(err).Msg("failed to update notification log")
-		}
-		return fmt.Errorf("send notification: %w", sendErr)
-	}
-
-	// Update log to sent with message ID for delivery tracking.
-	sentAt := time.Now().UTC()
-	var messageID string
-	if result != nil {
-		messageID = result.MessageID
-	}
-	if err := s.updateLog(ctx, logID, "sent", "", messageID, &sentAt); err != nil {
-		s.logger.Error().Err(err).Msg("failed to update notification log")
-	}
-
-	return nil
-}
+// Has reports whether messages can be sent on the channel.
+func (s *Service) Has(ch Channel) bool { return s.registry.Has(ch) }
 
 // isSuppressedEmail reports whether an email recipient is suppressed. It
 // returns false when the channel is not email or when no suppression checker
@@ -206,6 +142,7 @@ func (s *Service) applyUnsubscribeFooter(ctx context.Context, msg *Message, even
 	}
 	base := strings.TrimRight(s.opts.BaseURL, "/")
 	link := fmt.Sprintf("%s/unsubscribe?token=%s", base, token)
+	msg.UnsubscribeURL = link
 
 	if msg.Body != "" {
 		footerHTML := fmt.Sprintf(
@@ -226,99 +163,6 @@ func (s *Service) applyUnsubscribeFooter(ctx context.Context, msg *Message, even
 	if msg.Plain != "" {
 		msg.Plain += "\n\n---\nUnsubscribe from these emails: " + link + "\n"
 	}
-}
-
-// SendBatch delivers multiple notifications and logs each result.
-func (s *Service) SendBatch(ctx context.Context, eventID, attendeeID string, ch Channel, msgs []*Message) []error {
-	provider, err := s.registry.Get(ch)
-	if err != nil {
-		errs := make([]error, len(msgs))
-		for i := range errs {
-			errs[i] = fmt.Errorf("get provider: %w", err)
-		}
-		return errs
-	}
-
-	now := time.Now().UTC()
-	logIDs := make([]string, len(msgs))
-
-	// Insert pending log entries for each message, applying the unsubscribe
-	// footer and open-tracking pixel for email messages.
-	for i, msg := range msgs {
-		logIDs[i] = uuid.Must(uuid.NewV7()).String()
-		if ch == ChannelEmail {
-			s.applyUnsubscribeFooter(ctx, msg, eventID)
-			s.embedOpenPixel(msg, logIDs[i])
-		}
-		if err := s.insertLog(ctx, logIDs[i], eventID, attendeeID, string(ch), provider.Name(), "pending", "", msg.To, msg.Subject, nil, now); err != nil {
-			s.logger.Error().Err(err).Int("index", i).Msg("failed to insert notification log")
-		}
-	}
-
-	// Attempt batch delivery.
-	results, errs := provider.SendBatch(ctx, msgs)
-
-	// Update log entries with results.
-	for i, sendErr := range errs {
-		if sendErr != nil {
-			if err := s.updateLog(ctx, logIDs[i], "failed", sendErr.Error(), "", nil); err != nil {
-				s.logger.Error().Err(err).Int("index", i).Msg("failed to update notification log")
-			}
-		} else {
-			sentAt := time.Now().UTC()
-			var messageID string
-			if results[i] != nil {
-				messageID = results[i].MessageID
-			}
-			if err := s.updateLog(ctx, logIDs[i], "sent", "", messageID, &sentAt); err != nil {
-				s.logger.Error().Err(err).Int("index", i).Msg("failed to update notification log")
-			}
-		}
-	}
-
-	return errs
-}
-
-// insertLog creates a new notification_log row.
-func (s *Service) insertLog(ctx context.Context, id, eventID, attendeeID, channel, provider, status, errText, recipient, subject string, sentAt *time.Time, createdAt time.Time) error {
-	var sentAtStr sql.NullString
-	if sentAt != nil {
-		sentAtStr = sql.NullString{String: sentAt.UTC().Format(time.RFC3339), Valid: true}
-	}
-
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO notification_log (id, event_id, attendee_id, channel, provider, status, error, recipient, subject, sent_at, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, eventID, attendeeID, channel, provider, status, errText, recipient, subject, sentAtStr, createdAt.Format(time.RFC3339),
-	)
-	if err != nil {
-		return fmt.Errorf("insert notification log: %w", err)
-	}
-
-	return nil
-}
-
-// updateLog updates the status, error, message_id, and sent_at of a notification_log row.
-func (s *Service) updateLog(ctx context.Context, id, status, errText, messageID string, sentAt *time.Time) error {
-	var sentAtStr sql.NullString
-	if sentAt != nil {
-		sentAtStr = sql.NullString{String: sentAt.UTC().Format(time.RFC3339), Valid: true}
-	}
-
-	var msgIDStr sql.NullString
-	if messageID != "" {
-		msgIDStr = sql.NullString{String: messageID, Valid: true}
-	}
-
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE notification_log SET status = ?, error = ?, message_id = ?, sent_at = ? WHERE id = ?`,
-		status, errText, msgIDStr, sentAtStr, id,
-	)
-	if err != nil {
-		return fmt.Errorf("update notification log: %w", err)
-	}
-
-	return nil
 }
 
 // GetLogByID returns a single notification log entry.

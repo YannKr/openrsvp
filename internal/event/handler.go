@@ -650,7 +650,7 @@ func (h *Handler) handleAddCoHost(w http.ResponseWriter, r *http.Request) {
 
 	// Throttle notifications to 1 per hour per eventID:email pair.
 	if h.notifyCoHost != nil && h.notifyThrottle.allow(eventID, req.Email) {
-		go h.notifyCoHost(context.Background(), req.Email, eventID, organizerID)
+		h.notifyCoHost(r.Context(), req.Email, eventID, organizerID)
 	}
 
 	ch.OrganizerEmail = req.Email

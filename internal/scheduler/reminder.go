@@ -44,8 +44,8 @@ func (j *ReminderJob) Interval() time.Duration {
 	return 30 * time.Second
 }
 
-// Run executes one iteration of the reminder job: finds due reminders,
-// claims them for processing, sends notifications, and updates status.
+// Run executes one iteration of the reminder job: it finds the due reminders
+// and queues their messages.
 func (j *ReminderJob) Run(ctx context.Context) error {
 	due, err := j.store.FindDue(ctx)
 	if err != nil {
@@ -71,64 +71,59 @@ func (j *ReminderJob) Run(ctx context.Context) error {
 	return nil
 }
 
-// processReminder claims a single reminder, finds target attendees, sends
-// notifications, and updates the reminder status.
+// processReminder queues a reminder for every attendee in its target group and
+// marks it as sent, both in one transaction. The outbox delivers it from there.
 func (j *ReminderJob) processReminder(ctx context.Context, reminder *Reminder) error {
-	// Claim the reminder to prevent duplicate processing.
-	claimed, err := j.store.ClaimForProcessing(ctx, reminder.ID)
-	if err != nil {
-		return fmt.Errorf("claim reminder: %w", err)
-	}
-	if !claimed {
-		// Another worker already claimed this reminder.
-		return nil
-	}
-
-	// Find attendees in the target group.
-	attendees, err := j.findTargetAttendees(ctx, reminder.EventID, reminder.TargetGroup)
-	if err != nil {
-		if setErr := j.store.SetStatus(ctx, reminder.ID, "failed"); setErr != nil {
-			j.logger.Error().Err(setErr).Str("reminder_id", reminder.ID).Msg("failed to set reminder status to failed")
-		}
-		return fmt.Errorf("find target attendees: %w", err)
-	}
-
-	if len(attendees) == 0 {
-		j.logger.Info().
-			Str("reminder_id", reminder.ID).
-			Str("target_group", reminder.TargetGroup).
-			Msg("no attendees in target group, marking as sent")
-		return j.store.SetStatus(ctx, reminder.ID, "sent")
-	}
-
-	// Look up event details for the email template.
 	ev, err := j.lookupEvent(ctx, reminder.EventID)
 	if err != nil {
-		if setErr := j.store.SetStatus(ctx, reminder.ID, "failed"); setErr != nil {
-			j.logger.Error().Err(setErr).Str("reminder_id", reminder.ID).Msg("failed to set reminder status to failed")
-		}
 		return fmt.Errorf("lookup event for reminder: %w", err)
 	}
 
-	// Send notifications to each attendee.
-	var sendErrors int
-	for _, attendee := range attendees {
-		if err := j.sendToAttendee(ctx, reminder, attendee, ev); err != nil {
-			sendErrors++
-			j.logger.Error().
-				Err(err).
-				Str("reminder_id", reminder.ID).
-				Str("attendee_id", attendee.id).
-				Msg("failed to send reminder to attendee")
+	// The server may have been down when the reminder was due. "In 3 days!" is
+	// of no use once the event is over.
+	var deadline time.Time
+	if reminder.RemindAt.Before(ev.eventDate) {
+		deadline = ev.eventDate
+		if time.Now().After(deadline) {
+			_, err := j.store.Complete(ctx, reminder.ID, "cancelled", nil)
+			return err
 		}
 	}
 
-	// Mark the reminder based on results.
-	if sendErrors == len(attendees) {
-		return j.store.SetStatus(ctx, reminder.ID, "failed")
+	attendees, err := j.findTargetAttendees(ctx, reminder.EventID, reminder.TargetGroup)
+	if err != nil {
+		return fmt.Errorf("find target attendees: %w", err)
 	}
 
-	return j.store.SetStatus(ctx, reminder.ID, "sent")
+	var messages []*notification.Outgoing
+	for _, attendee := range attendees {
+		channel, msg := j.buildMessage(reminder, attendee, ev)
+		if msg == nil {
+			continue
+		}
+		messages = append(messages, &notification.Outgoing{
+			Key:        "reminder:" + reminder.ID + ":" + attendee.id,
+			Kind:       notification.KindReminder,
+			EventID:    reminder.EventID,
+			AttendeeID: attendee.id,
+			Channel:    channel,
+			Message:    msg,
+			Deadline:   deadline,
+		})
+	}
+
+	done, err := j.store.Complete(ctx, reminder.ID, "sent", j.notifService.Queued(messages...))
+	if err != nil {
+		return err
+	}
+	if done {
+		j.logger.Info().
+			Str("reminder_id", reminder.ID).
+			Str("target_group", reminder.TargetGroup).
+			Int("messages", len(messages)).
+			Msg("reminder queued")
+	}
+	return nil
 }
 
 // attendeeTarget holds the minimal info needed to send a notification.
@@ -224,16 +219,17 @@ func (j *ReminderJob) lookupEvent(ctx context.Context, eventID string) (*eventIn
 	return &info, nil
 }
 
-// sendToAttendee sends a reminder notification to a single attendee via their
-// preferred channel (email if available, then SMS).
-func (j *ReminderJob) sendToAttendee(ctx context.Context, reminder *Reminder, attendee attendeeTarget, ev *eventInfo) error {
+// buildMessage composes the reminder for a single attendee on their preferred
+// channel (email if available, then SMS). It returns nil when there is no way
+// to reach them.
+func (j *ReminderJob) buildMessage(reminder *Reminder, attendee attendeeTarget, ev *eventInfo) (notification.Channel, *notification.Message) {
 	message := reminder.Message
 	if message == "" {
 		message = "You have an upcoming event. Don't forget!"
 	}
 
 	// Try email first.
-	if attendee.email != nil && *attendee.email != "" {
+	if attendee.email != nil && *attendee.email != "" && j.notifService.Has(notification.ChannelEmail) {
 		eventDate := templates.FormatEventDate(ev.eventDate, ev.timezone, "January 2, 2006 at 3:04 PM MST")
 		location := ev.location
 		if location == "" {
@@ -285,21 +281,20 @@ func (j *ReminderJob) sendToAttendee(ctx context.Context, reminder *Reminder, at
 			}
 		}
 
-		return j.notifService.Send(ctx, reminder.EventID, attendee.id, notification.ChannelEmail, msg)
+		return notification.ChannelEmail, msg
 	}
 
 	// Fall back to SMS if available.
-	if attendee.phone != nil && *attendee.phone != "" {
-		msg := &notification.Message{
+	if attendee.phone != nil && *attendee.phone != "" && j.notifService.Has(notification.ChannelSMS) {
+		return notification.ChannelSMS, &notification.Message{
 			To:   *attendee.phone,
 			Body: message,
 		}
-		return j.notifService.Send(ctx, reminder.EventID, attendee.id, notification.ChannelSMS, msg)
 	}
 
 	j.logger.Warn().
 		Str("attendee_id", attendee.id).
 		Msg("attendee has no email or phone for notification")
 
-	return nil
+	return "", nil
 }

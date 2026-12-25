@@ -287,6 +287,7 @@ export interface EmailStats {
 	complained: number;
 	failed: number;
 	pending: number;
+	problems: { recipient: string; subject: string; error: string; retrying: boolean }[];
 }
 
 export interface InstanceStats {

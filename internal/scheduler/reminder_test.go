@@ -72,9 +72,23 @@ type reminderTestEnv struct {
 	db      database.DB
 	store   *ReminderStore
 	job     *ReminderJob
+	notif   *notification.Service
 	eventID string
 	email   *fakeProvider
 	sms     *fakeProvider
+}
+
+// run executes the job once and then delivers what it queued.
+func (e *reminderTestEnv) run(t *testing.T) {
+	t.Helper()
+	require.NoError(t, e.job.Run(context.Background()))
+	require.NoError(t, e.notif.DeliverDue(context.Background()))
+}
+
+func (e *reminderTestEnv) setEvent(t *testing.T, column, value string) {
+	t.Helper()
+	_, err := e.db.ExecContext(context.Background(), "UPDATE events SET "+column+" = ? WHERE id = ?", value, e.eventID)
+	require.NoError(t, err)
 }
 
 // setupReminderJob builds a test DB with an organizer + event, a notification
@@ -93,9 +107,11 @@ func setupReminderJob(t *testing.T) *reminderTestEnv {
 	eventSvc := event.NewService(eventStore, cfg.DefaultRetentionDays)
 	ev, err := eventSvc.Create(context.Background(), org.ID, event.CreateEventRequest{
 		Title:     "Test Event",
-		EventDate: "2026-06-15T14:00",
+		EventDate: time.Now().UTC().AddDate(0, 0, 3).Format(time.RFC3339),
 		Location:  "Town Hall",
 	})
+	require.NoError(t, err)
+	_, err = eventSvc.Publish(context.Background(), ev.ID, org.ID)
 	require.NoError(t, err)
 
 	emailProvider := newFakeProvider(notification.ChannelEmail)
@@ -112,6 +128,7 @@ func setupReminderJob(t *testing.T) *reminderTestEnv {
 		db:      db,
 		store:   store,
 		job:     job,
+		notif:   notifSvc,
 		eventID: ev.ID,
 		email:   emailProvider,
 		sms:     smsProvider,
@@ -163,69 +180,48 @@ func addReminder(t *testing.T, store *ReminderStore, eventID, targetGroup string
 	return r
 }
 
-// --- 1. ClaimForProcessing concurrency: the double-send lock ---
+// --- 1. Complete: a reminder is queued once ---
 
-func TestClaimForProcessingConcurrentOnlyOneWins(t *testing.T) {
+func TestCompleteRunsOnceForAScheduledReminder(t *testing.T) {
+	env := setupReminderJob(t)
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-time.Minute)
+
+	r := addReminder(t, env.store, env.eventID, "all", past, "scheduled")
+	var ran atomic.Int32
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			_, err := env.store.Complete(ctx, r.ID, "sent", func(context.Context, database.Tx) error {
+				ran.Add(1)
+				return nil
+			})
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
+	assert.EqualValues(t, 1, ran.Load(), "two runs of one reminder must not both queue it")
+
+	for _, status := range []string{"sent", "cancelled", "failed", "processing"} {
+		r := addReminder(t, env.store, env.eventID, "all", past, status)
+		done, err := env.store.Complete(ctx, r.ID, "sent", nil)
+		require.NoError(t, err)
+		assert.False(t, done, "a %q reminder must not be completed", status)
+	}
+}
+
+// If the messages cannot be stored, the reminder must stay scheduled.
+func TestCompleteKeepsReminderWhenQueueingFails(t *testing.T) {
 	env := setupReminderJob(t)
 	ctx := context.Background()
 
 	r := addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
+	_, err := env.store.Complete(ctx, r.ID, "sent", func(context.Context, database.Tx) error { return assert.AnError })
+	require.ErrorIs(t, err, assert.AnError)
 
-	const workers = 8
-	var (
-		wg        sync.WaitGroup
-		start     = make(chan struct{})
-		successes int32
-		failures  int32
-	)
-	results := make([]bool, workers)
-	errs := make([]error, workers)
-
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			<-start // sync barrier: all goroutines race from the same point.
-			claimed, err := env.store.ClaimForProcessing(ctx, r.ID)
-			results[idx] = claimed
-			errs[idx] = err
-			if err == nil {
-				if claimed {
-					atomic.AddInt32(&successes, 1)
-				} else {
-					atomic.AddInt32(&failures, 1)
-				}
-			}
-		}(i)
-	}
-
-	close(start)
-	wg.Wait()
-
-	for i, err := range errs {
-		require.NoError(t, err, "worker %d errored", i)
-	}
-	assert.Equal(t, int32(1), atomic.LoadInt32(&successes),
-		"exactly ONE concurrent claim must succeed (prevents double-send)")
-	assert.Equal(t, int32(workers-1), atomic.LoadInt32(&failures),
-		"all other claims must be no-ops")
-
-	// The row is now in 'processing'; a later claim still finds nothing.
-	claimedAgain, err := env.store.ClaimForProcessing(ctx, r.ID)
+	got, err := env.store.FindByID(ctx, r.ID)
 	require.NoError(t, err)
-	assert.False(t, claimedAgain, "a second claim of an already-claimed reminder returns not-claimed")
-}
-
-func TestClaimForProcessingNonScheduledReturnsFalse(t *testing.T) {
-	env := setupReminderJob(t)
-	ctx := context.Background()
-
-	for _, status := range []string{"sent", "cancelled", "failed", "processing"} {
-		r := addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), status)
-		claimed, err := env.store.ClaimForProcessing(ctx, r.ID)
-		require.NoError(t, err)
-		assert.False(t, claimed, "claiming a %q reminder must fail (guard: status='scheduled')", status)
-	}
+	assert.Equal(t, "scheduled", got.Status)
 }
 
 // --- 2. FindDue: only past-due, scheduled reminders ---
@@ -260,7 +256,7 @@ func TestProcessReminderSendsOnePerAttendeeAndMarksSent(t *testing.T) {
 
 	r := addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
 
-	require.NoError(t, env.job.Run(ctx))
+	env.run(t)
 
 	assert.Equal(t, 3, env.email.count(), "one email per attendee in the 'all' group")
 	assert.ElementsMatch(t,
@@ -283,7 +279,7 @@ func TestProcessReminderLinksToGuestRSVP(t *testing.T) {
 	require.NoError(t, env.db.QueryRowContext(ctx, "SELECT rsvp_token FROM attendees WHERE id = ?", id).Scan(&token))
 	addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
 
-	require.NoError(t, env.job.Run(ctx))
+	env.run(t)
 
 	require.Equal(t, 1, env.email.count())
 	env.email.mu.Lock()
@@ -295,7 +291,6 @@ func TestProcessReminderLinksToGuestRSVP(t *testing.T) {
 
 func TestProcessReminderTargetGroupFiltersByRSVPStatus(t *testing.T) {
 	env := setupReminderJob(t)
-	ctx := context.Background()
 
 	addAttendee(t, env.db, env.eventID, "Alice", "alice@example.com", "", "attending")
 	addAttendee(t, env.db, env.eventID, "Bob", "bob@example.com", "", "attending")
@@ -303,7 +298,7 @@ func TestProcessReminderTargetGroupFiltersByRSVPStatus(t *testing.T) {
 
 	addReminder(t, env.store, env.eventID, "attending", time.Now().UTC().Add(-time.Minute), "scheduled")
 
-	require.NoError(t, env.job.Run(ctx))
+	env.run(t)
 
 	assert.Equal(t, 2, env.email.count(), "only 'attending' attendees should be notified")
 	assert.ElementsMatch(t,
@@ -317,7 +312,7 @@ func TestProcessReminderNoAttendeesStillMarksSent(t *testing.T) {
 
 	r := addReminder(t, env.store, env.eventID, "attending", time.Now().UTC().Add(-time.Minute), "scheduled")
 
-	require.NoError(t, env.job.Run(ctx))
+	env.run(t)
 
 	assert.Equal(t, 0, env.email.count())
 	got, err := env.store.FindByID(ctx, r.ID)
@@ -327,14 +322,13 @@ func TestProcessReminderNoAttendeesStillMarksSent(t *testing.T) {
 
 func TestProcessReminderSMSFallbackWhenNoEmail(t *testing.T) {
 	env := setupReminderJob(t)
-	ctx := context.Background()
 
 	// Attendee with phone only -> SMS channel.
 	addAttendee(t, env.db, env.eventID, "Dave", "", "+15551234567", "attending")
 
 	addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
 
-	require.NoError(t, env.job.Run(ctx))
+	env.run(t)
 
 	assert.Equal(t, 0, env.email.count(), "no email when attendee has no email")
 	assert.Equal(t, 1, env.sms.count(), "SMS fallback used for phone-only attendee")
@@ -351,7 +345,7 @@ func TestProcessReminderDeclinedAttendeeInAllGroupStillSent(t *testing.T) {
 	addAttendee(t, env.db, env.eventID, "Carol", "carol@example.com", "", "declined")
 	r := addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
 
-	require.NoError(t, env.job.Run(ctx))
+	env.run(t)
 
 	got, err := env.store.FindByID(ctx, r.ID)
 	require.NoError(t, err)
@@ -359,31 +353,90 @@ func TestProcessReminderDeclinedAttendeeInAllGroupStillSent(t *testing.T) {
 	assert.Equal(t, 1, env.email.count())
 }
 
-func TestProcessReminderViaRunClaimsBeforeSending(t *testing.T) {
+func TestRunTwiceSendsOnce(t *testing.T) {
+	env := setupReminderJob(t)
+	addAttendee(t, env.db, env.eventID, "Alice", "alice@example.com", "", "attending")
+	addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
+
+	env.run(t)
+	env.run(t)
+	assert.Equal(t, 1, env.email.count())
+}
+
+// A cancelled event used to remind everybody, even guests who had declined.
+func TestCancelledEventSendsNoReminders(t *testing.T) {
+	env := setupReminderJob(t)
+	addAttendee(t, env.db, env.eventID, "Alice", "alice@example.com", "", "attending")
+	addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
+	env.setEvent(t, "status", "cancelled")
+
+	env.run(t)
+	assert.Equal(t, 0, env.email.count())
+}
+
+func TestReminderQueuedBeforeCancellationIsNotSent(t *testing.T) {
 	env := setupReminderJob(t)
 	ctx := context.Background()
-
 	addAttendee(t, env.db, env.eventID, "Alice", "alice@example.com", "", "attending")
-	r := addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
-
-	// Pre-claim the reminder: Run() should find it via FindDue (still
-	// 'scheduled'? no — already 'processing'), so it should not be picked up.
-	claimed, err := env.store.ClaimForProcessing(ctx, r.ID)
-	require.NoError(t, err)
-	require.True(t, claimed)
+	addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
 
 	require.NoError(t, env.job.Run(ctx))
-	assert.Equal(t, 0, env.email.count(),
-		"a reminder already in 'processing' is excluded by FindDue, so no send happens")
+	env.setEvent(t, "status", "cancelled")
+	require.NoError(t, env.notif.DeliverDue(ctx))
+	assert.Equal(t, 0, env.email.count())
+}
+
+// The server was down when the reminder was due and came back after the event.
+func TestReminderForPastEventIsNotSent(t *testing.T) {
+	env := setupReminderJob(t)
+	ctx := context.Background()
+	addAttendee(t, env.db, env.eventID, "Alice", "alice@example.com", "", "attending")
+	r := addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-3*time.Hour), "scheduled")
+	env.setEvent(t, "event_date", time.Now().UTC().Add(-time.Hour).Format(time.RFC3339))
+
+	env.run(t)
+	assert.Equal(t, 0, env.email.count())
+	got, err := env.store.FindByID(ctx, r.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "cancelled", got.Status)
+}
+
+func TestReminderShowsTimeInEventTimezone(t *testing.T) {
+	env := setupReminderJob(t)
+	addAttendee(t, env.db, env.eventID, "Alice", "alice@example.com", "", "attending")
+	addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(-time.Minute), "scheduled")
+	env.setEvent(t, "event_date", "2035-02-10T22:00:00Z")
+	env.setEvent(t, "timezone", "America/Los_Angeles")
+
+	env.run(t)
+	require.Equal(t, 1, env.email.count())
+	assert.Contains(t, env.email.sent[0].Plain, "February 10, 2035 at 2:00 PM PST")
+}
+
+func TestMoveAndCloseMissedReminders(t *testing.T) {
+	env := setupReminderJob(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	moved := addReminder(t, env.store, env.eventID, "all", now.Add(24*time.Hour), "scheduled")
+	custom := addReminder(t, env.store, env.eventID, "all", now.Add(30*time.Hour), "scheduled")
+	missed := addReminder(t, env.store, env.eventID, "all", now.Add(-time.Hour), "scheduled")
+
+	require.NoError(t, env.store.Move(ctx, env.eventID, moved.RemindAt, now.Add(48*time.Hour)))
+	remaining, err := env.store.CloseMissed(ctx, env.eventID)
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]bool{now.Add(48 * time.Hour).Unix(): true, custom.RemindAt.Unix(): true}, remaining)
+
+	got, err := env.store.FindByID(ctx, missed.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "cancelled", got.Status)
 }
 
 func TestRunWithNoDueReminders(t *testing.T) {
 	env := setupReminderJob(t)
-	ctx := context.Background()
 	// Only a future reminder exists.
 	addReminder(t, env.store, env.eventID, "all", time.Now().UTC().Add(time.Hour), "scheduled")
 
-	require.NoError(t, env.job.Run(ctx))
+	env.run(t)
 	assert.Equal(t, 0, env.email.count())
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yannkr/openrsvp/internal/auth"
+	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/testutil"
 )
@@ -308,12 +309,13 @@ func TestSendFromOrganizerTriggersNotifyAttendees(t *testing.T) {
 	ctx := context.Background()
 
 	called := make(chan struct{}, 1)
-	svc.SetNotifyAttendees(func(_ context.Context, gotEventID, gotGroup, gotSubject, gotBody string) {
-		assert.Equal(t, eventID, gotEventID)
-		assert.Equal(t, "all", gotGroup)
-		assert.Equal(t, "Event Update", gotSubject)
-		assert.Equal(t, "Please arrive 15 minutes early.", gotBody)
-		called <- struct{}{}
+	svc.SetNotifyAttendees(func(_ context.Context, msg *Message) (database.TxFunc, error) {
+		assert.NotEmpty(t, msg.ID)
+		assert.Equal(t, eventID, msg.EventID)
+		assert.Equal(t, "all", msg.RecipientID)
+		assert.Equal(t, "Event Update", msg.Subject)
+		assert.Equal(t, "Please arrive 15 minutes early.", msg.Body)
+		return func(context.Context, database.Tx) error { called <- struct{}{}; return nil }, nil
 	})
 
 	_, err := svc.SendFromOrganizer(ctx, eventID, orgID, &SendMessageRequest{
@@ -326,7 +328,7 @@ func TestSendFromOrganizerTriggersNotifyAttendees(t *testing.T) {
 
 	select {
 	case <-called:
-	case <-time.After(2 * time.Second):
+	default:
 		t.Fatal("expected notify attendees callback to be called")
 	}
 }
@@ -336,12 +338,12 @@ func TestSendFromAttendeeTriggersNotifyOrganizer(t *testing.T) {
 	ctx := context.Background()
 
 	called := make(chan struct{}, 1)
-	svc.SetNotifyOrganizer(func(_ context.Context, gotEventID, gotAttendeeID, gotSubject, gotBody string) {
-		assert.Equal(t, eventID, gotEventID)
-		assert.Equal(t, "attendee-789", gotAttendeeID)
-		assert.Equal(t, "Question", gotSubject)
-		assert.Equal(t, "Can I bring a guest?", gotBody)
-		called <- struct{}{}
+	svc.SetNotifyOrganizer(func(_ context.Context, msg *Message) (database.TxFunc, error) {
+		assert.Equal(t, eventID, msg.EventID)
+		assert.Equal(t, "attendee-789", msg.SenderID)
+		assert.Equal(t, "Question", msg.Subject)
+		assert.Equal(t, "Can I bring a guest?", msg.Body)
+		return func(context.Context, database.Tx) error { called <- struct{}{}; return nil }, nil
 	})
 
 	_, err := svc.SendFromAttendee(ctx, eventID, "attendee-789", &AttendeeSendRequest{
@@ -352,7 +354,7 @@ func TestSendFromAttendeeTriggersNotifyOrganizer(t *testing.T) {
 
 	select {
 	case <-called:
-	case <-time.After(2 * time.Second):
+	default:
 		t.Fatal("expected notify organizer callback to be called")
 	}
 }

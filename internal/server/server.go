@@ -253,6 +253,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		BaseURL:             cfg.BaseURL,
 		OpenTrackingEnabled: cfg.EmailOpenTrackingEnabled,
 		Suppression:         suppressionService,
+		Workers:             cfg.NotificationWorkers,
 	})
 
 	// Wire up notification tracking layer.
@@ -299,22 +300,26 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		})
 	}
 
-	// Wire RSVP confirmation emails into the RSVP service.
+	// Dispatch a webhook for every new RSVP.
+	rsvpService.SetOnRSVPCreated(func(_ context.Context, eventID string, attendee *rsvp.Attendee) {
+		go webhookDispatcher.Dispatch(context.Background(), eventID, "rsvp.created", map[string]any{
+			"attendeeId":   attendee.ID,
+			"attendeeName": attendee.Name,
+			"rsvpStatus":   attendee.RSVPStatus,
+			"eventId":      eventID,
+		})
+	})
+
+	// Wire RSVP confirmation emails into the RSVP service. A problem with an
+	// email must not refuse the RSVP, so it is logged and the RSVP is stored.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		rsvpService.SetNotifyRSVP(func(ctx context.Context, eventID string, attendee *rsvp.Attendee) {
+		rsvpService.SetConfirmRSVP(func(ctx context.Context, eventID string, attendee *rsvp.Attendee) (database.TxFunc, error) {
+			var emails []*notification.Outgoing
 			ev, err := eventService.GetByID(ctx, eventID)
 			if err != nil {
 				logger.Error().Err(err).Str("event_id", eventID).Msg("rsvp notify: failed to get event")
-				return
+				return nil, nil
 			}
-
-			// Dispatch webhook for RSVP event.
-			go webhookDispatcher.Dispatch(context.Background(), eventID, "rsvp.created", map[string]any{
-				"attendeeId":   attendee.ID,
-				"attendeeName": attendee.Name,
-				"rsvpStatus":   attendee.RSVPStatus,
-				"eventId":      eventID,
-			})
 
 			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
 			location := ev.Location
@@ -359,9 +364,14 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 						}
 					}
 
-					if err := notifService.Send(ctx, eventID, attendee.ID, notification.ChannelEmail, confirmMsg); err != nil {
-						logger.Error().Err(err).Str("attendee_email", *attendee.Email).Msg("rsvp notify: failed to send attendee email")
-					}
+					emails = append(emails, &notification.Outgoing{
+						Key:        "confirmation:" + attendee.ID,
+						Kind:       notification.KindConfirmation,
+						EventID:    eventID,
+						AttendeeID: attendee.ID,
+						Channel:    notification.ChannelEmail,
+						Message:    confirmMsg,
+					})
 				}
 			}
 
@@ -369,10 +379,10 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			organizer, err := authStore.FindOrganizerByID(ctx, ev.OrganizerID)
 			if err != nil {
 				logger.Error().Err(err).Str("organizer_id", ev.OrganizerID).Msg("rsvp notify: failed to get organizer")
-				return
+				return notifService.Queued(emails...), nil
 			}
 			if organizer == nil || organizer.Email == "" {
-				return
+				return notifService.Queued(emails...), nil
 			}
 
 			guestEmail := ""
@@ -391,31 +401,36 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			)
 			if err != nil {
 				logger.Error().Err(err).Str("event_id", eventID).Msg("rsvp notify: failed to render organizer template")
-				return
+				return notifService.Queued(emails...), nil
 			}
 
-			if err := notifService.Send(ctx, eventID, attendee.ID, notification.ChannelEmail, &notification.Message{
-				To:      organizer.Email,
-				Subject: "New RSVP — " + attendee.Name + " — " + ev.Title + " (" + templates.FormatEventDate(ev.EventDate, ev.Timezone, "Jan 2") + ")",
-				Body:    htmlBody,
-				Plain:   plainBody,
-			}); err != nil {
-				logger.Error().Err(err).Str("organizer_email", organizer.Email).Msg("rsvp notify: failed to send organizer email")
-			}
+			emails = append(emails, &notification.Outgoing{
+				Key:        "new-rsvp:" + attendee.ID,
+				Kind:       notification.KindOrganizer,
+				EventID:    eventID,
+				AttendeeID: attendee.ID,
+				Channel:    notification.ChannelEmail,
+				Message: &notification.Message{
+					To:      organizer.Email,
+					Subject: "New RSVP — " + attendee.Name + " — " + ev.Title + " (" + templates.FormatEventDate(ev.EventDate, ev.Timezone, "Jan 2") + ")",
+					Body:    htmlBody,
+					Plain:   plainBody,
+				},
+			})
+			return notifService.Queued(emails...), nil
 		})
 	}
 
 	// Wire import invitation emails into the RSVP service.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		rsvpService.SetOnImportInvite(func(ctx context.Context, eventID string, attendee *rsvp.Attendee) {
+		rsvpService.SetOnImportInvite(func(ctx context.Context, eventID string, attendee *rsvp.Attendee) (database.TxFunc, error) {
 			ev, err := eventService.GetByID(ctx, eventID)
 			if err != nil {
-				logger.Error().Err(err).Str("event_id", eventID).Msg("import invite: failed to get event")
-				return
+				return nil, err
 			}
 
 			if attendee.Email == nil || *attendee.Email == "" {
-				return
+				return nil, nil
 			}
 
 			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
@@ -433,18 +448,23 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				inviteURL,
 			)
 			if err != nil {
-				logger.Error().Err(err).Str("attendee_id", attendee.ID).Msg("import invite: failed to render template")
-				return
+				return nil, err
 			}
 
-			if err := notifService.Send(ctx, eventID, attendee.ID, notification.ChannelEmail, &notification.Message{
-				To:      *attendee.Email,
-				Subject: "You're Invited — " + ev.Title,
-				Body:    htmlBody,
-				Plain:   plainBody,
-			}); err != nil {
-				logger.Error().Err(err).Str("attendee_email", *attendee.Email).Msg("import invite: failed to send email")
-			}
+			return notifService.Queued(&notification.Outgoing{
+				Key:        "invitation:" + attendee.ID,
+				Kind:       notification.KindInvitation,
+				EventID:    eventID,
+				AttendeeID: attendee.ID,
+				Channel:    notification.ChannelEmail,
+				Deadline:   lastUseful(ev),
+				Message: &notification.Message{
+					To:      *attendee.Email,
+					Subject: "You're Invited — " + ev.Title,
+					Body:    htmlBody,
+					Plain:   plainBody,
+				},
+			}), nil
 		})
 	}
 
@@ -476,28 +496,33 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				return
 			}
 
-			if err := notifService.Send(ctx, eventID, addedByOrganizerID, notification.ChannelEmail, &notification.Message{
-				To:      coHostEmail,
-				Subject: "You've been added as a co-host — " + ev.Title,
-				Body:    htmlBody,
-				Plain:   plainBody,
+			if err := notifService.Enqueue(ctx, &notification.Outgoing{
+				Key:     "cohost:" + uuid.Must(uuid.NewV7()).String(),
+				Kind:    notification.KindOrganizer,
+				EventID: eventID,
+				Channel: notification.ChannelEmail,
+				Message: &notification.Message{
+					To:      coHostEmail,
+					Subject: "You've been added as a co-host — " + ev.Title,
+					Body:    htmlBody,
+					Plain:   plainBody,
+				},
 			}); err != nil {
-				logger.Error().Err(err).Str("cohost_email", coHostEmail).Msg("cohost notify: failed to send email")
+				logger.Error().Err(err).Str("cohost_email", coHostEmail).Msg("cohost notify: failed to queue email")
 			}
 		})
 	}
 
 	// Wire waitlist promotion notifications into the RSVP service.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		rsvpService.SetNotifyWaitlistPromotion(func(ctx context.Context, eventID string, attendee *rsvp.Attendee) {
+		rsvpService.SetNotifyWaitlistPromotion(func(ctx context.Context, eventID string, attendee *rsvp.Attendee) (database.TxFunc, error) {
 			ev, err := eventService.GetByID(ctx, eventID)
 			if err != nil {
-				logger.Error().Err(err).Str("event_id", eventID).Msg("waitlist promote: failed to get event")
-				return
+				return nil, err
 			}
 
 			if attendee.Email == nil || *attendee.Email == "" {
-				return
+				return nil, nil
 			}
 
 			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
@@ -509,18 +534,24 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 
 			htmlBody, plainBody, err := templates.RenderWaitlistPromotion(ev.Title, eventDate, location, modifyURL)
 			if err != nil {
-				logger.Error().Err(err).Str("attendee_id", attendee.ID).Msg("waitlist promote: failed to render template")
-				return
+				return nil, err
 			}
 
-			if err := notifService.Send(ctx, eventID, attendee.ID, notification.ChannelEmail, &notification.Message{
-				To:      *attendee.Email,
-				Subject: "A spot opened up! — " + ev.Title,
-				Body:    htmlBody,
-				Plain:   plainBody,
-			}); err != nil {
-				logger.Error().Err(err).Str("attendee_email", *attendee.Email).Msg("waitlist promote: failed to send email")
-			}
+			return notifService.Queued(&notification.Outgoing{
+				// A guest can lose the spot and be promoted again later.
+				Key:        "promotion:" + uuid.Must(uuid.NewV7()).String(),
+				Kind:       notification.KindPromotion,
+				EventID:    eventID,
+				AttendeeID: attendee.ID,
+				Channel:    notification.ChannelEmail,
+				Deadline:   lastUseful(ev),
+				Message: &notification.Message{
+					To:      *attendee.Email,
+					Subject: "A spot opened up! — " + ev.Title,
+					Body:    htmlBody,
+					Plain:   plainBody,
+				},
+			}), nil
 		})
 	}
 
@@ -587,17 +618,15 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	// Wire email dispatch into message service so organizer messages are
 	// delivered to attendees via email.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		messageService.SetNotifyAttendees(func(ctx context.Context, eventID, recipientGroup, subject, body string) {
-			ev, err := eventService.GetByID(ctx, eventID)
+		messageService.SetNotifyAttendees(func(ctx context.Context, msg *message.Message) (database.TxFunc, error) {
+			ev, err := eventService.GetByID(ctx, msg.EventID)
 			if err != nil {
-				logger.Error().Err(err).Str("event_id", eventID).Msg("message notify: failed to get event")
-				return
+				return nil, err
 			}
 
-			attendees, err := rsvpService.ListByEvent(ctx, eventID)
+			attendees, err := rsvpService.ListByEvent(ctx, msg.EventID)
 			if err != nil {
-				logger.Error().Err(err).Str("event_id", eventID).Msg("message notify: failed to list attendees")
-				return
+				return nil, err
 			}
 
 			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
@@ -606,10 +635,10 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				location = "TBD"
 			}
 
-			sent := 0
+			var emails []*notification.Outgoing
 			for _, a := range attendees {
 				// Filter by group.
-				if recipientGroup != "all" && a.RSVPStatus != recipientGroup {
+				if msg.RecipientID != "all" && a.RSVPStatus != msg.RecipientID {
 					continue
 				}
 				if a.Email == nil || *a.Email == "" {
@@ -618,51 +647,53 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 
 				// Each recipient is a known guest: link to their own RSVP.
 				inviteURL := cfg.BaseURL + "/r/" + a.RSVPToken
-				htmlBody, plainBody, err := templates.RenderEventReminder(ev.Title, eventDate, location, body, inviteURL)
+				htmlBody, plainBody, err := templates.RenderEventReminder(ev.Title, eventDate, location, msg.Body, inviteURL)
 				if err != nil {
-					logger.Error().Err(err).Str("attendee_id", a.ID).Msg("message notify: failed to render template")
-					continue
+					return nil, err
 				}
 
-				if err := notifService.Send(ctx, eventID, a.ID, notification.ChannelEmail, &notification.Message{
-					To:      *a.Email,
-					Subject: subject,
-					Body:    htmlBody,
-					Plain:   plainBody,
-				}); err != nil {
-					logger.Error().Err(err).Str("attendee_email", *a.Email).Msg("message notify: failed to send email")
-					continue
-				}
-				sent++
+				emails = append(emails, &notification.Outgoing{
+					Key:        "message:" + msg.ID + ":" + a.ID,
+					Kind:       notification.KindMessage,
+					EventID:    msg.EventID,
+					AttendeeID: a.ID,
+					Channel:    notification.ChannelEmail,
+					Message: &notification.Message{
+						To:      *a.Email,
+						Subject: msg.Subject,
+						Body:    htmlBody,
+						Plain:   plainBody,
+					},
+				})
 			}
 
 			logger.Info().
-				Str("event_id", eventID).
-				Str("group", recipientGroup).
-				Int("sent", sent).
-				Msg("message notify: emails dispatched")
+				Str("event_id", msg.EventID).
+				Str("group", msg.RecipientID).
+				Int("emails", len(emails)).
+				Msg("message notify: emails prepared")
+			return notifService.Queued(emails...), nil
 		})
 
-		messageService.SetNotifyOrganizer(func(ctx context.Context, eventID, attendeeID, subject, body string) {
-			ev, err := eventService.GetByID(ctx, eventID)
+		messageService.SetNotifyOrganizer(func(ctx context.Context, msg *message.Message) (database.TxFunc, error) {
+			ev, err := eventService.GetByID(ctx, msg.EventID)
 			if err != nil {
-				logger.Error().Err(err).Str("event_id", eventID).Msg("attendee notify: failed to get event")
-				return
+				return nil, err
 			}
 
 			organizer, err := authStore.FindOrganizerByID(ctx, ev.OrganizerID)
 			if err != nil {
-				logger.Error().Err(err).Str("organizer_id", ev.OrganizerID).Msg("attendee notify: failed to get organizer")
-				return
+				return nil, err
 			}
 			if organizer == nil || organizer.Email == "" {
-				return
+				return nil, nil
 			}
 
 			// Look up attendee name for a personalized notification.
-			senderName := "A guest"
-			if attendee, err := rsvpStore.FindByID(ctx, attendeeID); err == nil && attendee != nil {
+			senderName, attendeeID := "A guest", ""
+			if attendee, err := rsvpStore.FindByID(ctx, msg.SenderID); err == nil && attendee != nil {
 				senderName = attendee.Name
+				attendeeID = attendee.ID
 			}
 
 			eventDate := templates.FormatEventDate(ev.EventDate, ev.Timezone, "January 2, 2006 at 3:04 PM MST")
@@ -671,27 +702,31 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 				location = "TBD"
 			}
 
-			dashboardURL := cfg.BaseURL + "/events/" + eventID + "/messages"
+			dashboardURL := cfg.BaseURL + "/events/" + msg.EventID + "/messages"
 			htmlBody, plainBody, err := templates.RenderEventReminder(
 				ev.Title,
 				eventDate,
 				location,
-				senderName+" sent you a message:\n\n"+body,
+				senderName+" sent you a message:\n\n"+msg.Body,
 				dashboardURL,
 			)
 			if err != nil {
-				logger.Error().Err(err).Str("event_id", eventID).Msg("attendee notify: failed to render template")
-				return
+				return nil, err
 			}
 
-			if err := notifService.Send(ctx, eventID, attendeeID, notification.ChannelEmail, &notification.Message{
-				To:      organizer.Email,
-				Subject: "New message from " + senderName + " — " + subject,
-				Body:    htmlBody,
-				Plain:   plainBody,
-			}); err != nil {
-				logger.Error().Err(err).Str("organizer_email", organizer.Email).Msg("attendee notify: failed to send email")
-			}
+			return notifService.Queued(&notification.Outgoing{
+				Key:        "message:" + msg.ID,
+				Kind:       notification.KindOrganizer,
+				EventID:    msg.EventID,
+				AttendeeID: attendeeID,
+				Channel:    notification.ChannelEmail,
+				Message: &notification.Message{
+					To:      organizer.Email,
+					Subject: "New message from " + senderName + " — " + msg.Subject,
+					Body:    htmlBody,
+					Plain:   plainBody,
+				},
+			}), nil
 		})
 	}
 
@@ -739,9 +774,20 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			{3 * 24 * time.Hour, "Reminder: " + e.Title + " is in 3 days!"},
 		}
 
+		// A reopened event keeps the reminders it had. Close the ones whose
+		// time passed meanwhile, and do not add a default that is still there.
+		existing, err := reminderStore.CloseMissed(ctx, e.ID)
+		if err != nil {
+			logger.Error().Err(err).Str("event_id", e.ID).Msg("failed to read existing reminders")
+			return
+		}
+
 		now := time.Now().UTC()
 		for _, d := range defaults {
 			remindAt := e.EventDate.Add(-d.offset)
+			if existing[remindAt.Unix()] {
+				continue
+			}
 			if remindAt.Before(now) {
 				logger.Debug().
 					Str("event_id", e.ID).
@@ -773,18 +819,28 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		}
 	})
 
+	// Keep the default reminders 1 week and 3 days before when the date moves.
+	eventService.SetOnReschedule(func(ctx context.Context, e *event.Event, previous time.Time) {
+		for _, offset := range []time.Duration{7 * 24 * time.Hour, 3 * 24 * time.Hour} {
+			if err := reminderStore.Move(ctx, e.ID, previous.Add(-offset), e.EventDate.Add(-offset)); err != nil {
+				logger.Error().Err(err).Str("event_id", e.ID).Msg("failed to move default reminder")
+			}
+		}
+	})
+
+	eventService.SetOnCancelled(func(_ context.Context, e *event.Event) {
+		go webhookDispatcher.Dispatch(context.Background(), e.ID, "event.cancelled", map[string]any{
+			"eventId": e.ID,
+			"title":   e.Title,
+		})
+	})
+
 	// Send cancellation notifications to attending/maybe attendees when an event is cancelled.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		eventService.SetOnCancel(func(ctx context.Context, e *event.Event) {
-			go webhookDispatcher.Dispatch(context.Background(), e.ID, "event.cancelled", map[string]any{
-				"eventId": e.ID,
-				"title":   e.Title,
-			})
-
+		eventService.SetOnCancel(func(ctx context.Context, e *event.Event) (database.TxFunc, error) {
 			attendees, err := rsvpService.ListByEvent(ctx, e.ID)
 			if err != nil {
-				logger.Error().Err(err).Str("event_id", e.ID).Msg("cancel notify: failed to list attendees")
-				return
+				return nil, err
 			}
 
 			eventDate := templates.FormatEventDate(e.EventDate, e.Timezone, "January 2, 2006 at 3:04 PM MST")
@@ -794,7 +850,11 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			}
 			cancelMessage := "This event has been cancelled by the organizer. We apologize for any inconvenience."
 
-			sent := 0
+			// Two clicks on Cancel see the same version of the event, so they
+			// share the key and send one notice.
+			key := "cancellation:" + e.ID + ":" + e.UpdatedAt.UTC().Format(time.RFC3339) + ":"
+
+			var emails []*notification.Outgoing
 			for _, a := range attendees {
 				if a.RSVPStatus != "attending" && a.RSVPStatus != "maybe" {
 					continue
@@ -808,26 +868,29 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 					cfg.BaseURL+"/i/"+e.ShareToken,
 				)
 				if err != nil {
-					logger.Error().Err(err).Str("attendee_id", a.ID).Msg("cancel notify: failed to render template")
-					continue
+					return nil, err
 				}
 
-				if err := notifService.Send(ctx, e.ID, a.ID, notification.ChannelEmail, &notification.Message{
-					To:      *a.Email,
-					Subject: "Event Cancelled -- " + e.Title,
-					Body:    htmlBody,
-					Plain:   plainBody,
-				}); err != nil {
-					logger.Error().Err(err).Str("attendee_email", *a.Email).Msg("cancel notify: failed to send email")
-					continue
-				}
-				sent++
+				emails = append(emails, &notification.Outgoing{
+					Key:        key + a.ID,
+					Kind:       notification.KindCancellation,
+					EventID:    e.ID,
+					AttendeeID: a.ID,
+					Channel:    notification.ChannelEmail,
+					Message: &notification.Message{
+						To:      *a.Email,
+						Subject: "Event Cancelled -- " + e.Title,
+						Body:    htmlBody,
+						Plain:   plainBody,
+					},
+				})
 			}
 
 			logger.Info().
 				Str("event_id", e.ID).
-				Int("sent", sent).
-				Msg("cancel notify: cancellation emails dispatched")
+				Int("emails", len(emails)).
+				Msg("cancel notify: cancellation emails prepared")
+			return notifService.Queued(emails...), nil
 		})
 	}
 
@@ -986,6 +1049,9 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 // Start begins listening and blocks until the provided context is cancelled.
 // It performs a graceful shutdown when the context is done.
 func (s *Server) Start(ctx context.Context) error {
+	// Start sending queued messages, including any left from the last run.
+	s.notifService.Start()
+
 	// Start background scheduler.
 	s.scheduler.Start(ctx)
 
@@ -1021,6 +1087,19 @@ func (s *Server) Start(ctx context.Context) error {
 		return fmt.Errorf("server shutdown: %w", err)
 	}
 
+	// Finish the messages that are being sent. The rest waits in the outbox.
+	// Docker kills a container 10 seconds after asking it to stop.
+	s.notifService.Stop(7 * time.Second)
+
 	s.logger.Info().Msg("server stopped gracefully")
 	return nil
+}
+
+// lastUseful is the time after which an invitation no longer makes sense: the
+// end of the event or, without one, a day after it starts.
+func lastUseful(e *event.Event) time.Time {
+	if e.EndDate != nil {
+		return *e.EndDate
+	}
+	return e.EventDate.Add(24 * time.Hour)
 }

@@ -13,7 +13,8 @@ import (
 
 // DeliveryEvent represents an inbound delivery status update from an email provider.
 type DeliveryEvent struct {
-	MessageID     string
+	MessageID     string // the id the provider assigned
+	LogID         string // our own id, for a provider that repeats it; may be empty
 	EventType     string // "delivered", "opened", "clicked", "bounced", "complained"
 	Timestamp     time.Time
 	BounceType    string // Only for "bounced" events: "hard", "soft", "undetermined"
@@ -30,7 +31,20 @@ type EmailStats struct {
 	Complained int `json:"complained"`
 	Failed     int `json:"failed"`
 	Pending    int `json:"pending"`
+	// Problems lists the emails that failed, and the ones still waiting after
+	// a failed attempt. It holds at most maxProblems entries.
+	Problems []EmailProblem `json:"problems"`
 }
+
+// EmailProblem says who did not get an email and why.
+type EmailProblem struct {
+	Recipient string `json:"recipient"`
+	Subject   string `json:"subject"`
+	Error     string `json:"error"`
+	Retrying  bool   `json:"retrying"`
+}
+
+const maxProblems = 100
 
 var validDeliveryStatuses = map[string]bool{
 	"unknown": true, "delivered": true, "opened": true,
@@ -60,12 +74,12 @@ func (s *TrackingService) ProcessDeliveryEvent(ctx context.Context, event Delive
 		return fmt.Errorf("invalid delivery event type: %s", event.EventType)
 	}
 
-	// Look up by message_id.
+	// Look up by our own id or by message_id.
 	var currentStatus string
 	var logID string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, delivery_status FROM notification_log WHERE message_id = ?`,
-		event.MessageID).Scan(&logID, &currentStatus)
+		`SELECT id, delivery_status FROM notification_log WHERE id = ? OR message_id = ?`,
+		event.LogID, event.MessageID).Scan(&logID, &currentStatus)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return fmt.Errorf("no notification log entry for message_id: %s", event.MessageID)
@@ -164,5 +178,34 @@ func (s *TrackingService) GetEmailStats(ctx context.Context, eventID string) (*E
 			stats.Complained += count
 		}
 	}
-	return stats, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate email stats: %w", err)
+	}
+	_ = rows.Close()
+
+	stats.Problems, err = s.problems(ctx, eventID)
+	return stats, err
+}
+
+func (s *TrackingService) problems(ctx context.Context, eventID string) ([]EmailProblem, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT recipient, subject, error, status FROM notification_log
+		 WHERE event_id = ? AND channel = 'email' AND status IN ('failed', 'pending') AND error <> ''
+		 ORDER BY status, id DESC LIMIT ?`, eventID, maxProblems)
+	if err != nil {
+		return nil, fmt.Errorf("query email problems: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	problems := []EmailProblem{}
+	for rows.Next() {
+		var p EmailProblem
+		var status string
+		if err := rows.Scan(&p.Recipient, &p.Subject, &p.Error, &status); err != nil {
+			return nil, fmt.Errorf("scan email problem: %w", err)
+		}
+		p.Retrying = status == "pending"
+		problems = append(problems, p)
+	}
+	return problems, rows.Err()
 }

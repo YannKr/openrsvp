@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"github.com/yannkr/openrsvp/internal/database"
 	"io"
 	"strconv"
 	"strings"
@@ -60,13 +61,9 @@ type CSVImportResult struct {
 	Invited    int `json:"invited"`
 }
 
-// ImportInviteFunc is called after a CSV-imported attendee is created when
-// the organizer has opted to send invitations.
-type ImportInviteFunc func(ctx context.Context, eventID string, attendee *Attendee)
-
-// SetOnImportInvite registers the function that sends invitation emails to
+// SetOnImportInvite registers the function that prepares invitation emails for
 // CSV-imported attendees.
-func (s *Service) SetOnImportInvite(fn ImportInviteFunc) {
+func (s *Service) SetOnImportInvite(fn PrepareEmailFunc) {
 	s.onImportInvite = fn
 }
 
@@ -321,7 +318,17 @@ func (s *Service) ExecuteCSVImport(ctx context.Context, eventID, organizerID str
 			attendee.Phone = &phone
 		}
 
-		if err := s.store.Create(ctx, attendee); err != nil {
+		// The invitation is stored together with the guest. A guest who was
+		// imported without one would be a duplicate next time and never get it.
+		var invitation database.TxFunc
+		if req.SendInvitations && row.Email != "" {
+			invitation, err = s.prepareEmail(ctx, s.onImportInvite, eventID, attendee)
+			if err != nil {
+				return nil, fmt.Errorf("prepare invitation: %w", err)
+			}
+		}
+
+		if err := s.store.CreateWith(ctx, attendee, invitation); err != nil {
 			s.logger.Error().Err(err).Str("name", row.Name).Msg("csv import: failed to create attendee")
 			result.Failed++
 			continue
@@ -334,14 +341,7 @@ func (s *Service) ExecuteCSVImport(ctx context.Context, eventID, organizerID str
 			existingEmails[strings.ToLower(row.Email)] = true
 		}
 
-		// Send invitation if requested and attendee has an email.
-		if req.SendInvitations && attendee.Email != nil && *attendee.Email != "" && s.onImportInvite != nil {
-			inviteFn := s.onImportInvite
-			a := attendee
-			evID := eventID
-			s.asyncNotify(func() {
-				inviteFn(context.Background(), evID, a)
-			})
+		if invitation != nil {
 			result.Invited++
 		}
 	}

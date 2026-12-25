@@ -2,13 +2,14 @@ package rsvp
 
 import (
 	"context"
+	"errors"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/security"
 )
@@ -390,13 +391,12 @@ func TestExecuteCSVImport_SendInvitations(t *testing.T) {
 	require.NoError(t, err)
 	ev := createPublishedEvent(t, eventSvc, org.ID)
 
-	// Track invitation count via atomic so the asyncNotify goroutines spawned
-	// inside ExecuteCSVImport cannot race with the test goroutine.
-	var invitedCount atomic.Int32
-	svc.SetOnImportInvite(func(ctx context.Context, eventID string, attendee *Attendee) {
-		if attendee.Email != nil {
-			invitedCount.Add(1)
-		}
+	invited := 0
+	svc.SetOnImportInvite(func(_ context.Context, _ string, _ *Attendee) (database.TxFunc, error) {
+		return func(context.Context, database.Tx) error {
+			invited++
+			return nil
+		}, nil
 	})
 
 	req := CSVImportRequest{
@@ -412,7 +412,41 @@ func TestExecuteCSVImport_SendInvitations(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 3, result.Imported)
 	assert.Equal(t, 2, result.Invited)
-	_ = invitedCount.Load() // keep variable live; assertion above covers behavior
+	assert.Equal(t, 2, invited)
+}
+
+// A guest stored without the invitation would count as a duplicate in the next
+// import and never be invited, so the two must succeed or fail together.
+func TestExecuteCSVImport_GuestIsNotStoredWithoutInvitation(t *testing.T) {
+	svc, eventSvc, authStore := setupRSVP(t)
+	ctx := context.Background()
+
+	org, err := authStore.CreateOrganizer(ctx, "org@example.com")
+	require.NoError(t, err)
+	ev := createPublishedEvent(t, eventSvc, org.ID)
+
+	svc.SetOnImportInvite(func(_ context.Context, _ string, a *Attendee) (database.TxFunc, error) {
+		return func(context.Context, database.Tx) error {
+			if a.Name == "Bob" {
+				return errors.New("queue unavailable")
+			}
+			return nil
+		}, nil
+	})
+
+	result, err := svc.ExecuteCSVImport(ctx, ev.ID, org.ID, CSVImportRequest{
+		Rows:            []CSVImportRow{{Name: "Alice", Email: "alice@example.com"}, {Name: "Bob", Email: "bob@example.com"}},
+		SendInvitations: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Imported)
+	assert.Equal(t, 1, result.Invited)
+	assert.Equal(t, 1, result.Failed)
+
+	guests, err := svc.ListByEvent(ctx, ev.ID)
+	require.NoError(t, err)
+	require.Len(t, guests, 1)
+	assert.Equal(t, "Alice", guests[0].Name)
 }
 
 func TestExecuteCSVImport_NoInvitationsWhenNotRequested(t *testing.T) {
@@ -424,8 +458,9 @@ func TestExecuteCSVImport_NoInvitationsWhenNotRequested(t *testing.T) {
 	ev := createPublishedEvent(t, eventSvc, org.ID)
 
 	inviteCalled := false
-	svc.SetOnImportInvite(func(ctx context.Context, eventID string, attendee *Attendee) {
+	svc.SetOnImportInvite(func(_ context.Context, _ string, _ *Attendee) (database.TxFunc, error) {
 		inviteCalled = true
+		return nil, nil
 	})
 
 	req := CSVImportRequest{
@@ -588,7 +623,7 @@ func TestCSVEmailValidation(t *testing.T) {
 		{"user@example.com", true},
 		{"user+tag@example.com", true},
 		{"u@a.co", true},
-		{"", false},        // Empty - but we skip validation for empty
+		{"", false}, // Empty - but we skip validation for empty
 		{"notanemail", false},
 		{"@example.com", false},
 		{"user@", false},

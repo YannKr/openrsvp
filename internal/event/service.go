@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/errcode"
 )
 
@@ -30,7 +31,9 @@ type Service struct {
 	smsEnabled       bool
 	onPublish        func(ctx context.Context, e *Event)
 	onDuplicate      func(ctx context.Context, srcEventID, newEventID string)
-	onCancel         func(ctx context.Context, e *Event)
+	onCancel         CancelNoticesFunc
+	onCancelled      func(ctx context.Context, e *Event)
+	onReschedule     func(ctx context.Context, e *Event, previous time.Time)
 }
 
 // NewService creates a new event Service.
@@ -53,10 +56,26 @@ func (s *Service) SetOnDuplicate(fn func(ctx context.Context, srcEventID, newEve
 	s.onDuplicate = fn
 }
 
-// SetOnCancel registers a callback that is invoked after an event is
-// cancelled when the organizer requests attendee notification.
-func (s *Service) SetOnCancel(fn func(ctx context.Context, e *Event)) {
+// CancelNoticesFunc prepares the cancellation notices for an event. The
+// returned work is committed together with the cancellation, so an event is
+// never cancelled without its notices.
+type CancelNoticesFunc func(ctx context.Context, e *Event) (database.TxFunc, error)
+
+// SetOnCancel registers the function that prepares cancellation notices. It is
+// called when the organizer requests attendee notification.
+func (s *Service) SetOnCancel(fn CancelNoticesFunc) {
 	s.onCancel = fn
+}
+
+// SetOnCancelled registers a callback that is invoked after every cancellation.
+func (s *Service) SetOnCancelled(fn func(ctx context.Context, e *Event)) {
+	s.onCancelled = fn
+}
+
+// SetOnReschedule registers a callback that is invoked after the date of an
+// event has changed.
+func (s *Service) SetOnReschedule(fn func(ctx context.Context, e *Event, previous time.Time)) {
+	s.onReschedule = fn
 }
 
 // SetSMSEnabled sets whether SMS notifications are available. When disabled,
@@ -341,6 +360,7 @@ func (s *Service) Update(ctx context.Context, eventID, organizerID string, req U
 		}
 		e.Description = *req.Description
 	}
+	previousDate := e.EventDate
 	if req.EventDate != nil {
 		t, err := parseFlexibleTime(*req.EventDate)
 		if err != nil {
@@ -422,6 +442,10 @@ func (s *Service) Update(ctx context.Context, eventID, organizerID string, req U
 		return nil, err
 	}
 
+	if s.onReschedule != nil && !e.EventDate.Equal(previousDate) {
+		s.onReschedule(ctx, e, previousDate)
+	}
+
 	return e, nil
 }
 
@@ -461,8 +485,7 @@ func (s *Service) Publish(ctx context.Context, eventID, organizerID string) (*Ev
 
 // Cancel transitions an event from published to cancelled status. The event
 // owner or a co-host can cancel.
-// When notifyAttendees is true, the onCancel callback is invoked to
-// send cancellation notifications.
+// When notifyAttendees is true, the attending and maybe guests are notified.
 func (s *Service) Cancel(ctx context.Context, eventID, organizerID string, notifyAttendees bool) (*Event, error) {
 	e, err := s.store.FindByID(ctx, eventID)
 	if err != nil {
@@ -483,13 +506,20 @@ func (s *Service) Cancel(ctx context.Context, eventID, organizerID string, notif
 		return nil, errcode.Validationf("event can only be cancelled from published status, current status: %s", e.Status)
 	}
 
+	var notices database.TxFunc
+	if notifyAttendees && s.onCancel != nil {
+		if notices, err = s.onCancel(ctx, e); err != nil {
+			return nil, fmt.Errorf("prepare cancellation notices: %w", err)
+		}
+	}
+
 	e.Status = "cancelled"
-	if err := s.store.Update(ctx, e); err != nil {
+	if err := s.store.UpdateWith(ctx, e, notices); err != nil {
 		return nil, err
 	}
 
-	if notifyAttendees && s.onCancel != nil {
-		s.onCancel(ctx, e)
+	if s.onCancelled != nil {
+		s.onCancelled(ctx, e)
 	}
 
 	return e, nil

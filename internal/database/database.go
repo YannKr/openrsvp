@@ -52,3 +52,29 @@ func New(cfg *config.Config) (DB, error) {
 		return nil, fmt.Errorf("unsupported database driver: %s", cfg.DBDriver)
 	}
 }
+
+// TxFunc is work that must be committed together with the caller's own change.
+type TxFunc func(ctx context.Context, tx Tx) error
+
+// InTx runs each function in one transaction and commits if all succeed. Nil
+// functions are skipped. With SQLite the transaction holds the only connection,
+// so the functions must use tx and never the DB itself.
+func InTx(ctx context.Context, db DB, fns ...TxFunc) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, fn := range fns {
+		if fn == nil {
+			continue
+		}
+		if err := fn(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
+}
