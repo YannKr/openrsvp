@@ -5,6 +5,7 @@ resources:
 
 openrsvp:
   base_url: http://localhost:8080
+  trusted_proxies: ""
   smtp_host: ""
   smtp_port: 587
   smtp_username: ""

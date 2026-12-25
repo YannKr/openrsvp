@@ -27,6 +27,14 @@ questions:
           schema:
             type: string
             default: ""
+        - variable: trusted_proxies
+          label: Trusted Proxies
+          description: |
+            Only behind a reverse proxy or tunnel. Its address, such as 192.168.1.2, or 172.16.0.0/12 for one in Docker.</br>
+            Without it, one visitor can use up the sign-in limit for everybody.
+          schema:
+            type: string
+            default: ""
         - variable: smtp_host
           label: SMTP Server
           description: |

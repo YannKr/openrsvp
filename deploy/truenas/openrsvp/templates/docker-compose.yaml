@@ -14,6 +14,7 @@
 {% do c1.environment.add_env("UPLOADS_DIR", "%s/uploads" | format(values.consts.data_path)) %}
 {% do c1.environment.add_env("SESSION_EXPIRY", "8760h") %}
 {% do c1.environment.add_env("BASE_URL", values.openrsvp.base_url) %}
+{% do c1.environment.add_env("TRUSTED_PROXIES", values.openrsvp.trusted_proxies) %}
 {% do c1.environment.add_env("SMTP_HOST", values.openrsvp.smtp_host) %}
 {% do c1.environment.add_env("SMTP_PORT", values.openrsvp.smtp_port) %}
 {% do c1.environment.add_env("SMTP_USERNAME", values.openrsvp.smtp_username) %}

@@ -1,7 +1,7 @@
 name: openrsvp
 services:
   openrsvp:
-    image: ghcr.io/yannkr/openrsvp:1.8.7
+    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:REPLACE_WITH_DIGEST
     container_name: openrsvp
     # CasaOS creates the data folder as root. Give it to the user of the image,
     # then run OpenRSVP as that user.
@@ -16,6 +16,7 @@ services:
       ALLOW_HTTP: "true"
       SESSION_EXPIRY: 8760h
       BASE_URL: ""
+      TRUSTED_PROXIES: ""
       SMTP_HOST: ""
       SMTP_PORT: "587"
       SMTP_USERNAME: ""
@@ -34,6 +35,9 @@ services:
         - container: BASE_URL
           description:
             en_US: The address your guests open, such as http://192.168.1.10:8825 or https://rsvp.example.com
+        - container: TRUSTED_PROXIES
+          description:
+            en_US: Only behind a reverse proxy or tunnel. Its address, such as 192.168.1.2 or 172.16.0.0/12 for one in Docker. Without it, one visitor can use up the sign-in limit for everybody
         - container: SMTP_HOST
           description:
             en_US: SMTP server of your email provider, such as smtp.example.com
@@ -89,7 +93,7 @@ x-casaos:
         **First sign-in:** OpenRSVP asks for a setup code. It is in the log of the app: open the menu of OpenRSVP, then Settings, then the terminal and logs button, then Logs. The code works once, for an hour. After that, the log shows a new one.
 
         **Email:** to email invitations and sign-in links, fill in the SMTP settings of your email provider in the settings of the app. Without email you stay signed in only in the browser that you used first.
-  version: "1.8.7"
+  version: "1.10.0"
   website: https://github.com/YannKr/openrsvp
   repo: https://github.com/YannKr/openrsvp
   support: https://github.com/YannKr/openrsvp/issues

@@ -7,7 +7,7 @@
   "dynamic_config": true,
   "port": 8825,
   "tipi_version": 1,
-  "version": "1.8.7",
+  "version": "1.10.0",
   "categories": ["social"],
   "description": "Design an invitation, share the link, and see who is coming. Guests answer with one click and need no account. No ads, no tracking.",
   "short_desc": "Invitations and RSVPs without ads",

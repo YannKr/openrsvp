@@ -1,11 +1,13 @@
 services:
   openrsvp:
-    image: ghcr.io/yannkr/openrsvp:1.8.7
+    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:REPLACE_WITH_DIGEST
     environment:
       ENV: production
       ALLOW_HTTP: "true"
       BASE_URL: ${APP_PROTOCOL:-http}://${APP_DOMAIN}
       SESSION_EXPIRY: 8760h
+      # The Docker networks of Runtipi, where its proxy is
+      TRUSTED_PROXIES: 10.128.0.0/9,172.16.0.0/12
       SMTP_HOST: ${OPENRSVP_SMTP_HOST:-}
       SMTP_PORT: ${OPENRSVP_SMTP_PORT:-587}
       SMTP_USERNAME: ${OPENRSVP_SMTP_USERNAME:-}

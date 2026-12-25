@@ -10,7 +10,7 @@ services:
       PROXY_AUTH_ADD: "false"
 
   web:
-    image: ghcr.io/yannkr/openrsvp:1.8.7@sha256:REPLACE_WITH_DIGEST
+    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:REPLACE_WITH_DIGEST
     user: "1000:1000"
     restart: on-failure
     environment:
@@ -18,6 +18,7 @@ services:
       ALLOW_HTTP: "true"
       BASE_URL: http://${DEVICE_DOMAIN_NAME}:${APP_PROXY_PORT}
       SETUP_CODE: ${APP_PASSWORD}
+      # The limits for signing in count per visitor, not per proxy.
       TRUSTED_PROXIES: ${NETWORK_IP}/16
       # Without email there is no way to sign in again, so stay signed in.
       SESSION_EXPIRY: 8760h

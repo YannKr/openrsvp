@@ -8,6 +8,9 @@ option() {
 export ENV=production ALLOW_HTTP=true
 # Without email there is no easy way to sign in again, so stay signed in.
 export SESSION_EXPIRY=8760h
+# The network of all apps, where a proxy or tunnel app is. Without this, one
+# visitor could use up the sign-in limit for everybody.
+export TRUSTED_PROXIES=172.30.32.0/23
 BASE_URL=$(option base_url)
 export BASE_URL="${BASE_URL:-http://homeassistant.local:8125}"
 export SMTP_HOST="$(option smtp_host)"

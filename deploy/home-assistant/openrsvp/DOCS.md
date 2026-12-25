@@ -14,3 +14,5 @@ To email invitations and sign-in links, fill in the SMTP settings of your email 
 ## Guests outside your home
 
 They must be able to reach the page, for example through a reverse proxy with HTTPS or a Cloudflare Tunnel to port 8125. Then set "Address" to what they type. They do not need access to Home Assistant.
+
+Use a proxy or tunnel that runs as a Home Assistant app. Behind one on another computer, all visitors count as one, and one of them can use up the sign-in limit for everybody.
