@@ -33,7 +33,9 @@ type phraseClass struct {
 	final bool // only before punctuation or the end
 }
 
-var loadLexicons = sync.OnceValue(func() []*lexicon {
+var loadLexicons = sync.OnceValue(parseLexicons)
+
+func parseLexicons() []*lexicon {
 	var all []*lexicon
 	var lex *lexicon
 	for line := range strings.Lines(lexiconSource) {
@@ -79,7 +81,7 @@ var loadLexicons = sync.OnceValue(func() []*lexicon {
 		}
 	}
 	return all
-})
+}
 
 // splitTop splits at each | that is not inside brackets.
 func splitTop(s string) []string {

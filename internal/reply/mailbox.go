@@ -23,6 +23,7 @@ const (
 	imapDialTimeout = 20 * time.Second
 	imapTimeout     = 3 * time.Minute // for one visit to the mailbox
 	maxMailsAVisit  = 500
+	maxTries        = 30 // visits, for a mail that cannot be stored
 	maxHeaderBytes  = 128 << 10
 	// maxMailBytes is how much of a mail is loaded. The text comes first, so a
 	// photo that a guest attached is cut off, and never loaded whole.
@@ -59,6 +60,8 @@ type Mailbox struct {
 	checkedAt *time.Time
 	problem   string // of the last visit
 	loggedAt  time.Time
+	stuck     imap.UID // the mail that could not be stored in the last visits
+	tries     int
 }
 
 // NewMailbox creates a Mailbox.
@@ -210,7 +213,10 @@ func (m *Mailbox) visit(ctx context.Context) error {
 		uids = slices.DeleteFunc(uids, func(uid imap.UID) bool { return uint32(uid) <= at.last })
 		for _, uid := range uids[:min(len(uids), maxMailsAVisit)] {
 			if err := m.take(ctx, c, uid); err != nil {
-				return err
+				if m.tryAgain(uid) || ctx.Err() != nil {
+					return err
+				}
+				m.logger.Error().Err(err).Uint32("uid", uint32(uid)).Msg("replies: gave up on a mail that cannot be stored; look for it in the mailbox")
 			}
 			at.last = uint32(uid)
 			if err := m.store.savePosition(ctx, m.id(), *at); err != nil {
@@ -222,6 +228,16 @@ func (m *Mailbox) visit(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// tryAgain reports whether a mail that failed gets another visit. One mail must
+// not keep all the later ones out for ever.
+func (m *Mailbox) tryAgain(uid imap.UID) bool {
+	if m.stuck != uid {
+		m.stuck, m.tries = uid, 0
+	}
+	m.tries++
+	return m.tries < maxTries
 }
 
 // skipAll passes over everything that is in the folder now.

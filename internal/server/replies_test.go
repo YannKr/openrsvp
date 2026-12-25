@@ -747,3 +747,65 @@ func TestWrongReplySettingsStopTheServer(t *testing.T) {
 		assert.ErrorContains(t, srv.setupErr, want)
 	}
 }
+
+// modelServer answers like a local language model with the given form.
+func modelServer(t *testing.T, form *string, asked *int) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		*asked++
+		if *form == "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		text, _ := json.Marshal(*form)
+		_, _ = fmt.Fprintf(w, `{"choices":[{"finish_reason":"stop","message":{"content":%s}}]}`, text)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestModelReadsOnlyWhatGuestsWereToldAbout(t *testing.T) {
+	form, asked := `{"status":"attending","total":2,"children":0,"people":[],"diet":"","answers":[],"health":false,"asks":false,"covered":true}`, 0
+	url := modelServer(t, &form, &asked)
+	e := setupReplies(t, auto(), func(cfg *config.Config) {
+		cfg.Replies.ModelProvider, cfg.Replies.ModelURL, cfg.Replies.ModelName = "openai", url, "small"
+	})
+	assert.Contains(t, e.call(t, http.MethodGet, "/api/v1/config", nil), `"replyModel":"local"`)
+	anna := e.invite("Anna Berg", "anna@example.com")
+	assert.Contains(t, anna.text, "An AI language model that runs on this site’s own server reads your answer")
+
+	// The built-in reader would leave this to the host.
+	e.reply(anna, "anna@example.com", "Yes! The two of us will come along happily.")
+	assert.Equal(t, 1, asked)
+	assert.Equal(t, "attending 2/0", e.rsvp("anna@example.com"))
+	e.mails(1)
+
+	// It says that there is no allergy. The rules know better.
+	e.reply(anna, "anna@example.com", "Yes! The two of us will come along happily, Mia is allergic to nuts.")
+	card := e.overview().Open[0]
+	assert.True(t, card.Health)
+	assert.Contains(t, card.Mails[0].Text, "allergic to nuts")
+	assert.Equal(t, "local", card.Model)
+	require.Equal(t, http.StatusOK, e.dismiss(0).Code)
+	e.mails(1)
+
+	// A guest who was told about another model, or none.
+	_, err := e.db.ExecContext(context.Background(), "UPDATE reply_addresses SET told_model = 'llm.example.com'")
+	require.NoError(t, err)
+	asked = 0
+	e.reply(anna, "anna@example.com", "Yes, there will be 3 of us")
+	assert.Zero(t, asked)
+	assert.Equal(t, "attending 3/0", e.rsvp("anna@example.com"))
+	e.mails(1) // which tells the guest about the model of today
+
+	// Without a usable answer the built-in reader takes over, and after some
+	// failures the model gets a rest.
+	form = ""
+	for n := range 3 {
+		e.reply(anna, "anna@example.com", fmt.Sprintf("Yes, there will be %d of us", 2+n))
+		assert.Equal(t, fmt.Sprintf("attending %d/0", 2+n), e.rsvp("anna@example.com"), e.log.String())
+	}
+	assert.Equal(t, 3, asked)
+	e.reply(anna, "anna@example.com", "No")
+	assert.Equal(t, 3, asked)
+}

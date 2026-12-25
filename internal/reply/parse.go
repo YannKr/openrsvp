@@ -91,7 +91,7 @@ func readHeader(raw []byte) (mail.Header, io.Reader, error) {
 			return header, r, nil
 		case text[0] == ' ' || text[0] == '\t':
 			if values := header[key]; key != "" && len(values) > 0 {
-				values[len(values)-1] += " " + strings.TrimSpace(text)
+				values[len(values)-1] += " " + strings.TrimSpace(clean(text))
 			}
 		default:
 			name, value, found := strings.Cut(text, ":")
@@ -99,7 +99,7 @@ func readHeader(raw []byte) (mail.Header, io.Reader, error) {
 			// A line that is no header is left out.
 			if found && name != "" && !strings.ContainsAny(name, " \t") {
 				key = textproto.CanonicalMIMEHeaderKey(name)
-				header[key] = append(header[key], strings.TrimSpace(value))
+				header[key] = append(header[key], strings.TrimSpace(clean(value)))
 			}
 		}
 		if err != nil {
@@ -144,7 +144,7 @@ func (m *Mail) readHeaders(h mail.Header) {
 	} else if found := addresses.FindAllString(h.Get("From"), -1); len(found) > 0 {
 		m.From = strings.ToLower(found[len(found)-1])
 	}
-	m.Subject = strings.TrimSpace(decode(h.Get("Subject")))
+	m.Subject = strings.Join(strings.Fields(clean(decode(h.Get("Subject")))), " ")
 
 	media, params, _ := mime.ParseMediaType(h.Get("Content-Type"))
 	local, _, _ := strings.Cut(m.From, "@")
@@ -328,7 +328,8 @@ func decodeCharset(raw []byte, charset string) string {
 	return clean(string(out))
 }
 
-// clean removes what no database and no page wants in a text.
+// clean removes what no database and no page wants in a text. PostgreSQL refuses
+// a zero byte and broken UTF-8.
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
