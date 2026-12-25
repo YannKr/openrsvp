@@ -276,6 +276,17 @@ export interface CSVImportResult {
 	failed: number;
 	duplicates: number;
 	invited: number;
+	/** The outcome of each requested row, in the same order. */
+	rows: ImportRowResult[];
+}
+
+export interface ImportRowResult {
+	name: string;
+	email: string;
+	phone: string;
+	status: 'added' | 'duplicate' | 'refused' | 'failed';
+	reason?: string;
+	invited: boolean;
 }
 
 export interface EmailStats {
