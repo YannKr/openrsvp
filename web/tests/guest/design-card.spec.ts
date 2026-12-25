@@ -56,6 +56,43 @@ test('a design from another version shows a plain card', async ({ page }) => {
 	await expect(page.locator('.invite-card.default-template').getByRole('heading', { name: title })).toBeVisible();
 });
 
+for (const path of ['/i/tok', '/r/tok'] as const) {
+	test(`${path} shows the words while the drawing is still on its way, and nothing jumps`, async ({ page }) => {
+		let release = () => {};
+		const wait = new Promise<void>((done) => (release = done));
+		await page.route('**/designs/*.svg*', async (route) => {
+			await wait;
+			await route.continue();
+		});
+		await openGuestPage(page, path, 'light', { event: { title, location: 'The Old Village Hall, 1024 Long Winding Road, Isle of Anglesey' }, invite: { templateId } });
+		const card = page.locator('.invite-card');
+		await expect(card.getByRole('heading', { name: title })).toBeVisible();
+		await expect(card.locator('.content')).toContainText('June');
+		await expect(card.locator('.content')).toContainText('Anglesey');
+		expect(await card.locator('.card .card').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 246, 227)');
+		await expect(card.locator('.drawing')).toHaveCount(0);
+		const height = async () => (await card.boundingBox())!.height;
+		const before = await height();
+		release();
+		await expect(card.locator('.drawing')).toBeVisible();
+		await expect(page.locator('.envelope')).toHaveCount(0);
+		expect(await height()).toBe(before);
+	});
+
+	test(`${path} keeps the words when the drawing never comes`, async ({ page }) => {
+		await page.route('**/designs/*.svg*', (route) => route.abort());
+		await openGuestPage(page, path, 'dark', { event: { title }, invite: { templateId } });
+		await expect(page.locator('.invite-card').getByRole('heading', { name: title })).toBeVisible();
+	});
+}
+
+test('a card for a memorial has no opening and does not move', async ({ page }) => {
+	await openGuestPage(page, '/i/tok', 'light', { event: { title: 'Rose Miller' }, invite: { templateId: 'golden-oak', heading: '', customData: '{"quiet":true}' } });
+	await page.locator('.box.ready').waitFor();
+	await expect(page.locator('.envelope')).toHaveCount(0);
+	expect(await page.evaluate(() => document.getAnimations().filter((a) => (a.effect as KeyframeEffect)?.target?.closest('.drawing > *')).length)).toBe(0);
+});
+
 test.describe('the opening', () => {
 	const open = (page: Page) => openGuestPage(page, '/i/tok', 'light', { event: { title }, invite: { templateId } });
 	const envelope = (page: Page) => page.locator('.envelope');
@@ -123,7 +160,7 @@ async function asHost(page: Page, path: string, invite: Saved | null, status = '
 
 test.describe('the designer', () => {
 	const describeIt = 'dinosaur tea party for Maya, turning 5, purple';
-	const sentence = (page: Page) => page.getByLabel('Describe your party, or search');
+	const sentence = (page: Page) => page.getByLabel('Describe your event, or search');
 	const design = (page: Page) => page.getByRole('button', { name: 'Dinosaur tea party', exact: true });
 	const save = async (page: Page) => {
 		await page.getByRole('button', { name: 'Save Invite Design' }).click();
@@ -161,10 +198,16 @@ test.describe('the designer', () => {
 		expect(rest).toEqual({ ...mine, templateId, customData: undefined });
 		expect(JSON.parse(customData)).toEqual({ backgroundImage: '/api/v1/uploads/a.png', other: 1, colorway: 'Berry dusk' });
 
+		await expect(page.getByText(/Your photo is not shown with an illustrated design/)).toBeVisible();
+
 		// The proposal is one button away, and so is the way back.
 		await page.getByRole('button', { name: 'Use these words' }).click();
 		await expect(page.getByLabel('Heading')).toHaveValue('You’re invited to a dinosaur tea party');
 		await expect(page.getByLabel('Title on the card')).toHaveValue(title);
+		// Small edits and another proposal do not cost the host the first words.
+		await page.getByLabel('Heading').fill('You’re invited to a tea party');
+		await sentence(page).fill('space party for Maya, turning 5');
+		await page.getByRole('button', { name: 'Use these words' }).click();
 		await page.getByRole('button', { name: 'Put them back' }).click();
 		await expect(page.getByLabel('Heading')).toHaveValue('Come over');
 		await expect(page.getByLabel('Title on the card')).toHaveValue('');
@@ -175,6 +218,47 @@ test.describe('the designer', () => {
 		await expect(page.getByAltText('Background preview')).toBeVisible();
 		await save(page);
 		expect(saved[1]).toMatchObject({ templateId: 'chalkboard', heading: 'Come over', primaryColor: '#112233', font: 'Georgia' });
+	});
+
+	test('colours chosen by hand survive a look at another design', async ({ page }) => {
+		const saved = await asHost(page, '/events/e1/invite', null);
+		await sentence(page).fill('dinosaur or rocket party');
+		await design(page).click();
+		await page.getByRole('button', { name: 'Desert sun' }).click();
+		await page.getByRole('button', { name: 'Rocket launch', exact: true }).click();
+		await design(page).click();
+		await expect(page.getByRole('button', { name: 'Desert sun' })).toHaveAttribute('aria-pressed', 'true');
+		await save(page);
+		expect(JSON.parse(saved[0].customData).colorway).toBe('Desert sun');
+	});
+
+	test('a memorial gets quiet designs and no words of ours', async ({ page }) => {
+		const saved = await asHost(page, '/events/e1/invite', null);
+		await sentence(page).fill('In loving memory of our son Leo, 5');
+		await expect(page.getByText('These are our quietest designs. The words are yours to write.')).toBeVisible();
+		await expect(page.locator('.thumb')).toHaveCount(3);
+		await expect(page.getByRole('button', { name: /Clean Minimal/ })).toBeVisible();
+		await expect(page.locator('.thumb .heading')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Golden oak', exact: true }).click();
+		await expect(page.locator('.invite-card')).not.toContainText(/invited|celebration|hope to see|turning|Leo/i);
+		await save(page);
+		expect(saved[0]).toMatchObject({ templateId: 'golden-oak', heading: '', body: '', footer: '' });
+		expect(JSON.parse(saved[0].customData)).toEqual({ colorway: 'Silver morning', quiet: true });
+		await page.getByRole('button', { name: 'Show all designs' }).click();
+		await expect(page.locator('.thumb')).toHaveCount(12);
+	});
+
+	test('the memorial button does the same', async ({ page }) => {
+		await asHost(page, '/events/e1/invite', null);
+		await page.getByRole('button', { name: 'Memorial', exact: true }).click();
+		await expect(page.locator('.thumb')).toHaveCount(3);
+		await expect(page.locator('.thumb').first()).toHaveAccessibleName('Golden oak');
+	});
+
+	test('words that were saved empty stay empty', async ({ page }) => {
+		await asHost(page, '/events/e1/invite', { templateId: 'golden-oak', heading: '', body: '', footer: '', customData: '{"quiet":true}' });
+		await expect(page.getByLabel('Heading')).toHaveValue('');
+		await expect(page.getByLabel('Body Text')).toHaveValue('');
 	});
 
 	test('it fits a phone', async ({ page }) => {
@@ -204,9 +288,31 @@ test('the printed card has its size, bleed, marks and a QR code', async ({ page 
 		const box = (await line.boundingBox())!;
 		expect(box.x + box.width <= code.x || box.y + box.height <= code.y).toBe(true);
 	}
-	await page.getByLabel('QR code').selectOption('back');
+	// The host's message is not left out in silence.
+	await expect(page.getByRole('status')).toContainText('Your message (“Bring cake”) is not printed.');
+	await page.getByRole('button', { name: 'Print it on the back' }).click();
 	await expect(page.locator('.sheet')).toHaveCount(2);
 	await expect(page.locator('.back')).toContainText('Bring cake');
+	await expect(page.getByRole('status')).toHaveCount(0);
+});
+
+test('a long message shrinks on the back, and the QR code stays where it is', async ({ page }) => {
+	const place = async (body: string) => {
+		await page.unrouteAll();
+		await asHost(page, '/events/e1/invite/print', { templateId, heading: 'Hi', body, footer: 'Bye', customData: '{}' });
+		await page.getByLabel('QR code').selectOption('back');
+		await page.getByLabel('Message on the back').check();
+		const back = (await page.locator('.back').boundingBox())!;
+		const code = (await page.locator('.back .code').boundingBox())!;
+		const text = (await page.locator('.message > div').boundingBox())!;
+		expect(text.y).toBeGreaterThan(back.y + 0.5 * 96);
+		expect(text.y + text.height).toBeLessThan(code.y);
+		expect(code.y + code.height).toBeLessThan(back.y + back.height - 0.5 * 96);
+		return { x: code.x - back.x, y: code.y - back.y, width: code.width };
+	};
+	const short = await place('Bring cake');
+	expect(await place('We would love to see you, and here is all you need to know about the day. '.repeat(40))).toEqual(short);
+	expect(await place('One line\n'.repeat(80))).toEqual(short);
 });
 
 test('a card without a drawing is not for print', async ({ page }) => {

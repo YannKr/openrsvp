@@ -257,3 +257,53 @@ export const ordinary = new Set(
 		.trim()
 		.split(/\s+/)
 );
+
+/** Holidays by name. A design suits one only when its own words name it. */
+export const holidays = table<string>({
+	'christmas, xmas, x-mas, x mas, noel, navidad, weihnachten, weihnacht, weihnachtsfeier, kerst, kerstmis, kerstfeest, kerstborrel, natale, natal, boze narodzenie, wigilia, christmas eve, christmas day, heiligabend, nochebuena, reveillon de noel': 'christmas',
+	'halloween, all hallows eve, noche de brujas': 'halloween',
+	'new year, new years, new years eve, nye, nochevieja, ano nuevo, silvester, neujahr, reveillon, nouvel an, oud en nieuw, capodanno, ano novo, sylwester': 'new year',
+	'lunar new year, chinese new year, tet, seollal, spring festival': 'lunar new year',
+	'easter, pascua, paques, ostern, pasen, pasqua, pascoa, wielkanoc': 'easter',
+	'hanukkah, hanukah, chanukah, hannukah, hanuka': 'hanukkah',
+	'kwanzaa, kwanza': 'kwanzaa',
+	'diwali, deepavali, divali, dipawali': 'diwali',
+	'holi': 'holi',
+	'navratri, garba': 'navratri',
+	'raksha bandhan, rakhi': 'raksha bandhan',
+	'vaisakhi, baisakhi': 'vaisakhi',
+	'onam': 'onam',
+	'pongal': 'pongal',
+	'eid, eid al fitr, eid al adha, eid mubarak, bayram, zuckerfest, suikerfeest, fete de l aid': 'eid',
+	'ramadan, ramazan, iftar': 'ramadan',
+	'nowruz, norooz, persian new year': 'nowruz',
+	'vesak, wesak': 'vesak',
+	'rosh hashanah': 'rosh hashanah',
+	'yom kippur': 'yom kippur',
+	'sukkot': 'sukkot',
+	'purim': 'purim',
+	'passover, pesach, seder': 'passover',
+	'thanksgiving, friendsgiving, erntedank': 'thanksgiving',
+	'valentine, valentines, valentine day, valentines day, galentine, galentines, san valentin, saint valentin, valentinstag, san valentino': 'valentine',
+	'st patrick, saint patrick, st patricks, saint patricks, st paddy, st paddys': 'st patrick',
+	'fourth of july, 4th of july, july 4th, july fourth, independence day': 'fourth of july',
+	'juneteenth': 'juneteenth',
+	'mardi gras, karneval, fasching': 'mardi gras',
+	'cinco de mayo': 'cinco de mayo',
+	'sinterklaas, st nicholas, nikolaus, mikolajki': 'st nicholas',
+	'three kings, three kings day, reyes magos, dia de reyes, epiphany': 'three kings',
+	'mid autumn, mid autumn festival, moon festival': 'mid-autumn festival',
+	'oktoberfest': 'oktoberfest'
+});
+
+/** Holidays that people keep without alcohol. */
+export const sober = new Set(['eid', 'ramadan', 'vesak']);
+
+/** Words that take back the next one: "no kids", "ohne Ballons". */
+export const negations = new Set(
+	list(`no, not, without, never, nor, neither, except, minus, hate, hates, kein, keine, keinen, keiner, keinem, nicht, ohne, sin, sans, pas, senza, non, nao, sem, geen, niet, zonder, bez, nie, zadnych`)
+);
+/** Words between a negation and what it takes back. */
+export const between = new Set(
+	list(`a, an, the, any, another, more, your, typical, usual, too, very, really, just, one, of, want, like, need, into, wants, likes, for, un, une, una, uno, unos, unas, de, des, du, d, el, la, le, les, los, las, ein, eine, einen, einem, einer, een, quiero, queremos, veux, quero, voglio, fur, para, pour, with, stuff`)
+);

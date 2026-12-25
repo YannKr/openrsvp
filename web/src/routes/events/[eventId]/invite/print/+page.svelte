@@ -4,7 +4,7 @@
 	import QRCode from 'qrcode';
 	import { api } from '#lib/api/client.js';
 	import type { Event, InviteCard } from '#lib/types/index.js';
-	import { colorway, isDesign, loadDesign, paint, type Design } from '#lib/designs/index.js';
+	import { colorway, isDesign, loadDescription, loadDrawing, paint, type Design } from '#lib/designs/index.js';
 	import { formatDateTime } from '#lib/utils/dates.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DesignText from '#lib/components/invite/DesignText.svelte';
@@ -24,6 +24,34 @@
 
 	let paper = $state<'home' | 'shop'>('home');
 	let qrPlace = $state<'front' | 'back' | 'none'>('front');
+	let messageOnBack = $state(false);
+	const hasMessage = $derived(!!(card?.body?.trim() || card?.footer?.trim()));
+	const hasBack = $derived((messageOnBack && hasMessage) || qrPlace === 'back');
+
+	// The message on the back shrinks until it fits its own part of the card. The
+	// QR code has a place that no text can take.
+	let messageArea = $state<HTMLElement>();
+	let messageSize = $state(13);
+	$effect(() => {
+		void [card, qrPlace, messageOnBack];
+		const area = messageArea;
+		if (!area) return;
+		const text = area.firstElementChild as HTMLElement;
+		const fits = (points: number) => {
+			area.style.setProperty('--points', String(points));
+			return text.scrollHeight <= area.clientHeight && text.scrollWidth <= area.clientWidth;
+		};
+		let [lo, hi] = [1, 13];
+		if (fits(hi)) lo = hi;
+		else
+			for (let i = 0; i < 9; i++) {
+				const mid = (lo + hi) / 2;
+				if (fits(mid)) lo = mid;
+				else hi = mid;
+			}
+		fits(lo);
+		messageSize = lo;
+	});
 
 	onMount(async () => {
 		try {
@@ -37,7 +65,7 @@
 				problem = 'Only the illustrated designs can be printed as a card. Choose one in the invite designer first.';
 				return;
 			}
-			({ design, drawing } = await loadDesign(card.templateId));
+			[design, drawing] = await Promise.all([loadDescription(card.templateId), loadDrawing(card.templateId)]);
 			// Vector, so that it is sharp on paper.
 			qr = await QRCode.toString(`${window.location.origin}/i/${event.shareToken}`, {
 				type: 'svg',
@@ -132,10 +160,20 @@
 {#snippet back()}
 	{#if design && colors && event}
 		<div class="back" style="background: {colors.paper}; color: {colors.ink}">
-			{#if card?.body}<p class="body" dir="auto">{card.body}</p>{/if}
-			<div class="code large">{@html qr}</div>
-			<p class="scan">Scan to reply</p>
-			{#if card?.footer}<p class="footer" dir="auto">{card.footer}</p>{/if}
+			{#if messageOnBack && hasMessage}
+				<div class="message" class:alone={qrPlace !== 'back'} bind:this={messageArea}>
+					<div>
+						{#if card?.body?.trim()}<p class="body" dir="auto">{card.body}</p>{/if}
+						{#if card?.footer?.trim()}<p class="footer" dir="auto">{card.footer}</p>{/if}
+					</div>
+				</div>
+			{/if}
+			{#if qrPlace === 'back'}
+				<div class="scan">
+					<div class="code large">{@html qr}</div>
+					<p>Scan to reply</p>
+				</div>
+			{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -162,17 +200,34 @@
 					<option value="none">None</option>
 				</select>
 			</label>
+			{#if hasMessage}
+				<label class="flex items-center gap-2 py-2 text-sm font-medium text-neutral-700">
+					<input type="checkbox" bind:checked={messageOnBack} class="rounded border-neutral-300 text-primary focus:ring-primary/40" />
+					Message on the back
+				</label>
+			{/if}
 			<Button onclick={() => window.print()}>Print</Button>
 		{/if}
 	</div>
 	{#if design}
 		<p class="mx-auto max-w-5xl px-4 pb-4 text-sm text-neutral-600">
 			Print at 100% or “actual size”, then cut along the marks for a card of 5 × 7 inches.
+			{#if hasBack}The back is a second page: turn the sheet and print it, or let your printer use both sides.{/if}
 			{#if paper === 'shop'}Choose “Save as PDF” in the print dialog and send that file.{/if}
 			{#if event?.status === 'draft' && qrPlace !== 'none'}
 				<strong class="text-neutral-900">The QR code works once you publish the event.</strong>
 			{/if}
 		</p>
+		{#if hasMessage && !messageOnBack}
+			<p class="mx-auto max-w-5xl px-4 pb-4 text-sm text-neutral-900" role="status">
+				Your message (“{(card?.body?.trim() || card?.footer?.trim() || '').slice(0, 60)}{(card?.body?.trim() || card?.footer?.trim() || '').length > 60 ? '…' : ''}”) is not printed.
+				<button type="button" class="font-medium underline" onclick={() => (messageOnBack = true)}>Print it on the back</button>
+			</p>
+		{:else if messageOnBack && messageSize < 7}
+			<p class="mx-auto max-w-5xl px-4 pb-4 text-sm text-neutral-900" role="status">
+				Your message is long, so its letters are only {messageSize.toFixed(1)} points large. A shorter one is easier to read.
+			</p>
+		{/if}
 	{/if}
 </div>
 
@@ -187,7 +242,7 @@
 	<div class="desk" class:home={paper === 'home'}>
 		<div class="pages">
 			{@render sheet(front)}
-			{#if qrPlace === 'back'}{@render sheet(back)}{/if}
+			{#if hasBack}{@render sheet(back)}{/if}
 		</div>
 	</div>
 {/if}
@@ -259,36 +314,47 @@
 	.back {
 		position: absolute;
 		inset: 0;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 0.25in;
-		padding: 0.625in;
 		text-align: center;
 		overflow-wrap: anywhere;
 	}
 	.back p {
 		margin: 0;
 	}
-	.back .body {
-		font-size: 13pt;
-		line-height: 1.5;
+	/* Everything keeps half an inch from the cut. */
+	.message {
+		position: absolute;
+		inset: 0.625in 0.625in 3.05in;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		font-size: calc(var(--points, 13) * 1pt);
+	}
+	.message.alone {
+		bottom: 0.625in;
+	}
+	.body {
+		line-height: 1.45;
 		white-space: pre-line;
 	}
-	.back .scan {
-		margin-top: -0.12in;
+	.footer {
+		font-size: 0.85em;
+		font-style: italic;
+	}
+	.body + .footer {
+		margin-top: 1em;
+	}
+	.scan {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0.625in;
 		font-size: 10pt;
 		font-weight: 600;
 	}
-	.back .footer {
-		font-size: 11pt;
-		font-style: italic;
-	}
 	.large {
 		position: static;
-		flex: none;
 		width: 1.6in;
+		margin: 0 auto 0.1in;
 		padding: 0.12in;
 	}
 

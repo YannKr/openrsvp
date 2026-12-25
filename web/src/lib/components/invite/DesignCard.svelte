@@ -1,7 +1,9 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { colorway, isDesign, loadDesign, paint, type Design } from '#lib/designs/index.js';
+	import { untrack } from 'svelte';
+	import { colorway, isDesign, loadDescription, loadDrawing, paint, type Design } from '#lib/designs/index.js';
 	import { formatDateTime } from '#lib/utils/dates.js';
+	import CardNote from './CardNote.svelte';
+	import CardRoom from './CardRoom.svelte';
 	import DesignText from './DesignText.svelte';
 	import Envelope from './Envelope.svelte';
 
@@ -22,19 +24,11 @@
 
 	let { templateId, heading, body, footer, eventTitle, eventDate, eventLocation, customData = '{}', timezone, opening = '', onunknown }: Props = $props();
 
-	let loaded = $state<{ design: Design; drawing: string } | null>(null);
-
-	$effect(() => {
-		const id = templateId;
-		if (!isDesign(id)) {
-			onunknown?.(id);
-			return;
-		}
-		loadDesign(id).then(
-			(result) => id === templateId && (loaded = result),
-			() => id === templateId && onunknown?.(id)
-		);
-	});
+	let design = $state<Design | null>(null);
+	let drawing = $state('');
+	// The opening plays once for each invitation, and never for people who ask
+	// for less motion.
+	let closed = $state(false);
 
 	const extra = $derived.by((): Record<string, unknown> => {
 		try {
@@ -43,56 +37,72 @@
 			return {};
 		}
 	});
-	const colors = $derived(loaded && colorway(loaded.design, extra.colorway));
+	const colors = $derived(design && colorway(design, extra.colorway));
 	// The host may put other words on the card than the event's name.
 	const title = $derived((typeof extra.title === 'string' && extra.title.trim()) || eventTitle);
 	const date = $derived(eventDate && !Number.isNaN(Date.parse(eventDate)) ? formatDateTime(eventDate, timezone) : '');
 
-	// On a phone the smallest text on the card is small print. Repeat it below.
-	let smallest = $state(99);
-	const repeat = $derived(smallest < 12.5 && (date || eventLocation));
+	// The words matter more than the drawing. They show on plain paper as soon as
+	// the small description is here, and the drawing follows when it can.
+	const PATIENCE = 250;
+	$effect(() => {
+		const id = templateId;
+		if (!isDesign(id)) {
+			onunknown?.(id);
+			return;
+		}
+		let current = true;
+		const art = loadDrawing(id).catch(() => '');
+		loadDescription(id).then(
+			async (description) => {
+				// On a good connection both come together, without a flash of paper.
+				const early = await Promise.race([art, new Promise<string>((done) => setTimeout(done, PATIENCE, ''))]);
+				if (!current) return;
+				if (early && untrack(() => !design && mayOpen())) closed = true;
+				[design, drawing] = [description, early];
+				if (!early) {
+					const late = await art;
+					if (current) drawing = late;
+				}
+			},
+			() => current && onunknown?.(id)
+		);
+		return () => {
+			current = false;
+		};
+	});
 
-	// The opening plays once for each invitation, and never for people who ask
-	// for less motion.
-	let closed = $state(false);
-	onMount(() => {
-		if (!opening || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+	/** Whether to play the opening. A memorial has none, and neither has a card that is late already. */
+	function mayOpen(): boolean {
+		if (!opening || extra.quiet === true || matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
 		const key = `opened:${opening}`;
 		try {
-			closed = !localStorage.getItem(key);
+			if (localStorage.getItem(key)) return false;
 			localStorage.setItem(key, '1');
+			return true;
 		} catch {
-			// No storage, so no way to know: leave the opening out.
+			return false; // No storage, so no way to know: leave the opening out.
 		}
-	});
+	}
 </script>
 
 <div class="invite-card">
-	{#if !loaded || !colors}
-		<div class="room"></div>
+	{#if !design || !colors}
+		<CardRoom {title} {date} place={eventLocation} />
 	{:else}
 		<Envelope {colors} playing={closed} onend={() => (closed = false)}>
 			<div class="card" style="{paint(colors)}; background: {colors.paper}">
-				<div class="drawing" class:still={closed} role="img" aria-label={loaded.design.look}>
-					<!-- Our own file, checked by npm run check:designs. -->
-					{@html loaded.drawing}
-				</div>
-				<DesignText design={loaded.design} {colors} {heading} {title} {date} place={eventLocation} onsmallest={(size) => (smallest = size)} />
+				{#if drawing}
+					<div class="drawing" class:still={closed || extra.quiet === true} role="img" aria-label={design.look}>
+						<!-- Our own file, checked by npm run check:designs. -->
+						{@html drawing}
+					</div>
+				{/if}
+				<DesignText {design} {colors} {heading} {title} {date} place={eventLocation} />
 			</div>
 		</Envelope>
 	{/if}
-	{#if loaded && colors && (body || footer || repeat)}
-		<div class="note" style="background: {colors.paper}; color: {colors.ink}">
-			{#if repeat}
-				<div class="facts" aria-hidden="true">
-					{#if date}<p>{date}</p>{/if}
-					{#if eventLocation}<p dir="auto">{eventLocation}</p>{/if}
-				</div>
-			{/if}
-			{#if body}<p class="body" dir="auto">{body}</p>{/if}
-			{#if footer}<p class="footer" dir="auto">{footer}</p>{/if}
-		</div>
-	{/if}
+	<CardNote {body} {footer} {heading} {title} {date} place={eventLocation} background={colors?.paper} color={colors?.ink} />
 </div>
 
 <style>
@@ -103,7 +113,6 @@
 		max-width: 32rem;
 		margin: 0 auto;
 	}
-	.room,
 	.card {
 		position: relative;
 		width: 100%;
@@ -124,33 +133,13 @@
 		width: 100%;
 		height: 100%;
 	}
-	.note {
-		margin-top: 1rem;
-		padding: 1.5rem;
-		border-radius: 0.5rem;
-		text-align: center;
-		overflow-wrap: anywhere;
-		box-shadow:
-			0 1px 2px rgba(28, 25, 23, 0.12),
-			0 6px 16px -6px rgba(28, 25, 23, 0.2);
+	.drawing {
+		animation: arrive 250ms ease-out;
 	}
-	.note p {
-		margin: 0;
-	}
-	.facts {
-		font-weight: 600;
-	}
-	.facts + p,
-	.body + p {
-		margin-top: 0.75rem;
-	}
-	.body {
-		line-height: 1.6;
-		white-space: pre-line;
-	}
-	.footer {
-		font-size: 0.875rem;
-		font-style: italic;
+	@keyframes arrive {
+		from {
+			opacity: 0;
+		}
 	}
 
 	/* A few gentle movements after the card appears, for five seconds at most:
@@ -200,13 +189,13 @@
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
+		.drawing,
 		.drawing :global(*) {
 			animation: none !important;
 		}
 	}
 	@media print {
-		.card,
-		.note {
+		.card {
 			print-color-adjust: exact;
 			-webkit-print-color-adjust: exact;
 		}

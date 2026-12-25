@@ -11,12 +11,9 @@
     "winter",
     "holiday",
     "christmas",
-    "hanukkah",
-    "kwanzaa",
     "solstice",
     "yule",
     "new year",
-    "diwali",
     "december",
     "season",
     "snow",
@@ -105,12 +102,7 @@
     }
   ],
   "text": {
-    "box": [
-      50,
-      190,
-      400,
-      230
-    ],
+    "box": [50, 204, 400, 216],
     "align": "center",
     "paper": false,
     "heading": {

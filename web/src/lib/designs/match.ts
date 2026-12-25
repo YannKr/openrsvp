@@ -1,5 +1,6 @@
 import type { Design } from './index.js';
-import { colors, families, fillers, meanings, numbers, occasions, ordinary, styles, things } from './lexicon.js';
+import { between, colors, families, fillers, holidays, meanings, negations, numbers, occasions, ordinary, sober, styles, things } from './lexicon.js';
+import { needsQuiet } from './quiet.js';
 
 // Finds designs for a sentence such as "dinosaur tea party for Maya, turning 5,
 // mint and gold". Plain word lists and a little arithmetic: nothing leaves the
@@ -18,6 +19,8 @@ interface Theme {
 	at: number;
 	/** An everyday word that says little, such as "drinks" or "family". */
 	weak?: boolean;
+	/** The name of a holiday: nothing else will do for it. */
+	holiday?: boolean;
 }
 
 export interface Wish {
@@ -28,6 +31,8 @@ export interface Wish {
 	/** The colours as the host wrote them. */
 	colorNames: string[];
 	themes: Theme[];
+	/** The host wants no children, or none of what they like. */
+	noKids?: boolean;
 	texts: Texts;
 	/** False when the sentence has nothing to go by. */
 	understood: boolean;
@@ -50,9 +55,12 @@ export interface Answer {
 	fits: boolean;
 	/** Things the host named that no design shows. */
 	missing: string[];
+	/** For mourning and other hard times. Only the designs with a "quiet" colourway suit then, and we propose no words. */
+	quiet: boolean;
 }
 
-const plainText = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss').replace(/[’‘`´]/g, "'").toLowerCase();
+const letters: Record<string, string> = { ß: 'ss', ł: 'l', Ł: 'l', ø: 'o', Ø: 'o', æ: 'ae', Æ: 'ae', œ: 'oe', Œ: 'oe' };
+const plainText = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[ßłŁøØæÆœŒ]/g, (c) => letters[c]).replace(/[’‘`´]/g, "'").toLowerCase();
 
 /** The word itself and what it may be the plural of. */
 function singulars(word: string): string[] {
@@ -144,7 +152,7 @@ export function createMatcher(catalog: Design[]) {
 		}
 	}
 	const central = new Map(catalog.map((design) => [design, design.words.map((w) => plainText(w).replace(/[-\s]+/g, ' ')).flatMap(singulars)]));
-	const known = new Set([...designWords.keys(), ...occasions.keys(), ...meanings.keys(), ...colors.keys(), ...fillers, ...things, ...ordinary, ...numbers.keys()].flatMap((words) => [words, ...words.split(/[ -]/)]));
+	const known = new Set([...designWords.keys(), ...occasions.keys(), ...meanings.keys(), ...colors.keys(), ...fillers, ...things, ...ordinary, ...holidays.keys(), ...negations, ...between, ...numbers.keys()].flatMap((words) => [words, ...words.split(/[ -]/)]));
 	// Words to correct typing errors to. Short words are too much alike.
 	const spelled = [...known].filter((word) => word.length > 3 && !word.includes(' ') && !ordinary.has(word));
 
@@ -180,7 +188,7 @@ export function createMatcher(catalog: Design[]) {
 		return !isKnown(plain) && (sure || corrected(plain) === plain);
 	};
 
-	function people(sentence: string): { names: string[]; age?: number } {
+	function people(sentence: string): { names: string[]; age?: number; guessed?: boolean } {
 		const find = (pattern: string) => new RegExp(pattern, 'iu').exec(sentence);
 		const start = String.raw`(?:^|[\s,.:;(])`;
 		let m;
@@ -209,7 +217,7 @@ export function createMatcher(catalog: Design[]) {
 		}
 		// "Maya (5)", "for Maya, 5", "Maya 5 years old", "los 5 años de Maya"
 		if ((m = find(String.raw`(?<![\p{L}])(${name}),?\s*(?:\(\s*)?(\d{1,3})(?:\s*\)|\s*(?:years?|yrs?|yo\b|ans|a[nñ]os|jahre|jaar|anni|anos)|\s*(?:,|$))`)) && /^\p{Lu}/u.test(m[1]) && mayBeName(m[1], false)) {
-			return { names: [m[1]], age: numberFrom(m[2]) };
+			return { names: [m[1]], age: numberFrom(m[2]), guessed: true };
 		}
 
 		let names: string[] = [];
@@ -242,14 +250,56 @@ export function createMatcher(catalog: Design[]) {
 			numberFrom(find(String.raw`(?<![\p{L}])${ages}\s+(\d{1,3}|\p{L}+)(?!\s*(?:pm|am|people|guests|kids|uhr|h\b|o'clock))`)?.[1]) ??
 			numberFrom(find(String.raw`(?<![\p{L}\d])(${count})[\s-]+(?:wedding\s+)?(?:birthday|bday|b-day|anniversary|geburtstag|verjaardag|cumplea|compleanno|anivers|anniversaire|years?[\s-]+old|year[\s-]+old|yo\b|yr old)`)?.[1]) ??
 			numberFrom(find(String.raw`(?<![\p{L}\d])(\d{1,3})\s*(?:ans|a[nñ]os|jahre|jaar|anni|anos)(?![\p{L}])`)?.[1]);
-		return { names, age };
+		return { names, age: age ?? (names.length < 2 ? ordinal(sentence) : undefined) };
+	}
+
+	/** "40th for Dave" is an age. "June 5th", "4th of July" and "our 3rd annual fair" are not. */
+	function ordinal(sentence: string): number | undefined {
+		for (const m of sentence.matchAll(/(?<![\p{L}\d])(\d{1,3})(?:st|nd|rd|th)(?![\p{L}\d])/giu)) {
+			const before = plainText(sentence.slice(0, m.index)).trim();
+			const after = plainText(sentence.slice(m.index + m[0].length));
+			if (/(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|on|the|until|by|from|day)$/.test(before)) continue;
+			if (/^[\s-]*(?:of\b|street|st\b|ave|floor|grade|annual|edition|class|century|wedding|anniv|january|february|march|april|may\b|june|july|august|september|october|november|december|and\b)/.test(after)) continue;
+			return numberFrom(m[1]);
+		}
+		return undefined;
+	}
+
+	/** Leaves out what the host does not want: "no kids", "not a dinosaur party", "ohne Ballons oder Clowns". */
+	function takeBack(tokens: string[], language: string): { tokens: string[]; noKids: boolean } {
+		const out: string[] = [];
+		let noKids = false;
+		const isPhrase = (words: string[]) =>
+			singulars(words[words.length - 1]).some((form) => {
+				const phrase = [...words.slice(0, -1), form].join(' ');
+				return designWords.has(phrase) || occasions.has(phrase) || meanings.has(phrase) || holidays.has(phrase) || colors.has(phrase);
+			});
+		for (let i = 0; i < tokens.length; i++) {
+			const next = tokens[i + 1] ?? '';
+			// In Portuguese "no jardim" is in the garden. "Not only" takes nothing back.
+			const inThe = tokens[i] === 'no' && (language === 'pt' || /^(?:jardim|parque|quintal|clube|sitio|salao|terraco|restaurante|lago|zoologico)$/.test(next));
+			if (!negations.has(tokens[i]) || inThe || /^\d|^only$|^nur$|^solo$/.test(next)) {
+				out.push(tokens[i]);
+				continue;
+			}
+			let at = i + 1;
+			do {
+				while (between.has(tokens[at]) || negations.has(tokens[at])) at++;
+				const length = [3, 2, 1].find((n) => at + n <= tokens.length && isPhrase(tokens.slice(at, at + n))) ?? 1;
+				if (singulars(tokens[at] ?? '').some((form) => occasions.get(form)?.includes('kids-birthday'))) noKids = true;
+				at += length;
+			} while (/^(?:or|nor|oder|ou|ni|noch|of|o)$/.test(tokens[at] ?? '') && ++at);
+			out.push('|');
+			i = at - 1;
+		}
+		return { tokens: out, noKids };
 	}
 
 	function understand(raw: string): Wish {
 		const sentence = raw.normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, 400);
-		const { names, age } = people(sentence);
+		const { names, age, guessed } = people(sentence);
 		// Names are no wishes: Rose does not ask for roses.
-		let rest = sentence;
+		let rest = sentence.replace(/(?<![\p{L}])no\s*[,!.]/giu, ' ');
 		for (const person of names) rest = rest.replace(new RegExp(String.raw`(?<![\p{L}])${person.replace(/[^\p{L}\p{N}]/gu, '.')}(?:['’]?s)?(?![\p{L}])`, 'giu'), ' | ');
 		// In a sentence of small letters, a capital marks a name and no typing error.
 		const written = rest.split(/\s+/).filter((word) => /\p{L}/u.test(word));
@@ -258,11 +308,14 @@ export function createMatcher(catalog: Design[]) {
 				? written.slice(1).filter((word) => /^\p{Lu}\p{Ll}/u.test(word)).map((word) => plainText(word).replace(/[^a-z0-9].*$/, ''))
 				: []
 		);
-		const tokens = (plainText(rest).match(/[a-z0-9&]+(?:'[a-z]+)?|\|/g) ?? []).map((t) => {
+		const language = languageOf(plainText(sentence));
+		const all = (plainText(rest).match(/[a-z0-9&]+(?:'[a-z]+)?|\|/g) ?? []).map((t) => {
 			// "l'école" is a school, and "Maya's" is Maya.
+			if (/^(?:don|doesn|didn|isn|aren|do|does|is|are)'t$/.test(t)) return 'not';
 			const word = t.replace(/^(?:l|d|j|n|m|t|s|c|qu|un|all|dell|nell)'(?=..)/, '').replace(/'.*$/, '');
 			return capitals.has(word) ? word : corrected(word);
 		});
+		const { tokens, noKids } = takeBack(all, language);
 
 		/** Finds the words of a list in the sentence, long phrases first. */
 		function scan<T>(words: { get(word: string): T | undefined }, taken: boolean[] = []): { at: number; length: number; word: string; value: T }[] {
@@ -289,7 +342,8 @@ export function createMatcher(catalog: Design[]) {
 		for (const hit of colorHits) if (hit.length > 1) for (let i = 0; i < hit.length; i++) taken[hit.at + i] = true;
 
 		const found = new Set(scan(occasions, taken).flatMap((hit) => hit.value));
-		const language = languageOf(plainText(sentence));
+		const holidayHits = scan(holidays, taken);
+		if (holidayHits.length) found.add('holiday');
 		// In Portuguese a birthday is an "aniversário" too.
 		if (language === 'pt' && found.has('anniversary') && !found.has('wedding') && !tokens.includes('boda')) {
 			found.delete('anniversary');
@@ -307,9 +361,15 @@ export function createMatcher(catalog: Design[]) {
 			found.delete('kids-birthday');
 		}
 
+		// Holidays by name come first: Lunar New Year is not any new year.
 		const themes: Theme[] = [];
+		for (const hit of holidayHits) {
+			for (let i = 0; i < hit.length; i++) taken[hit.at + i] = true;
+			if (!themes.some((t) => t.words[0] === hit.value)) themes.push({ at: hit.at, words: [hit.value], said: everyWord(hit.value).replace(' Of ', ' of '), holiday: true });
+		}
+		if (noKids) found.delete('kids-birthday');
 		const add = (at: number, length: number, words: string[], said: string, weak = false) => {
-			const same = themes.find((t) => t.at < at + length && at < t.at + t.said.split(' ').length);
+			const same = themes.find((t) => !t.holiday && t.at < at + length && at < t.at + t.said.split(' ').length);
 			if (same) {
 				same.words = [...new Set([...same.words, ...words])];
 				same.weak = same.weak && weak;
@@ -345,10 +405,13 @@ export function createMatcher(catalog: Design[]) {
 			colors: [...new Set(colorHits.map((hit) => hit.value))],
 			colorNames: colorHits.map((hit) => hit.word),
 			themes,
+			noKids,
 			texts: {},
 			understood: found.size + themes.length + colorHits.length > 0
 		};
-		wish.texts = texts(wish, tokens, language);
+		// "Sanne, 16" may be about anything. Only with a party it is a birthday.
+		const party = themes.some((theme) => !theme.weak) || /\b(party|parti|bash|birthday|bday|fiesta|cumple\w*|fete|gouter|anniversaire|feier|\w*geburtstag|fest|feest\w*|\w*feestje|verjaardag|festa|festinha|compleanno|aniversario)\b/.test(tokens.join(' '));
+		if (!guessed || party) wish.texts = texts(wish, tokens, language);
 		return wish;
 	}
 
@@ -379,16 +442,19 @@ export function createMatcher(catalog: Design[]) {
 			if (has('quinceanera')) return { heading: 'You’re invited', title: tokens.includes('sweet') ? `${own} sweet ${/\b(15|fifteen)\b/.test(tokens.join(' ')) ? 'fifteen' : 'sixteen'}` : `${own} quinceañera` };
 			if (has('baby-shower')) return { heading: 'You’re invited to a baby shower', title: `Celebrating ${who}` };
 			if (has('graduation')) return { heading: 'You’re invited to celebrate', title: `${own} graduation` };
-			if (has('retirement')) return { heading: 'You’re invited to a farewell party', title: `${who} is retiring` };
+			if (has('retirement')) {
+				// A farewell or a send-off can be many things. Only a retirement is one.
+				return tokens.some((t) => /^retir/.test(t)) ? { heading: 'You’re invited to a farewell party', title: `${who} is retiring` } : {};
+			}
 			if (age && names.length === 1) return { heading, title: `${who} is turning ${age === 1 ? 'one' : age}` };
 			if (age) return { heading, title: `${who} are turning ${age}` };
 			if (has('birthday')) return { heading, title: `${own} birthday` };
 			if (party) return { heading: 'You’re invited!', title: `${own} ${party}` };
-			return { heading };
+			return {};
 		}
 		if (party) return { heading: 'You’re invited!', title: capital(party) };
 		if (has('birthday') && age) return { heading: 'You’re invited!', title: `A ${age}${['th', 'st', 'nd', 'rd'][age % 100 > 10 && age % 100 < 14 ? 0 : age % 10] ?? 'th'} birthday party` };
-		return occasions.length ? { heading } : {};
+		return {};
 	}
 
 	// Counted with the occasions already, so worth no points of its own.
@@ -396,6 +462,7 @@ export function createMatcher(catalog: Design[]) {
 
 	/** How well a design shows a theme: 1 is exactly, below 0.6 only something like it. */
 	function shows(design: Design, theme: Theme): number {
+		if (theme.holiday) return designWords.get(theme.words[0])?.has(design) ? 1 : 0;
 		if (theme.words.some((word) => designWords.get(word)?.has(design))) {
 			// The words of a design begin with what matters most in it.
 			const list = central.get(design)!;
@@ -419,8 +486,23 @@ export function createMatcher(catalog: Design[]) {
 		return best;
 	}
 
+	/** The answer for hard times: a few quiet designs first, and not a word of ours. */
+	function quietly(sentence: string): Answer {
+		const { colors, colorNames } = understand(sentence);
+		const place = (design: Design) => (!design.quiet ? 2 : designWords.get('celebration of life')?.has(design) ? 0 : 1);
+		const ranked = [...catalog]
+			.sort((a, b) => place(a) - place(b))
+			.map((design) => ({ design, colorway: (colors.length ? closest(design, colors, colorNames).name : design.quiet) ?? design.colorways[0].name, score: 0, shows: [] }));
+		return { wish: { occasions: [], names: [], colors, colorNames, themes: [], texts: {}, understood: true }, ranked, fits: false, missing: [], quiet: true };
+	}
+
 	function match(sentence: string): Answer {
+		if (needsQuiet(plainText(sentence), typos)) return quietly(sentence);
 		const wish = understand(sentence);
+		const named = wish.themes.filter((theme) => theme.holiday);
+		// Without anything to go by, the calm designs come first: we may have missed
+		// what the sentence is really about.
+		const lost = !wish.occasions.length && !wish.themes.some((theme) => !theme.weak) && !wish.colors.length;
 		// A word that few designs share says more than one that most have.
 		const weight = new Map(
 			wish.themes.map((theme) => {
@@ -431,7 +513,7 @@ export function createMatcher(catalog: Design[]) {
 
 		const ranked = catalog
 			.map((design): Suggestion & { exact: number; suits: boolean } => {
-				let score = 0;
+				let score = lost && design.neutral ? 0.5 : 0;
 				let exact = 0;
 				const shown: string[] = [];
 				for (const theme of wish.themes) {
@@ -442,7 +524,19 @@ export function createMatcher(catalog: Design[]) {
 						shown.push(theme.said);
 					}
 				}
-				const shared = wish.occasions.filter((occasion) => design.occasions.includes(occasion)).length;
+				// A named holiday that the design does not name gets something festive
+				// but neutral: no Christmas village for Diwali.
+				const other = named.length > 0 && !named.some((theme) => shows(design, theme));
+				const own = design.words.map((word) => holidays.get(plainText(word))).filter((holiday) => holiday && !['new year', 'fourth of july'].includes(holiday));
+				if (other) {
+					if (own.length) score -= 2.5;
+					if (design.neutral) score += 2;
+					if (named.some((theme) => sober.has(theme.words[0])) && design.words.some((word) => alcohol.has(word))) score -= 6;
+				}
+				// The Halloween cat is for Halloween, not for a cat's birthday.
+				const called = plainText(design.name ?? '');
+				if (own.includes('halloween') && !wish.themes.some((theme) => theme.words.some((word) => word === called || eerie.has(word)))) score -= 4;
+				const shared = wish.occasions.filter((occasion) => design.occasions.includes(occasion) && !(other && occasion === 'holiday')).length;
 				const suits = shared > 0;
 				if (wish.occasions.length) {
 					// The exact occasion first, then a design for any, then the others.
@@ -451,7 +545,7 @@ export function createMatcher(catalog: Design[]) {
 					score += suits ? 1.2 + 0.4 * shared - 0.15 * Math.min(place, 4) : design.occasions.includes('any') ? 0.2 : -1;
 					// A children's design suits no grown-up.
 					const forKids = design.occasions.includes('kids-birthday');
-					if (forKids && !wish.occasions.includes('kids-birthday')) score -= wish.age && wish.age > 14 ? 1.5 : 0.3;
+					if (forKids && !wish.occasions.includes('kids-birthday')) score -= (wish.age && wish.age > 14) || wish.noKids ? 1.5 : 0.3;
 					if (wish.occasions.includes('kids-birthday')) score += forKids ? 0.7 : -0.7;
 				}
 				for (const word of milestones(wish.age)) if (designWords.get(word)?.has(design)) score += 0.7;
@@ -467,14 +561,19 @@ export function createMatcher(catalog: Design[]) {
 		const top = ranked[0];
 		const fits =
 			!!top &&
+			named.every((theme) => !missing.includes(theme.said)) &&
 			(things.length
 				? top.exact > 0 && (missing.length === 0 || top.exact >= missing.length)
 				: top.exact > 0 || (wish.occasions.length ? top.suits || top.design.occasions[0] === 'any' : wish.colors.length > 0));
-		return { wish, ranked: ranked.map(({ design, colorway, score, shows }) => ({ design, colorway, score, shows })), fits, missing };
+		return { wish, ranked: ranked.map(({ design, colorway, score, shows }) => ({ design, colorway, score, shows })), fits, missing, quiet: false };
 	}
 
 	return { match, understand };
 }
+
+const alcohol = new Set(['wine', 'cocktail', 'drink', 'beer', 'bar', 'martini', 'vino', 'vin', 'wein', 'spritz']);
+/** What belongs to Halloween, also when nobody says the word. */
+const eerie = new Set(['halloween', 'witch', 'witches', 'hexe', 'bruja', 'brujas', 'ghost', 'bat', 'pumpkin', 'spooky', 'scary', 'haunted house', 'black cat', 'trick or treat', 'costume', 'october', 'masquerade', 'monster', 'jack o lantern', 'gruselparty', 'disfraces']);
 
 /** Some birthdays are bigger than others. */
 function milestones(age = 0): string[] {

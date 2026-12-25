@@ -33,8 +33,10 @@
 	// Customization fields
 	const DEFAULT_HEADING = "You're Invited!";
 	let heading = $state(DEFAULT_HEADING);
-	let body = $state('Join us for a wonderful celebration.');
-	let footer = $state('We hope to see you there!');
+	const DEFAULT_BODY = 'Join us for a wonderful celebration.';
+	const DEFAULT_FOOTER = 'We hope to see you there!';
+	let body = $state(DEFAULT_BODY);
+	let footer = $state(DEFAULT_FOOTER);
 	let primaryColor = $state('#4F46E5');
 	let secondaryColor = $state('#EC4899');
 	let font = $state('Inter');
@@ -44,13 +46,21 @@
 	const design = $derived(catalog.find((d) => d.id === selectedTemplate));
 	let colorwayName = $state('');
 	let cardTitle = $state('');
+	// The colours a host chose by hand, by design: they survive a look at another.
+	let chosenColors = $state<Record<string, string>>({});
 	const colors = $derived(design && colorway(design, colorwayName));
 
 	// Words proposed for the sentence in the gallery. They replace only words
 	// that the host did not write: the default ones, or an earlier proposal.
 	let proposal = $state<Texts>({});
 	let used = $state<Texts>({});
+	// The host's own words, from the first replacement until they are put back or
+	// given up for good.
 	let before = $state<{ heading: string; title: string } | null>(null);
+
+	// For a memorial and the like: no words of ours, and a card without the opening.
+	let quiet = $state(false);
+	let quietCard = $state(false);
 	const untouched = $derived(
 		(!heading.trim() || heading === DEFAULT_HEADING || heading === used.heading) && (!cardTitle.trim() || cardTitle === used.title)
 	);
@@ -58,10 +68,10 @@
 	const inUse = $derived(
 		(proposal.heading ?? heading) === heading && (proposal.title ?? cardTitle) === cardTitle
 	);
-	const shown = $derived(proposed && untouched ? { heading: proposal.heading ?? heading, title: proposal.title ?? '' } : { heading, title: cardTitle });
+	const shown = $derived(quiet && untouched ? { heading: '', title: '' } : proposed && untouched ? { heading: proposal.heading ?? heading, title: proposal.title ?? '' } : { heading, title: cardTitle });
 
 	function useProposal() {
-		if (!untouched) before = { heading, title: cardTitle };
+		if (!untouched && !before) before = { heading, title: cardTitle };
 		used = { heading: proposal.heading, title: proposal.title };
 		if (proposal.heading) heading = proposal.heading;
 		cardTitle = proposal.title ?? (untouched ? '' : cardTitle);
@@ -72,12 +82,24 @@
 		heading = before.heading;
 		cardTitle = before.title;
 		before = null;
+		used = {};
+	}
+
+	function chooseColor(name: string) {
+		colorwayName = name;
+		if (design) chosenColors[design.id] = name;
 	}
 
 	function pick(choice: Choice) {
 		selectedTemplate = choice.templateId;
 		if (choice.colorway) colorwayName = choice.colorway;
-		if (choice.colorway && proposed && untouched) useProposal();
+		quietCard = !!choice.quiet;
+		if (choice.quiet) {
+			// "A wonderful celebration" has no place here.
+			if (untouched) [heading, cardTitle] = ['', ''];
+			if (body === DEFAULT_BODY) body = '';
+			if (footer === DEFAULT_FOOTER) footer = '';
+		} else if (choice.colorway && proposed && untouched) useProposal();
 		saved = false;
 	}
 
@@ -181,6 +203,7 @@
 			...otherCustomData,
 			colorway: colorwayName || undefined,
 			title: cardTitle.trim() || undefined,
+			quiet: quietCard || undefined,
 			backgroundImage: backgroundImageUrl || undefined,
 			decorations: showDecorations ? undefined : false
 		})
@@ -197,9 +220,9 @@
 			if (inviteResult) {
 				const invite = inviteResult.data;
 				selectedTemplate = invite.templateId || 'balloon-party';
-				heading = invite.heading || heading;
-				body = invite.body || body;
-				footer = invite.footer || footer;
+				heading = invite.heading ?? heading;
+				body = invite.body ?? body;
+				footer = invite.footer ?? footer;
 				primaryColor = invite.primaryColor || primaryColor;
 				secondaryColor = invite.secondaryColor || secondaryColor;
 				font = invite.font || font;
@@ -209,12 +232,16 @@
 					const cd = typeof invite.customData === 'string'
 						? JSON.parse(invite.customData || '{}')
 						: invite.customData || {};
-					const { backgroundImage, decorations, colorway: savedColorway, title, ...others } = cd;
+					const { backgroundImage, decorations, colorway: savedColorway, title, quiet: savedQuiet, ...others } = cd;
 					if (backgroundImage) {
 						backgroundImageUrl = backgroundImage;
 					}
 					showDecorations = decorations !== false;
-					if (typeof savedColorway === 'string') colorwayName = savedColorway;
+					if (typeof savedColorway === 'string') {
+						colorwayName = savedColorway;
+						chosenColors[selectedTemplate] = savedColorway;
+					}
+					quietCard = savedQuiet === true;
 					if (typeof title === 'string') cardTitle = title;
 					otherCustomData = others;
 				} catch {
@@ -349,6 +376,8 @@
 				date={cardDate}
 				place={event?.location || ''}
 				classics={templates}
+				chosen={chosenColors}
+				bind:quiet
 				bind:proposal
 				onpick={pick}
 			/>
@@ -390,7 +419,7 @@
 										<button
 											type="button"
 											aria-pressed={option === colors}
-											onclick={() => (colorwayName = option.name)}
+											onclick={() => chooseColor(option.name)}
 											class="flex items-center gap-3 rounded-md border-2 p-2 text-left text-sm text-neutral-900 transition-colors {option === colors
 												? 'border-primary'
 												: 'border-neutral-200 hover:border-neutral-400'}"
@@ -410,14 +439,17 @@
 								<p>From your description: {[proposal.heading, proposal.title].filter(Boolean).join(' · ')}</p>
 								<button type="button" class="mt-1 font-medium text-neutral-900 underline" onclick={useProposal}>Use these words</button>
 							</div>
-						{:else if design && before && inUse}
+						{/if}
+						{#if design && before}
 							<p class="text-sm text-neutral-700">
-								Your words were replaced.
+								Your own words were {[before.heading, before.title].filter(Boolean).map((words) => `“${words}”`).join(' and ')}.
 								<button type="button" class="font-medium text-neutral-900 underline" onclick={undoProposal}>Put them back</button>
+								or
+								<button type="button" class="font-medium text-neutral-900 underline" onclick={() => (before = null)}>forget them</button>
 							</p>
 						{/if}
 
-						<Input label="Heading" name="heading" bind:value={heading} placeholder="You're Invited!" />
+						<Input label="Heading" name="heading" bind:value={heading} placeholder={quietCard ? '' : "You're Invited!"} />
 
 						{#if design}
 							<Input
@@ -433,11 +465,17 @@
 							label="Body Text"
 							name="body"
 							bind:value={body}
-							placeholder="Join us for a wonderful celebration..."
+							placeholder={quietCard ? '' : 'Join us for a wonderful celebration...'}
 							rows={3}
 						/>
 
-						<Input label="Footer Text" name="footer" bind:value={footer} placeholder="We hope to see you there!" />
+						<Input label="Footer Text" name="footer" bind:value={footer} placeholder={quietCard ? '' : 'We hope to see you there!'} />
+
+						{#if design && backgroundImageUrl}
+							<p class="rounded-md bg-neutral-100 p-3 text-sm text-neutral-700">
+								Your photo is not shown with an illustrated design. It stays saved: choose a Classic design to see it.
+							</p>
+						{/if}
 
 						{#if !design}
 							<div class="grid grid-cols-2 gap-4">

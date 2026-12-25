@@ -109,3 +109,5 @@ In `web/`, with `npx playwright install chromium` done once:
 3. `npm run check:designs` checks files, sizes, forbidden content, ids, the contrast of every colourway on the real drawing, awkward texts in the text box, and look-alikes.
 
 A new font weight goes into both `src/lib/designs/fonts.ts` and `scripts/designs.mjs`.
+
+Two optional fields in the description, for few designs: `"quiet": "<colourway>"` when it suits a memorial, in that colourway, and `"neutral": true` when it is festive without belonging to one holiday. Name a holiday among the words only if the drawing shows it.

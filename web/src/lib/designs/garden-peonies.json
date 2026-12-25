@@ -45,6 +45,8 @@
     "save the date",
     "rehearsal dinner"
   ],
+  "quiet": "White and sage",
+  "neutral": true,
   "look": "Watercolour peonies, blue anemones and trailing leaves frame a calm sheet of cream paper.",
   "colorways": [
     {
@@ -105,12 +107,7 @@
     }
   ],
   "text": {
-    "box": [
-      88,
-      206,
-      324,
-      316
-    ],
+    "box": [98, 214, 304, 304],
     "align": "center",
     "paper": true,
     "heading": {

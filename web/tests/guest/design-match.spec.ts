@@ -32,6 +32,8 @@ const catalog = [
 	design('grad', 'graduation, school', 'graduation, cap, diploma, confetti, star, tassel', ['Navy', '#1b2d55 #b8862b #f3c433 #fffdf5'], ['Red', '#5a1420 #b3262d #f0c9a0 #fff8f2']),
 	design('dots', 'any', 'dot, confetti, simple, modern, balloon, color, abstract', ['Bright', '#3b2a6b #e0457b #f3c433 #ffffff'])
 ];
+// Festive, but for no holiday in particular.
+catalog.find((d) => d.id === 'deco')!.neutral = true;
 const { match } = createMatcher(catalog);
 
 interface Expected {
@@ -144,7 +146,7 @@ const sentences: [string, Expected][] = [
 	['christmas in blue and silver', { top: 'noel', color: 'Frost' }],
 	['gingerbread houses', { top: 'noel' }],
 	['holiday party', {}],
-	["New Year's Eve party, black and gold", { top: 'deco', color: 'Black', missing: 'new year' }],
+	["New Year's Eve party, black and gold", { top: 'deco', color: 'Black', missing: 'New Year' }],
 	['fundraiser gala for the school library', { top: 'deco' }],
 	['charity auction', { top: 'deco' }],
 	['black tie gala', { top: 'deco' }],
@@ -155,7 +157,7 @@ const sentences: [string, Expected][] = [
 	['Barbeque at our place on Saturday', { top: 'grill' }],
 	['summer barbecue with the neighbors, blue', { top: 'grill', color: 'Blue' }],
 	['block party', { top: 'grill' }],
-	['cookout on the fourth of july', { top: 'grill' }],
+	['cookout on the fourth of july', { top: 'grill', missing: 'Fourth of July' }],
 	['grilling and corn', { top: 'grill' }],
 	['family reunion', { top: 'grill' }],
 	['Family reunion, the Okonkwos', { top: 'grill' }],
@@ -199,6 +201,17 @@ const sentences: [string, Expected][] = [
 	['festa de aniversário para João, faz 5 anos, foguete', { top: 'rocket', title: 'João faz 5 anos' }],
 	['churrasco no jardim', { top: 'grill' }],
 	['casamento da Beatriz e do Rui', { top: 'floral' }],
+	// What the host does not want, and ages without the word birthday
+	['no kids, dinosaurs only', { top: 'dino' }],
+	['not a dinosaur party, but rockets for Ada turning 6', { top: 'rocket', title: 'Ada is turning 6' }],
+	['wedding, no flowers please, black and gold', { top: 'floral' }],
+	['Geburtstag ohne Dinosaurier, lieber Rakete', { top: 'rocket' }],
+	['anniversaire sans princesse, avec une fusée', { top: 'rocket' }],
+	['cumpleaños sin fútbol, con cohetes', { top: 'rocket' }],
+	["she doesn't like princesses, space for Zoe turning 7", { top: 'rocket', title: 'Zoe is turning 7' }],
+	['40th for Dave', { title: 'Dave is turning 40' }],
+	['a 60th for Rosa, champagne', { top: 'deco', title: 'Rosa is turning 60' }],
+	['bbq on June 5th', { top: 'grill' }],
 	// Typing on a phone
 	['DINOSAUR PARTY FOR MAYA TURNING 5', { top: 'dino' }],
 	['dinosuar tea prty for maya turnng 5', { top: 'dino' }],
@@ -221,8 +234,8 @@ const sentences: [string, Expected][] = [
 	['monster truck birthday', { missing: 'monster truck' }],
 	['ballet recital', { missing: 'ballet' }],
 	['wine tasting', { missing: 'wine' }],
-	['halloween party', { missing: 'halloween' }],
-	['Easter brunch', { missing: 'easter' }],
+	['halloween party', { missing: 'Halloween' }],
+	['Easter brunch', { missing: 'Easter' }],
 	['karaoke night', { missing: 'karaoke' }],
 	['poker night', {}],
 	['asdf qwer zxcv', { vague: true }],

@@ -27,6 +27,10 @@ export interface Design {
 	occasions: string[];
 	words: string[];
 	look: string;
+	/** The colourway for a memorial, on designs that suit one. */
+	quiet?: string;
+	/** Festive for any holiday: it shows none in particular. */
+	neutral?: boolean;
 	colorways: Colorway[];
 	text: {
 		box: [x: number, y: number, width: number, height: number];
@@ -66,11 +70,8 @@ export function loadDrawing(id: string): Promise<string> {
 	return drawing;
 }
 
-/** Loads everything needed to show one design. */
-export async function loadDesign(id: string): Promise<{ design: Design; drawing: string }> {
-	const [design, drawing] = await Promise.all([descriptions[`./${id}.json`](), loadDrawing(id)]);
-	return { design, drawing };
-}
+/** Loads a design's description: enough for the text and the colour of the paper. */
+export const loadDescription = (id: string): Promise<Design> => descriptions[`./${id}.json`]();
 
 export function declareFonts({ text }: Design) {
 	for (const style of [text.heading, text.title, text.details]) declareFont(style.font);

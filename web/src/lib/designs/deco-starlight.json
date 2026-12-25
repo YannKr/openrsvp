@@ -43,6 +43,7 @@
     "poetry",
     "evening"
   ],
+  "neutral": true,
   "look": "An open golden book on a stack of volumes shines under an art-deco arch with a crescent moon and stars.",
   "colorways": [
     {

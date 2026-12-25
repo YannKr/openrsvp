@@ -5,6 +5,8 @@
 	export interface Choice {
 		templateId: string;
 		colorway?: string;
+		/** Chosen for a memorial or another hard occasion. */
+		quiet?: boolean;
 	}
 </script>
 
@@ -23,12 +25,16 @@
 		place: string;
 		/** The designs without an illustration. */
 		classics: { id: string; name: string; description: string; emoji: string }[];
+		/** Colours the host chose before, by design. */
+		chosen: Record<string, string>;
+		/** True while the host looks for a memorial or another hard occasion. */
+		quiet?: boolean;
 		/** Words proposed for the sentence, for the page to use. */
 		proposal?: Texts;
 		onpick: (choice: Choice) => void;
 	}
 
-	let { selected, heading, title, date, place, classics, proposal = $bindable({}), onpick }: Props = $props();
+	let { selected, heading, title, date, place, classics, chosen, quiet = $bindable(false), proposal = $bindable({}), onpick }: Props = $props();
 
 	const { match } = createMatcher(catalog);
 
@@ -55,9 +61,11 @@
 		retirement: 'Retirement'
 	};
 	const CLASSIC = 'classic';
+	const MEMORIAL = 'memorial';
 	const chips = [
 		['', 'All'],
 		...Object.entries(occasionNames).filter(([id]) => catalog.some((d) => d.occasions.includes(id))),
+		[MEMORIAL, 'Memorial'],
 		[CLASSIC, 'Classic']
 	];
 
@@ -65,6 +73,7 @@
 	let occasion = $state('');
 	const PAGE = 12;
 	let limit = $state(PAGE);
+	let showAll = $state(false);
 
 	// Typing stays smooth when the answer comes a moment later.
 	let asked = $state('');
@@ -75,17 +84,27 @@
 	});
 
 	const answer = $derived(asked ? match(asked) : null);
+	const hushed = $derived(!!answer?.quiet || occasion === MEMORIAL);
 	$effect(() => {
-		proposal = answer?.wish.texts ?? {};
+		quiet = hushed;
+		proposal = (!hushed && answer?.wish.texts) || {};
 	});
 	$effect(() => {
 		void [asked, occasion];
 		limit = PAGE;
+		showAll = false;
 	});
 
 	const results = $derived.by(() => {
 		const all = answer?.ranked ?? catalog.map((design) => ({ design, colorway: design.colorways[0].name }));
-		if (!occasion) return all;
+		if (hushed && !showAll) {
+			// Only the quiet ones, in their quiet colours unless the host named some.
+			return all
+				.filter(({ design }) => design.quiet)
+				.map(({ design, colorway }) => ({ design, colorway: answer?.wish.colors.length ? colorway : design.quiet! }))
+				.sort((a, b) => Number(b.design.words.includes('celebration of life')) - Number(a.design.words.includes('celebration of life')));
+		}
+		if (!occasion || occasion === MEMORIAL) return all;
 		const chosen = all.filter(({ design }) => design.occasions.includes(occasion));
 		// A design lists what it was made for first.
 		return answer ? chosen : chosen.sort((a, b) => a.design.occasions.indexOf(occasion) - b.design.occasions.indexOf(occasion));
@@ -93,7 +112,10 @@
 
 	const quoted = (words: string[]) =>
 		words.map((w) => `“${w}”`).join(words.length > 2 ? ', ' : ' or ');
+	// Neither cheerful nor full of pity: the host has enough of both.
+	const calm = 'These are our quietest designs. The words are yours to write.';
 	const verdict = $derived.by(() => {
+		if (hushed) return calm;
 		if (!answer || occasion === CLASSIC) return '';
 		if (!answer.wish.understood) return 'We found nothing in that to go by. Try the occasion, a theme or a color, such as “garden wedding, sage green”.';
 		if (answer.fits && answer.missing.length) return `The best matches come first. No design shows ${quoted(answer.missing)} yet.`;
@@ -103,10 +125,25 @@
 	});
 </script>
 
+{#snippet plain(classic: Props['classics'][number])}
+	<button
+		type="button"
+		aria-pressed={selected === classic.id}
+		onclick={() => onpick({ templateId: classic.id, quiet: hushed })}
+		class="rounded-lg border-2 p-3 text-center transition-colors {selected === classic.id
+			? 'border-primary ring-2 ring-primary-light'
+			: 'border-neutral-200 bg-surface hover:border-neutral-400'}"
+	>
+		<span class="mb-1 block text-2xl" aria-hidden="true">{classic.emoji}</span>
+		<span class="block text-sm font-medium text-neutral-900">{classic.name}</span>
+		<span class="mt-0.5 block text-xs text-neutral-600">{classic.description}</span>
+	</button>
+{/snippet}
+
 <section aria-labelledby="gallery-title">
 	<h2 id="gallery-title" class="text-lg font-semibold font-display text-neutral-900">Choose a design</h2>
 
-	<label for="sentence" class="mt-3 block text-sm font-medium text-neutral-700">Describe your party, or search</label>
+	<label for="sentence" class="mt-3 block text-sm font-medium text-neutral-700">Describe your event, or search</label>
 	<div class="relative mt-1">
 		<input
 			id="sentence"
@@ -142,34 +179,33 @@
 	<div class="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 xl:grid-cols-4">
 		{#if occasion === CLASSIC}
 			{#each classics as classic (classic.id)}
-				<button
-					type="button"
-					aria-pressed={selected === classic.id}
-					onclick={() => onpick({ templateId: classic.id })}
-					class="rounded-lg border-2 p-3 text-center transition-colors {selected === classic.id
-						? 'border-primary ring-2 ring-primary-light'
-						: 'border-neutral-200 bg-surface hover:border-neutral-400'}"
-				>
-					<span class="mb-1 block text-2xl" aria-hidden="true">{classic.emoji}</span>
-					<span class="block text-sm font-medium text-neutral-900">{classic.name}</span>
-					<span class="mt-0.5 block text-xs text-neutral-600">{classic.description}</span>
-				</button>
+				{@render plain(classic)}
 			{/each}
 		{:else}
 			{#each results.slice(0, limit) as { design, colorway: name } (design.id)}
-				<button type="button" aria-pressed={selected === design.id} aria-label={design.name} class="thumb group text-left" onclick={() => onpick({ templateId: design.id, colorway: name })}>
+				{@const color = chosen[design.id] ?? name}
+				<button type="button" aria-pressed={selected === design.id} aria-label={design.name} class="thumb group text-left" onclick={() => onpick({ templateId: design.id, colorway: color, quiet: hushed })}>
 					<span class="picture">
-						<DesignThumb {design} colors={colorway(design, name)} {heading} {title} {date} {place} />
+						<DesignThumb {design} colors={colorway(design, color)} {heading} {title} {date} {place} />
 					</span>
 					<span class="mt-2 block text-sm font-medium text-neutral-900">{design.name}</span>
 				</button>
 			{/each}
+			{#if hushed && !showAll}
+				{#each classics.filter(({ id }) => id === 'clean-minimal') as classic (classic.id)}
+					{@render plain(classic)}
+				{/each}
+			{/if}
 		{/if}
 	</div>
 
 	{#if occasion !== CLASSIC && results.length > limit}
 		<button type="button" class="mt-5 w-full rounded-md border border-neutral-300 bg-surface py-2.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100" onclick={() => (limit += PAGE)}>
 			Show more designs
+		</button>
+	{:else if hushed && !showAll}
+		<button type="button" class="mt-5 w-full rounded-md border border-neutral-300 bg-surface py-2.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100" onclick={() => (showAll = true)}>
+			Show all designs
 		</button>
 	{/if}
 </section>

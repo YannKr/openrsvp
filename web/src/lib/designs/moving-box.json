@@ -102,12 +102,7 @@
     }
   ],
   "text": {
-    "box": [
-      80,
-      418,
-      340,
-      226
-    ],
+    "box": [82, 418, 318, 222],
     "align": "center",
     "paper": true,
     "heading": {

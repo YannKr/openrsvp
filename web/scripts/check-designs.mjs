@@ -67,6 +67,7 @@ function checkDescription(id, design, bad) {
 	else if (wide.box[2] < 300 || wide.box[3] < 240) bad('the wide text box is too small');
 	for (const { align } of [text, wide]) if (!['center', 'left'].includes(align)) bad(`unknown align ${align}`);
 	if (typeof text.paper !== 'boolean') bad('"paper" is not true or false');
+	if (design.quiet !== undefined && !design.colorways.some((c) => c.name === design.quiet)) bad(`"quiet" names no colourway: ${design.quiet}`);
 	for (const part of ['heading', 'title', 'details']) {
 		const { font, weight, case: letters, max } = text[part] ?? {};
 		if (!fonts[font]) bad(`${part}: unknown font ${font}`);
@@ -108,6 +109,7 @@ function checkDrawing(id, file, svg, design, viewBox, bad) {
 const texts = [
 	{ heading: "You're invited", title: 'Mia', date: 'Saturday, June 14, 2031 at 3:00 PM', place: '12 Garden Lane, Springfield' },
 	{ heading: 'You’re invited to a dinosaur tea party', title: 'Alexandra & Bartholomew Montgomery-Featherstonehaugh-Smythe', date: 'Wednesday, September 24, 2031 at 12:30 PM', place: 'The Old Village Hall behind the church, 1024 Long Winding Road, Building C, Isle of Anglesey LL61 5UJ' },
+	{ heading: 'You’re invited to a very special evening', title: 'Alexandra & Christopher’s Thirtieth Wedding Anniversary Party', date: 'Wednesday, September 22, 2027 at 6:00 PM', place: 'Riverside Community Recreation Centre, Upper Hall, 1287 Old Mill Bridge Road, Springfield, IL 62704, United States' },
 	{ heading: '', title: 'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW', date: 'Wednesday, September 24, 2031 at 12:30 PM', place: 'Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogoch' },
 	{ heading: 'Du bist eingeladen!', title: 'Rechtsschutzversicherungsgesellschaften feiern Jubiläum', date: 'Saturday, June 14, 2031 at 3:00 PM', place: 'Grünewaldstraße 7, Übersee' },
 	{ heading: 'Zapraszamy serdecznie', title: 'Święto Łucji Żółkiewskiej-Wąsowicz', date: 'Saturday, June 14, 2031 at 3:00 PM', place: 'ulica Świętokrzyska 14, Łódź' },
@@ -178,11 +180,42 @@ const measured = (svg, colors, box, width, height) =>
 		[svg, paint(colors), box, width, height, colors.ink, colors.accent]
 	);
 
+/** Things in the text box that a letter would vanish on: patches of 12 units, not specks. */
+const obstacles = (svg, colors, box, width, height) =>
+	page.evaluate(
+		async ([svg, style, [left, top, w, h], width, height, ink, paper]) => {
+			const { data } = await window.pixels(svg, style, width, height);
+			const lum = (r, g, b) => {
+				const f = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+				return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+			};
+			const [mine, sheet] = [ink, paper].map((hex) => lum(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))));
+			const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+			const SIZE = 12;
+			const found = [];
+			const steps = (from, size) => [...Array(Math.floor(size / SIZE)).keys()].map((n) => from + n * SIZE).concat(from + size - SIZE);
+			for (const y of steps(top, h))
+				for (const x of steps(left, w)) {
+					let lost = 0;
+					for (let j = y; j < y + SIZE; j++)
+						for (let i = x; i < x + SIZE; i++) {
+							const at = (j * width + i) * 4;
+							const there = lum(data[at], data[at + 1], data[at + 2]);
+							// As pale as the letters, or nothing like the paper.
+							if (ratio(mine, there) < 2 || ratio(sheet, there) > 3.2) lost++;
+						}
+					if (lost > (SIZE * SIZE) / 3) found.push([x, y]);
+				}
+			return found;
+		},
+		[svg, paint(colors), box.map(Math.round), width, height, colors.ink, colors.paper]
+	);
+
 /**
  * Sets every awkward text into the design's box, without the drawing, and
  * looks where the ink really is.
  */
-async function fit(id) {
+async function fit(id, svg) {
 	const cards = await page.evaluate(
 		async ([id, texts]) => {
 			const { mount, unmount, Text, catalog } = window.kit;
@@ -244,6 +277,50 @@ async function fit(id) {
 		[png, cards.map((card) => card.frame)]
 	);
 	const out = new Set();
+
+	// The drawing under every letter, where a ball or a leaf may be in the way.
+	// The box can be calm as a whole and still have one.
+	const large = cards.filter((card) => card.width === 500);
+	for (const colors of read(id).colorways) {
+		const hidden = await page.evaluate(
+			async ([png, svg, style, inkColor, corners]) => {
+				const image = new Image();
+				image.src = `data:image/png;base64,${png}`;
+				await image.decode();
+				const canvas = document.createElement('canvas');
+				[canvas.width, canvas.height] = [image.width, image.height];
+				const draw = canvas.getContext('2d', { willReadFrequently: true });
+				draw.drawImage(image, 0, 0);
+				const art = (await window.pixels(svg, style, 500, 700)).data;
+				const lum = (r, g, b) => {
+					const f = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+					return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+				};
+				const mine = lum(...[1, 3, 5].map((i) => parseInt(inkColor.slice(i, i + 2), 16)));
+				const SIZE = 12;
+				return corners.map(([left, top]) => {
+					const text = draw.getImageData(Math.round(left), Math.round(top), 500, 700).data;
+					let hit = 0;
+					for (let y = 0; y + SIZE <= 700; y += SIZE)
+						for (let x = 0; x + SIZE <= 500; x += SIZE) {
+							let [letters, lost] = [0, 0];
+							for (let j = y; j < y + SIZE; j++)
+								for (let i = x; i < x + SIZE; i++) {
+									const at = (j * 500 + i) * 4;
+									if (text[at + 1] > 160) continue;
+									letters++;
+									const under = lum(art[at], art[at + 1], art[at + 2]);
+									if ((Math.max(mine, under) + 0.05) / (Math.min(mine, under) + 0.05) < 2.5) lost++;
+								}
+							if (letters >= 8 && lost > letters / 2) hit++;
+						}
+					return hit;
+				});
+			},
+			[png, svg, paint(colors), colors.ink, large.map((card) => card.frame)]
+		);
+		hidden.forEach((hits, i) => hits > 0 && out.add(`text ${large[i].n + 1} in ${colors.name} runs over something in the drawing (${hits} places)`));
+	}
 	cards.forEach(({ width, n, box, smallest }, i) => {
 		const ink = inks[i];
 		const where = `text ${n + 1} on a card of ${width} px`;
@@ -285,10 +362,12 @@ for (const id of checked) {
 		for (const colors of design.colorways) {
 			const [ink, accent] = await measured(svg, colors, box, ...viewBox);
 			if (ink < 4.5) bad(`${file} in ${colors.name}: ink in the text box is only ${ink.toFixed(2)}:1 on the drawing`);
+			const things = await obstacles(svg, colors, box, ...viewBox);
+			if (things.length) bad(`${file} in ${colors.name}: something is in the way in the text box, around ${things.slice(0, 3).map((at) => at.join(',')).join(' and ')}`);
 			if (accent < 3) bad(`${file} in ${colors.name}: accent in the text box is only ${accent.toFixed(2)}:1 on the drawing`);
 		}
 	}
-	for (const what of await fit(id)) bad(what);
+	if (existsSync(`${drawings}${id}.svg`)) for (const what of await fit(id, readFileSync(`${drawings}${id}.svg`, 'utf8'))) bad(what);
 
 	if (built.find((d) => d.id === id)?.source !== fingerprint(id)) bad('its link preview is out of date: run npm run designs');
 	else

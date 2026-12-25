@@ -15,11 +15,9 @@
 		box?: [number, number, number, number];
 		/** A thumbnail's text is decoration: the button around it has a name. */
 		plain?: boolean;
-		/** The size of the smallest text, in CSS pixels, once it is known. */
-		onsmallest?: (size: number) => void;
 	}
 
-	let { design, colors = colorway(design, ''), heading, title, date = '', place = '', box, plain = false, onsmallest }: Props = $props();
+	let { design, colors = colorway(design, ''), heading, title, date = '', place = '', box, plain = false }: Props = $props();
 
 	const text = $derived(design.text);
 	const [x, y, width, height] = $derived(box ?? text.box);
@@ -108,7 +106,6 @@
 		}
 		sizes = result;
 		broken = elements.map((el) => el.classList.contains('broken'));
-		onsmallest?.((Math.min(...result) * boxElement.offsetWidth) / width);
 	}
 
 	const fontOf = ({ font, weight }: TextStyle) => `${weight} 40px ${families[font]}`;
@@ -125,7 +122,7 @@
 			untrack(fit);
 			ready = true;
 		};
-		const slow = setTimeout(show, untrack(() => ready) ? 0 : 1200);
+		const slow = setTimeout(show, untrack(() => ready) ? 0 : 400);
 		fonts.then(() => {
 			clearTimeout(slow);
 			show();
