@@ -274,6 +274,7 @@ func checkPicture(t *testing.T, data []byte) image.Image {
 }
 
 func TestPicture(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	ev := f.event(nil)
 	first := f.imageURL("/i/share123")
@@ -335,6 +336,7 @@ func writeJPEG(t *testing.T, path string, w, h int) {
 }
 
 func TestTemplatesAndAwkwardText(t *testing.T) {
+	t.Parallel()
 	require.Len(t, themes, 10)
 	for _, tpl := range invite.NewService(nil, "").ListTemplates() {
 		assert.Contains(t, themes, tpl.ID)
@@ -362,6 +364,7 @@ func TestTemplatesAndAwkwardText(t *testing.T) {
 }
 
 func TestTextStaysInItsArea(t *testing.T) {
+	t.Parallel()
 	texts := []string{"Party", strings.Repeat("W", 200), strings.Repeat("Grand Ball ", 18), "A " + strings.Repeat("Donaudampfschiff", 8)}
 	for id, th := range themes {
 		for _, text := range texts {
@@ -428,6 +431,7 @@ func TestUploadName(t *testing.T) {
 }
 
 func TestLoadUploadLimits(t *testing.T) {
+	t.Parallel()
 	dir, outside := t.TempDir(), t.TempDir()
 	writeJPEG(t, filepath.Join(outside, "secret.jpg"), 20, 20)
 	require.NoError(t, os.Symlink(filepath.Join(outside, "secret.jpg"), filepath.Join(dir, "link.jpg")))
@@ -453,6 +457,7 @@ func TestLoadUploadLimits(t *testing.T) {
 }
 
 func TestNoisyPhotoStaysLight(t *testing.T) {
+	t.Parallel()
 	img := image.NewRGBA(image.Rect(0, 0, Width, Height))
 	v := uint32(1)
 	for i := range img.Pix {
@@ -472,6 +477,7 @@ func TestNoisyPhotoStaysLight(t *testing.T) {
 }
 
 func TestExifOrientation(t *testing.T) {
+	t.Parallel()
 	// A camera held on its side: the stored left half is the upright top.
 	stored := image.NewRGBA(image.Rect(0, 0, 630, 1200))
 	for y := range 1200 {
