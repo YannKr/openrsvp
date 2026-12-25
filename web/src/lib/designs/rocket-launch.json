@@ -1,0 +1,138 @@
+{
+  "id": "rocket-launch",
+  "name": "Rocket launch",
+  "occasions": [
+    "kids-birthday",
+    "birthday",
+    "school",
+    "any"
+  ],
+  "words": [
+    "rocket",
+    "space",
+    "spaceship",
+    "astronaut",
+    "planet",
+    "moon",
+    "star",
+    "galaxy",
+    "universe",
+    "cat",
+    "kitten",
+    "blast off",
+    "launch",
+    "saturn",
+    "alien",
+    "science",
+    "stem",
+    "solar system",
+    "orbit",
+    "mars",
+    "cosmic",
+    "night",
+    "retro",
+    "boy",
+    "girl",
+    "kid",
+    "planetarium",
+    "explorer",
+    "adventure"
+  ],
+  "look": "A retro rocket piloted by a cat shoots away from an orange planet, past a ringed world and a pink moon.",
+  "colorways": [
+    {
+      "name": "Night flight",
+      "d": [
+        "#20204A",
+        "#E8622F",
+        "#F2B134",
+        "#3AA39B",
+        "#E99A9A",
+        "#FBEBCF"
+      ],
+      "ink": "#FFF3DC",
+      "accent": "#FFDC86",
+      "paper": "#B24926"
+    },
+    {
+      "name": "Lunar teal",
+      "d": [
+        "#10333D",
+        "#1F7F86",
+        "#F4B860",
+        "#E4572E",
+        "#F2D0A4",
+        "#FFF1D6"
+      ],
+      "ink": "#FFF6E4",
+      "accent": "#FFD28A",
+      "paper": "#225E64"
+    },
+    {
+      "name": "Bubblegum orbit",
+      "d": [
+        "#3A1D5C",
+        "#C93E73",
+        "#FFC857",
+        "#4BB3C4",
+        "#9C8CE0",
+        "#FFF0EA"
+      ],
+      "ink": "#FFF5F0",
+      "accent": "#FFDF8C",
+      "paper": "#9B2F57"
+    },
+    {
+      "name": "Mars dusk",
+      "d": [
+        "#4A1C2C",
+        "#33548F",
+        "#F29E4C",
+        "#D8483A",
+        "#F0C6A8",
+        "#FFEBD3"
+      ],
+      "ink": "#FFF1DE",
+      "accent": "#FFCB85",
+      "paper": "#303F6B"
+    }
+  ],
+  "text": {
+    "box": [
+      50,
+      468,
+      400,
+      202
+    ],
+    "align": "center",
+    "paper": false,
+    "heading": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 20
+    },
+    "title": {
+      "font": "satoshi",
+      "weight": 900,
+      "case": "upper",
+      "max": 54,
+      "spacing": -0.01
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 17
+    }
+  },
+  "wide": {
+    "box": [
+      60,
+      120,
+      520,
+      430
+    ],
+    "align": "center"
+  }
+}

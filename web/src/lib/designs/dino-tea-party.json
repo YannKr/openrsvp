@@ -1,0 +1,132 @@
+{
+  "id": "dino-tea-party",
+  "name": "Dinosaur tea party",
+  "occasions": [
+    "kids-birthday",
+    "birthday"
+  ],
+  "words": [
+    "dinosaur",
+    "dino",
+    "tea party",
+    "t-rex",
+    "triceratops",
+    "brontosaurus",
+    "jurassic",
+    "prehistoric",
+    "jungle",
+    "toddler",
+    "kid",
+    "child",
+    "boy",
+    "girl",
+    "cake",
+    "candle",
+    "teapot",
+    "fern",
+    "leaf",
+    "animal",
+    "party hat",
+    "first birthday",
+    "roar",
+    "paper cut",
+    "reptile",
+    "cute"
+  ],
+  "look": "Three friendly paper-cut dinosaurs in party hats share tea and cake at a table in a jungle.",
+  "colorways": [
+    {
+      "name": "Jungle",
+      "d": [
+        "#1D5551",
+        "#3B8C6E",
+        "#9A6A9E",
+        "#4FA79A",
+        "#E8745A",
+        "#FFF6E3"
+      ],
+      "ink": "#1D5551",
+      "accent": "#C4472F",
+      "paper": "#FFF6E3"
+    },
+    {
+      "name": "Berry dusk",
+      "d": [
+        "#43264F",
+        "#7A4F8C",
+        "#4C86A8",
+        "#E58F9C",
+        "#F2A33C",
+        "#FFF1E6"
+      ],
+      "ink": "#43264F",
+      "accent": "#B53A5E",
+      "paper": "#FFF1E6"
+    },
+    {
+      "name": "Desert sun",
+      "d": [
+        "#A8452E",
+        "#D9803F",
+        "#3F8F8A",
+        "#8A9A48",
+        "#C8553D",
+        "#FFF3D6"
+      ],
+      "ink": "#5A2417",
+      "accent": "#B5452B",
+      "paper": "#FFF3D6"
+    },
+    {
+      "name": "Blue lagoon",
+      "d": [
+        "#17406B",
+        "#2F87A3",
+        "#6C78C4",
+        "#5DB08A",
+        "#F08B5B",
+        "#F6FAF2"
+      ],
+      "ink": "#17406B",
+      "accent": "#C24E22",
+      "paper": "#F6FAF2"
+    }
+  ],
+  "text": {
+    "box": [
+      45,
+      456,
+      410,
+      222
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "baloo",
+      "weight": 700,
+      "case": "none",
+      "max": 22
+    },
+    "title": {
+      "font": "baloo",
+      "weight": 800,
+      "case": "none",
+      "max": 50
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 700,
+      "case": "none",
+      "max": 17
+    }
+  },
+  "wide": {
+    "box": [
+      710,
+      60,
+      420,
+      500
+    ],
+    "align": "center"
+  }
+}
