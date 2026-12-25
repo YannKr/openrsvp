@@ -3,6 +3,8 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -57,12 +59,14 @@ func signIn(t *testing.T, svc *Service, email string) *AuthResponse {
 	return resp
 }
 
-// makeOlder moves a row to before the setup was opened, like one that was
-// restored from a backup.
-func makeOlder(t *testing.T, db database.DB, table, id string) {
+// restoreAccount adds an account the way a backup does, past the store.
+func restoreAccount(t *testing.T, db database.DB, email string) string {
 	t.Helper()
-	_, err := db.ExecContext(context.Background(), "UPDATE "+table+" SET created_at = '2020-01-01T00:00:00Z' WHERE id = ?", id)
+	id, now := uuid.NewString(), time.Now().UTC().Format(time.RFC3339)
+	_, err := db.ExecContext(context.Background(),
+		"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, '', ?, ?)", id, email, now, now)
 	require.NoError(t, err)
+	return id
 }
 
 func codeIn(t *testing.T, log *bytes.Buffer) string {
@@ -249,27 +253,19 @@ func TestAdminFromEnvClosesSetup(t *testing.T) {
 // code of that instance.
 func TestRestoredDataClosesSetup(t *testing.T) {
 	ctx := context.Background()
-	for name, restore := range map[string]func(*testing.T, database.DB, *Store){
-		"settings": func(t *testing.T, db database.DB, _ *Store) {
+	for name, restore := range map[string]func(*testing.T, database.DB){
+		"settings": func(t *testing.T, db database.DB) {
 			_, err := db.ExecContext(ctx, "INSERT INTO instance_config (key, value, updated_at) VALUES ('configured', 'true', '2026-01-01T00:00:00Z')")
 			require.NoError(t, err)
 		},
-		"account": func(t *testing.T, db database.DB, store *Store) {
-			org, err := store.CreateOrganizer(ctx, "old@example.com")
-			require.NoError(t, err)
-			makeOlder(t, db, "organizers", org.ID)
-		},
-		"event": func(t *testing.T, db database.DB, store *Store) {
-			org, err := store.CreateOrganizer(ctx, "old@example.com")
-			require.NoError(t, err)
-			makeOlder(t, db, "events", addEvent(t, db, org.ID))
-		},
+		"account": func(t *testing.T, db database.DB) { restoreAccount(t, db, "old@example.com") },
+		"event":   func(t *testing.T, db database.DB) { addEvent(t, db, restoreAccount(t, db, "old@example.com")) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := testutil.NewTestDB(t)
 			store := NewStore(db)
 			svc, log := start(t, store, nil)
-			restore(t, db, store)
+			restore(t, db)
 			// While the server runs.
 			_, err := svc.ClaimSetup(ctx, nil, codeIn(t, log), "old@example.com")
 			require.ErrorIs(t, err, ErrSetupClosed)
@@ -279,6 +275,52 @@ func TestRestoredDataClosesSetup(t *testing.T) {
 			assert.False(t, isOpen(svc))
 			assert.Empty(t, log.String())
 		})
+	}
+}
+
+// A clock that was ahead when the setup opened gets corrected afterwards, or one
+// that was behind. Neither may close the setup.
+func TestClockChangesDoNotCloseSetup(t *testing.T) {
+	for _, shift := range []time.Duration{-24 * time.Hour, 24 * time.Hour} {
+		db := testutil.NewTestDB(t)
+		store := NewStore(db)
+		ctx := context.Background()
+		start(t, store, nil)
+		_, err := db.ExecContext(ctx, "UPDATE instance_config SET updated_at = ? WHERE key = 'setup'", time.Now().Add(shift).UTC().Format(time.RFC3339))
+		require.NoError(t, err)
+		svc, _ := start(t, store, nil)
+		signIn(t, svc, "stranger@evil.example")
+		svc, log := start(t, store, nil)
+		_, err = svc.ClaimSetup(ctx, nil, codeIn(t, log), "owner@example.com")
+		require.NoError(t, err)
+		var marks int
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM instance_config WHERE key LIKE 'newaccount:%'").Scan(&marks))
+		assert.Zero(t, marks)
+		_, err = store.CreateOrganizer(ctx, "later@example.com")
+		require.NoError(t, err)
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM instance_config WHERE key LIKE 'newaccount:%'").Scan(&marks))
+		assert.Zero(t, marks, "accounts are marked only during the setup")
+	}
+}
+
+// The code and a link to the account that it replaces, at the same time.
+func TestSetupRacesWithSignIn(t *testing.T) {
+	ctx := context.Background()
+	for range 10 {
+		store := NewStore(testutil.NewTestDB(t))
+		svc, log := start(t, store, nil)
+		code := codeIn(t, log)
+		link, _, err := svc.CreateSignInLink(ctx, "owner@example.com")
+		require.NoError(t, err)
+		var claimed, linked *AuthResponse
+		var wg sync.WaitGroup
+		wg.Go(func() { claimed, _ = svc.ClaimSetup(ctx, nil, code, "owner@example.com") })
+		wg.Go(func() { linked, _ = svc.VerifyMagicLink(ctx, link[strings.Index(link, "token=")+6:]) })
+		wg.Wait()
+		require.False(t, claimed != nil && linked != nil, "the code and the link must not lead to the same account")
+		if claimed == nil {
+			require.True(t, isOpen(svc), "a failed claim must not use up the setup")
+		}
 	}
 }
 
@@ -389,6 +431,7 @@ func TestWrongCodesDoNotKeepTheOwnerOut(t *testing.T) {
 	assert.Equal(t, maxSetupWait, setupWait(1_000_000))
 
 	svc, log := start(t, NewStore(testutil.NewTestDB(t)), nil)
+	code := codeIn(t, log)
 	h := NewHandler(svc, svc.cfg, zerolog.Nop()).Routes(func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
 	})
@@ -398,18 +441,34 @@ func TestWrongCodesDoNotKeepTheOwnerOut(t *testing.T) {
 		h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/setup", bytes.NewReader(body)))
 		return rr.Code
 	}
-	for range freeTries + 2 {
-		require.Equal(t, http.StatusUnauthorized, try("WRONG-CODE1"))
+	svc.setup.wrong, svc.setup.wrongAt = 1000, time.Now()
+	var refused, slow atomic.Int32
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Go(func() {
+			began := time.Now()
+			switch try("WRONG-CODE1") {
+			case http.StatusTooManyRequests:
+				refused.Add(1)
+			case http.StatusUnauthorized:
+				if time.Since(began) >= maxSetupWait {
+					slow.Add(1)
+				}
+			}
+		})
 	}
+	require.Eventually(t, func() bool { return refused.Load() == 50-maxSetupWaiting }, 5*time.Second, time.Millisecond)
 	began := time.Now()
-	require.Equal(t, http.StatusOK, try(codeIn(t, log)))
-	assert.GreaterOrEqual(t, time.Since(began), setupWait(freeTries+2))
+	require.Equal(t, http.StatusOK, try(code))
+	assert.Less(t, time.Since(began), maxSetupWait/2, "the right code must not wait")
+	wg.Wait()
+	assert.EqualValues(t, maxSetupWaiting, slow.Load())
 }
 
 func TestSetupCodeFromTheAppStore(t *testing.T) {
-	svc, log := start(t, NewStore(testutil.NewTestDB(t)), func(cfg *config.Config) { cfg.SetupCode = "a3f0-1b2c-99ee-77" })
+	svc, log := start(t, NewStore(testutil.NewTestDB(t)), func(cfg *config.Config) { cfg.SetupCode = "a3f0-1b2c-99ee-77d4-c5e8" })
 	assert.Empty(t, log.String(), "the log must not show a code that is shown elsewhere")
-	_, err := svc.ClaimSetup(context.Background(), nil, "A3F01B2C99EE77", "owner@example.com")
+	_, err := svc.ClaimSetup(context.Background(), nil, "A3F01B2C99EE77D4C5E8", "owner@example.com")
 	require.NoError(t, err)
 
 	// A weak code stops the start, but only while it would work.
@@ -431,14 +490,23 @@ func TestWeakSetupCodes(t *testing.T) {
 	for _, code := range []string{
 		"", "party", "aaaaaaaaaaaa", "123456789012", "abcdefghijklmn", "987654321098", "changemechangeme",
 		"password1234", "OpenRSVP-Setup-2026", "abc123abc123", "a1b2a1b2a1b2", "qwertyuiop12", "112233112233", "adminadmin123456",
+		"christmas2026", "0102030405060708", "01020304050607080910", "1a2b3c4d5e6f7g8h9i0j", "11111222223333344444", "christmas2026family2026",
+		"ilovemybaby-summer-2026", "openrsvp-password-1234",
 	} {
 		assert.NotEmpty(t, weakSetupCode(code), code)
 	}
 	for _, code := range []string{
-		"9f8e7d6c5b4a39281706", "a3f0-1b2c-99ee-77", "K7QMX-2RT9V-PC", "correct horse battery staple",
-		"3b1e6c0f5d7a49829b1e6c0f5d7a4982", "tr0ub4dor&3xyzzy",
+		"a3f0-1b2c-99ee-77d4-c5e8", "K7QMX-2RT9V-PC4HD-8WZB3", "correct horse battery staple",
 	} {
 		assert.Empty(t, weakSetupCode(code), code)
+	}
+	// What `openssl rand -hex 16` prints, and the app password of Umbrel.
+	for _, bytes := range []int{16, 32} {
+		for range 2000 {
+			raw := make([]byte, bytes)
+			_, _ = rand.Read(raw)
+			require.Empty(t, weakSetupCode(hex.EncodeToString(raw)), "%x", raw)
+		}
 	}
 }
 

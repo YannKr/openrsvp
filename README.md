@@ -148,7 +148,7 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 | `UPLOADS_DIR` | `/data/uploads` | Directory for uploaded files |
 | `BASE_URL` | `http://localhost:8080` | The address that people type to open the site. Links in emails start with it. With `ENV=production` it must start with `https://`, unless `ALLOW_HTTP=true`. An admin who opens the site at another address sees a warning |
 | `ALLOW_HTTP` | `false` | `true` lets people sign in on pages opened over `http://`. Use it on a home network only: others on the same network can read along and use the sign-in. It does not apply to the host of an `https://` `BASE_URL`: that site still refuses to sign people in over `http://`. Requests over `https://` always get secure cookies |
-| `SETUP_CODE` | _(empty)_ | Your own setup code for a new instance, instead of the random one in the log. It needs 12 letters or digits or more. The server does not start with one that is easy to guess, such as words or `123456…`. `openssl rand -hex 16` makes a good one. Once the instance has an owner, it does nothing |
+| `SETUP_CODE` | _(empty)_ | Your own setup code for a new instance, instead of the random one in the log. It needs 20 letters or digits or more. The server does not start with one that is easy to guess, such as words or `123456…`. `openssl rand -hex 16` makes a good one. Once the instance has an owner, it does nothing |
 | `NOTIFICATION_EMAIL_PROVIDER` | `smtp` | Email provider (`smtp`, `sendgrid`, `ses`) |
 | `DEFAULT_RETENTION_DAYS` | `30` | Days after event to auto-delete data. An event you delete before its date is erased this many days after the deletion |
 | `FEEDBACK_GITHUB_TOKEN` | _(empty)_ | GitHub PAT for posting feedback as Issues |
@@ -536,6 +536,23 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 | Deployment | Docker (multi-stage, single binary) |
 
 ## 📝 Changelog
+
+### v1.10.0 (unreleased)
+
+**First start without email:**
+- A new instance shows a setup code in its log. Enter it on the sign-in page and you are the admin, before any mail server works. Instances that already have accounts, events or settings never show one
+- `SETUP_CODE` sets that code, for app stores that show a generated password. It needs 20 characters, and the server does not start with one that is easy to guess
+- Without `ADMIN_EMAILS`, the person who used the setup code is the admin
+- If OpenRSVP cannot write to its data folder, the error now says which user needs access
+
+**Home networks:**
+- `ALLOW_HTTP=true` lets people sign in on pages opened over `http://`. It does not apply to the host of an `https://` `BASE_URL`
+- On pages opened over `http://`, messages never appeared and "Copy link" failed. Both work now
+- An admin who opens the site at an address other than `BASE_URL` sees a warning, because links in emails and previews would lead elsewhere
+- Packages for Umbrel, CasaOS, TrueNAS, Unraid, Home Assistant, Runtipi and Coolify are in `deploy/`. They are not in the stores yet
+
+**Also:**
+- The settings page always said "Welcome", even after the setup
 
 ### v1.9.0 (2026-12-25)
 

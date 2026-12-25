@@ -2,13 +2,17 @@ package auth
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
+
+var years = regexp.MustCompile(`(19|20)[0-9][0-9]`)
 
 const (
 	// minSetupCodeLen is the shortest SETUP_CODE that is accepted. It does not
 	// expire while nobody uses it, so it must be too long to guess.
-	minSetupCodeLen = 12
+	// Wrong tries are not limited, see freeTries.
+	minSetupCodeLen = 20
 	// minDistinct is the smallest number of different characters.
 	minDistinct = 6
 	// minUnusual is how much must be left after taking the words out.
@@ -22,6 +26,8 @@ var commonWords = normalizeAll(
 	"passwort", "openrsvp", "birthday", "umbrella", "default", "example",
 	"letmein", "welcome", "wedding", "dragon", "monkey", "football", "master",
 	"invite", "qwertyuiop", "asdfghjkl", "zxcvbnm", "qwertz", "qwerty", "azerty",
+	"christmas", "iloveyou", "sunshine", "superman", "princess", "summer",
+	"winter", "spring", "autumn", "family", "friend", "baby", "trustno1",
 	"secret", "docker", "umbrel", "casaos", "server", "runtipi", "truenas",
 	"unraid", "coolify", "party", "admin", "event", "guest", "setup", "sample",
 	"rsvp", "code", "test", "home", "pass", "user", "root", "login", "owner",
@@ -46,21 +52,24 @@ func weakSetupCode(code string) string {
 			return "it repeats itself"
 		}
 	}
-	steps := 0
-	for i := 1; i < len(code); i++ {
-		if d := int(code[i]) - int(code[i-1]); d >= -1 && d <= 1 {
-			steps++
+	// 123456, and also 010203 and 1a2b3c.
+	for gap := 1; gap <= 2; gap++ {
+		steps := 0
+		for i := gap; i < len(code); i++ {
+			if d := int(code[i]) - int(code[i-gap]); d >= -1 && d <= 1 {
+				steps++
+			}
 		}
-	}
-	if steps*2 >= len(code)-1 {
-		return "it follows a sequence such as 123456"
+		if steps*2 >= len(code)-gap {
+			return "it follows a sequence such as 123456"
+		}
 	}
 	rest := code
 	for _, word := range commonWords {
 		rest = strings.ReplaceAll(rest, word, "")
 	}
-	if len(rest) < minUnusual {
-		return "it is made of common words"
+	if len(years.ReplaceAllString(rest, "")) < minUnusual {
+		return "it is made of common words and years"
 	}
 	return ""
 }

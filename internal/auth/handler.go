@@ -232,17 +232,32 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Look at the session only with the right code, so that nobody can make the
+	// database work without one.
+	if open, _ := h.service.SetupOpen(r.Context()); !open {
+		h.answerSetup(w, r, nil, ErrSetupClosed)
+		return
+	}
+	if err := h.service.CheckSetupCode(r.Context(), req.Code); err != nil {
+		h.answerSetup(w, r, nil, err)
+		return
+	}
+
 	// Somebody who is signed in can make that account the owner.
 	var current *Organizer
 	if token := extractToken(r); token != "" {
 		var err error
 		if current, err = h.service.ValidateSession(r.Context(), token); err != nil && !errors.Is(err, ErrSessionNotFound) {
-			h.setupFailed(w, err)
+			h.answerSetup(w, r, nil, err)
 			return
 		}
 	}
 
 	resp, err := h.service.ClaimSetup(r.Context(), current, req.Code, req.Email)
+	h.answerSetup(w, r, resp, err)
+}
+
+func (h *Handler) answerSetup(w http.ResponseWriter, r *http.Request, resp *AuthResponse, err error) {
 	switch {
 	case err == nil:
 		h.startSession(w, r, resp)
@@ -252,6 +267,12 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{
 			"error":   "wrong_code",
 			"message": "This is not the current setup code. A code from the log works for an hour, so look for the newest one there.",
+		})
+	case errors.Is(err, ErrManyWrongCodes):
+		w.Header().Set("Retry-After", "2")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{
+			"error":   "wrong_code",
+			"message": "This is not the current setup code. Somebody is trying many wrong codes at the moment. The right one still works.",
 		})
 	case errors.Is(err, ErrSetupClosed):
 		writeJSON(w, http.StatusConflict, map[string]string{
@@ -264,17 +285,13 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 			"message": "Somebody has signed in with this address before. If that was you, sign in with a link first, then come back here and enter the code. Or use a different address.",
 		})
 	default:
-		h.setupFailed(w, err)
+		ref := errcode.Ref()
+		h.logger.Error().Err(err).Str("error_code", ref).Msg("failed to set up the first account")
+		writeJSON(w, http.StatusInternalServerError, map[string]string{
+			"error":   "internal_error",
+			"message": "Something went wrong on this site (ref: " + ref + ").",
+		})
 	}
-}
-
-func (h *Handler) setupFailed(w http.ResponseWriter, err error) {
-	ref := errcode.Ref()
-	h.logger.Error().Err(err).Str("error_code", ref).Msg("failed to set up the first account")
-	writeJSON(w, http.StatusInternalServerError, map[string]string{
-		"error":   "internal_error",
-		"message": "Something went wrong on this site (ref: " + ref + ").",
-	})
 }
 
 // handleLogout handles POST /api/v1/auth/logout.

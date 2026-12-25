@@ -128,7 +128,7 @@
 						placeholder="you@example.com"
 						error={emailError}
 						helper={$currentUser
-							? `You are signed in as ${$currentUser.email}. Enter that address to keep this account.`
+							? `You are signed in as ${$currentUser.email}. Is that you? Then enter that address to keep this account. If not, enter your own.`
 							: 'This becomes your account.'}
 						required
 					/>

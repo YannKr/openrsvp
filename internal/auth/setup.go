@@ -31,6 +31,8 @@ var (
 	ErrSetupClosed = errors.New("setup is closed")
 	// ErrWrongSetupCode means that the code is wrong or no longer valid.
 	ErrWrongSetupCode = errors.New("wrong setup code")
+	// ErrManyWrongCodes means that the code is wrong, like many others now.
+	ErrManyWrongCodes = errors.New("many wrong setup codes")
 	// ErrAccountExists means that the address belongs to an account that the
 	// person is not signed in to.
 	ErrAccountExists = errors.New("account exists")
@@ -38,13 +40,14 @@ var (
 
 const (
 	setupCodeTTL = time.Hour
-	// freeTries wrong codes per minute, from everybody together, cost nothing.
-	// After that every try waits, right or wrong, up to maxSetupWait. Nobody is
-	// refused: behind a proxy all visitors can share one address, and the owner
-	// must get in while somebody else tries codes. Codes are too long to guess
-	// anyway, this only makes it slower still.
-	freeTries    = 10
-	maxSetupWait = 2 * time.Second
+	// After freeTries wrong codes in a minute, from everybody together, the
+	// answer to a wrong one takes longer, up to maxSetupWait, and only
+	// maxSetupWaiting of them wait at a time. The rest is refused at once. The
+	// right code never waits and is never refused, whatever others send. That
+	// leaves guessing at full speed, so the code itself must be long enough.
+	freeTries       = 10
+	maxSetupWait    = 2 * time.Second
+	maxSetupWaiting = 4
 	// setupRecheck is how long SetupOpen trusts what it read. Another process
 	// on the same database may have closed the setup.
 	setupRecheck = time.Second
@@ -55,6 +58,10 @@ const (
 	// Keys in instance_config.
 	keySetup   = "setup" // "open" since updated_at, or "done" for good
 	keyOwnerID = "owner_id"
+	// newAccountPrefix and an organizer ID make the key of a row for each
+	// account that was opened during the setup. An account without one was
+	// there before or comes from a backup. The rows go when the setup closes.
+	newAccountPrefix = "newaccount:"
 )
 
 type setupState struct {
@@ -65,16 +72,20 @@ type setupState struct {
 	code    string
 	expires time.Time // zero for SETUP_CODE
 	ownerID string    // the organizer who used the code, once it was read
-	wrong   []time.Time
+	wrong   int       // wrong codes since wrongAt
+	wrongAt time.Time // start of the current minute
+	waiting int       // answers to wrong codes that are held back
 	out     io.Writer
 }
 
 // LoadSetup finds out whether this instance waits for its owner, and returns
 // it. The server must not start after an error.
 func (s *Service) LoadSetup(ctx context.Context) (open bool, err error) {
-	if err := s.store.initSetup(ctx); err != nil {
+	why, err := s.store.initSetup(ctx)
+	if err != nil {
 		return false, err
 	}
+	s.logSetupClosed(why)
 	s.setup.mu.Lock()
 	defer s.setup.mu.Unlock()
 	s.setup.open = true
@@ -108,17 +119,41 @@ func (s *Service) SetupOpen(ctx context.Context) (open, inUse bool) {
 	return true, s.setup.inUse
 }
 
+// WaitsForOwner is SetupOpen without a look into the database.
+func (s *Service) WaitsForOwner() bool {
+	s.setup.mu.Lock()
+	defer s.setup.mu.Unlock()
+	return s.setup.open
+}
+
 // recheckSetup reads the stored state. The caller holds the lock.
 func (s *Service) recheckSetup(ctx context.Context) error {
-	open, inUse, err := s.store.setupStatus(ctx)
+	status, err := s.store.setupStatus(ctx)
 	if err != nil {
 		return err
 	}
-	s.setup.inUse, s.setup.checked = inUse, time.Now()
-	if !open {
+	s.setup.inUse, s.setup.checked = status.inUse, time.Now()
+	if !status.open {
 		s.setup.open, s.setup.code = false, ""
+		s.logSetupClosed(status.why)
 	}
 	return nil
+}
+
+// Reasons for a closed setup.
+const (
+	closedByData     = "the instance had accounts, events or settings before"
+	closedByAccounts = "there are accounts that were not opened here, for example from a backup"
+	closedBySettings = "there are saved settings, for example from a backup"
+)
+
+// logSetupClosed says why there is no setup code any more. Without a reason, the
+// code was used or an admin signed in, and that is in the log already.
+func (s *Service) logSetupClosed(why string) {
+	if why == "" {
+		return
+	}
+	s.logger.Info().Str("reason", why).Msg("there is no setup code for this instance. To make somebody the admin, put their address into ADMIN_EMAILS")
 }
 
 // refreshCode replaces a missing or expired code and shows the new one in the
@@ -154,6 +189,55 @@ func (s *Service) refreshCode() error {
 	return nil
 }
 
+// CheckSetupCode returns nil for the right code. The answer to a wrong one can
+// take a while.
+func (s *Service) CheckSetupCode(ctx context.Context, code string) error {
+	s.setup.mu.Lock()
+	err := s.compareCode(code)
+	if !errors.Is(err, ErrWrongSetupCode) {
+		s.setup.mu.Unlock()
+		return err
+	}
+	st := &s.setup
+	if time.Since(st.wrongAt) > time.Minute {
+		st.wrong, st.wrongAt = 0, time.Now()
+	}
+	wait := setupWait(st.wrong)
+	st.wrong++
+	if wait > 0 && st.waiting >= maxSetupWaiting {
+		st.mu.Unlock()
+		return ErrManyWrongCodes
+	}
+	st.waiting++
+	st.mu.Unlock()
+	select {
+	case <-ctx.Done():
+	case <-time.After(wait):
+	}
+	st.mu.Lock()
+	st.waiting--
+	st.mu.Unlock()
+	return ErrWrongSetupCode
+}
+
+// compareCode checks a code at once. The caller holds the lock.
+func (s *Service) compareCode(code string) error {
+	if !s.setup.open {
+		return ErrSetupClosed
+	}
+	if err := s.refreshCode(); err != nil {
+		return err
+	}
+	if subtle.ConstantTimeCompare([]byte(normalizeCode(code)), []byte(s.setup.code)) != 1 {
+		return ErrWrongSetupCode
+	}
+	return nil
+}
+
+func setupWait(wrong int) time.Duration {
+	return min(max(0, time.Duration(wrong-freeTries+1)*50*time.Millisecond), maxSetupWait)
+}
+
 // ClaimSetup makes the person with the code the owner, who is the instance admin
 // unless ADMIN_EMAILS names others. It opens a new account for the address. If
 // there is one already, current must be it: the organizer whose session the
@@ -163,21 +247,11 @@ func (s *Service) ClaimSetup(ctx context.Context, current *Organizer, code, emai
 	if err != nil {
 		return nil, ErrInvalidEmail
 	}
-	if err := s.waitForTry(ctx); err != nil {
-		return nil, err
-	}
 
 	s.setup.mu.Lock()
 	defer s.setup.mu.Unlock()
-	if !s.setup.open {
-		return nil, ErrSetupClosed
-	}
-	if err := s.refreshCode(); err != nil {
+	if err := s.compareCode(code); err != nil {
 		return nil, err
-	}
-	if subtle.ConstantTimeCompare([]byte(normalizeCode(code)), []byte(s.setup.code)) != 1 {
-		s.setup.wrong = append(s.setup.wrong, time.Now())
-		return nil, ErrWrongSetupCode
 	}
 
 	token, hash, err := newSessionToken()
@@ -206,42 +280,13 @@ func (s *Service) ClaimSetup(ctx context.Context, current *Organizer, code, emai
 	return &AuthResponse{Token: token, Organizer: organizer}, nil
 }
 
-// waitForTry slows down tries of codes after many wrong ones.
-func (s *Service) waitForTry(ctx context.Context) error {
-	s.setup.mu.Lock()
-	recent := s.setup.wrong[:0]
-	for _, t := range s.setup.wrong {
-		if time.Since(t) < time.Minute {
-			recent = append(recent, t)
-		}
-	}
-	// More of them would not make the wait longer.
-	if limit := 1000; len(recent) > limit {
-		recent = recent[len(recent)-limit:]
-	}
-	s.setup.wrong = recent
-	wait := setupWait(len(recent))
-	s.setup.mu.Unlock()
-
-	if wait == 0 {
-		return nil
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(wait):
-		return nil
-	}
-}
-
-func setupWait(wrong int) time.Duration {
-	return min(max(0, time.Duration(wrong-freeTries+1)*50*time.Millisecond), maxSetupWait)
-}
-
 // setupClosed notes that a sign-in has closed the setup.
 func (s *Service) setupClosed() {
 	s.setup.mu.Lock()
 	defer s.setup.mu.Unlock()
+	if s.setup.open {
+		s.logger.Info().Msg("an admin from ADMIN_EMAILS has signed in, so the setup code no longer works")
+	}
 	s.setup.open, s.setup.code = false, ""
 }
 

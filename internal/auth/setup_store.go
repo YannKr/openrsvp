@@ -12,50 +12,104 @@ import (
 	"github.com/yannkr/openrsvp/internal/database"
 )
 
-// foreignData is true if the instance holds something that did not come about
-// while it waited for its owner: settings that only an admin can save, or
-// accounts and events from before, for example out of a backup. Accounts and
-// events from after that do not count, because strangers can make them.
-const foreignData = `(
-	EXISTS (SELECT 1 FROM instance_config c WHERE c.key = 'configured')
-	OR EXISTS (SELECT 1 FROM organizers o WHERE o.created_at < instance_config.updated_at)
-	OR EXISTS (SELECT 1 FROM events e WHERE e.created_at < instance_config.updated_at))`
+// restoredAccount is true if there is an account that was not opened while this
+// instance waited for its owner. It comes from a backup, and whoever has the
+// setup code has no right to it. Events belong to an account, so they need no
+// check of their own. Timestamps cannot tell, because clocks get corrected.
+const restoredAccount = `EXISTS (SELECT 1 FROM organizers o
+	WHERE NOT EXISTS (SELECT 1 FROM instance_config n WHERE n.key = '` + newAccountPrefix + `' || o.id))`
 
-// initSetup stores whether this instance is new. Each statement writes first
-// and decides in the database, so that two servers can start at the same time.
-func (s *Store) initSetup(ctx context.Context) error {
-	return database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
-		now := time.Now().UTC().Format(time.RFC3339)
-		if _, err := tx.ExecContext(ctx, `
+// savedSettings is true if somebody has used the settings page, which takes an
+// admin.
+const savedSettings = `EXISTS (SELECT 1 FROM instance_config c WHERE c.key = 'configured')`
+
+// setupStatus is the stored state of the setup.
+type setupStatus struct {
+	open  bool
+	inUse bool   // somebody uses the instance without an owner
+	why   string // why it is closed, if it was not because of an owner or admin
+}
+
+// initSetup stores whether this instance is new, and returns why not if this
+// start has found out. The first statement writes, so that two servers can start
+// at the same time.
+func (s *Store) initSetup(ctx context.Context) (why string, err error) {
+	err = database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		result, err := tx.ExecContext(ctx, `
 			INSERT INTO instance_config (key, value, updated_at)
 			SELECT 'setup', CASE WHEN EXISTS (SELECT 1 FROM organizers)
 				OR EXISTS (SELECT 1 FROM events)
 				OR EXISTS (SELECT 1 FROM instance_config) THEN 'done' ELSE 'open' END, CAST(? AS TEXT)
 			WHERE NOT EXISTS (SELECT 1 FROM instance_config WHERE key = 'setup')
-			ON CONFLICT (key) DO NOTHING`, now); err != nil {
+			ON CONFLICT (key) DO NOTHING`, time.Now().UTC().Format(time.RFC3339))
+		if err != nil {
 			return fmt.Errorf("store setup state: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx,
-			"UPDATE instance_config SET value = 'done' WHERE key = 'setup' AND value = 'open' AND "+foreignData); err != nil {
+		first, err := result.RowsAffected()
+		if err != nil {
 			return fmt.Errorf("store setup state: %w", err)
 		}
-		return nil
+		status, err := readSetupStatus(ctx, tx)
+		if err != nil || status.open {
+			return err
+		}
+		why = status.why
+		if first > 0 {
+			why = closedByData
+		}
+		// Data from a backup closes the setup for good.
+		if _, err := tx.ExecContext(ctx, "UPDATE instance_config SET value = 'done' WHERE key = 'setup' AND value = 'open'"); err != nil {
+			return fmt.Errorf("store setup state: %w", err)
+		}
+		return forgetNewAccounts(ctx, tx)
 	})
+	return why, err
 }
 
-// setupStatus reports whether the instance waits for its owner, and whether
-// somebody uses it already.
-func (s *Store) setupStatus(ctx context.Context) (open, inUse bool, err error) {
-	err = s.db.QueryRowContext(ctx, `
-		SELECT NOT `+foreignData+`, EXISTS (SELECT 1 FROM sessions) OR EXISTS (SELECT 1 FROM events)
-		FROM instance_config WHERE key = 'setup' AND value = 'open'`).Scan(&open, &inUse)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, nil
+func (s *Store) setupStatus(ctx context.Context) (setupStatus, error) {
+	return readSetupStatus(ctx, s.db)
+}
+
+func readSetupStatus(ctx context.Context, db executor) (setupStatus, error) {
+	var status setupStatus
+	var restored, settings bool
+	err := db.QueryRowContext(ctx, `
+		SELECT `+restoredAccount+`, `+savedSettings+`, EXISTS (SELECT 1 FROM sessions) OR EXISTS (SELECT 1 FROM events)
+		FROM instance_config WHERE key = 'setup' AND value = 'open'`).Scan(&restored, &settings, &status.inUse)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return status, nil
+	case err != nil:
+		return status, fmt.Errorf("read setup state: %w", err)
+	case restored:
+		status.why = closedByAccounts
+	case settings:
+		status.why = closedBySettings
+	default:
+		status.open = true
 	}
-	if err != nil {
-		return false, false, fmt.Errorf("read setup state: %w", err)
+	return status, nil
+}
+
+// forgetNewAccounts deletes the rows that mark new accounts.
+func forgetNewAccounts(ctx context.Context, tx database.Tx) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM instance_config WHERE key LIKE '"+newAccountPrefix+"%'"); err != nil {
+		return fmt.Errorf("delete marks of new accounts: %w", err)
 	}
-	return open, inUse, nil
+	return nil
+}
+
+// markNewAccount notes that an account was opened during the setup. It does
+// nothing on other instances. It must run in the transaction that opens it.
+func markNewAccount(ctx context.Context, tx database.Tx, id string) error {
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO instance_config (key, value, updated_at)
+		SELECT CAST(? AS TEXT), '', CAST(? AS TEXT)
+		WHERE EXISTS (SELECT 1 FROM instance_config WHERE key = 'setup' AND value = 'open')`,
+		newAccountPrefix+id, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		return fmt.Errorf("mark new account: %w", err)
+	}
+	return nil
 }
 
 // ownerID returns the organizer who used the setup code, or "".
@@ -71,7 +125,7 @@ func (s *Store) ownerID(ctx context.Context) (string, error) {
 // closeSetup ends the setup and reports whether it was open.
 func closeSetup(ctx context.Context, tx database.Tx) (bool, error) {
 	result, err := tx.ExecContext(ctx,
-		"UPDATE instance_config SET value = 'done', updated_at = ? WHERE key = 'setup' AND value = 'open' AND NOT "+foreignData,
+		"UPDATE instance_config SET value = 'done', updated_at = ? WHERE key = 'setup' AND value = 'open' AND NOT "+restoredAccount+" AND NOT "+savedSettings,
 		time.Now().UTC().Format(time.RFC3339))
 	if err != nil {
 		return false, fmt.Errorf("close setup: %w", err)
@@ -80,7 +134,7 @@ func closeSetup(ctx context.Context, tx database.Tx) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("close setup: %w", err)
 	}
-	return rows > 0, nil
+	return rows > 0, forgetNewAccounts(ctx, tx)
 }
 
 type claim struct {

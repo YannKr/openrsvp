@@ -18,12 +18,12 @@ import (
 	"github.com/yannkr/openrsvp/internal/security"
 )
 
-// exceptPath applies a middleware to every path but one.
-func exceptPath(path string, mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+// unless applies a middleware to every request that skip does not name.
+func unless(skip func(*http.Request) bool, mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		wrapped := mw(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == path {
+			if skip(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -69,9 +69,12 @@ func (s *Server) routes() *chi.Mux {
 	// --- API v1 ---
 	r.Route("/api/v1", func(api chi.Router) {
 		// General rate limiting applies to API routes only (not static SPA files).
-		// The setup code has its own brake: behind a proxy all visitors can
-		// share one address, and wrong codes of one must not stop the owner.
-		api.Use(exceptPath("/api/v1/auth/setup", security.RateLimitMiddleware(s.securityMw.GeneralRateLimiter)))
+		// Not for the setup code while there is one: behind a proxy all visitors
+		// can share one address, and one of them must not stop the owner.
+		entersSetupCode := func(r *http.Request) bool {
+			return r.URL.Path == "/api/v1/auth/setup" && s.authService.WaitsForOwner()
+		}
+		api.Use(unless(entersSetupCode, security.RateLimitMiddleware(s.securityMw.GeneralRateLimiter)))
 		// Limit request body size to 1 MB for API routes, 4 MB for multipart
 		// uploads (the upload handlers set their own, smaller limits).
 		api.Use(security.BodyLimitMiddleware(1<<20, 4<<20))

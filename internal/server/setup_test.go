@@ -9,7 +9,7 @@ import (
 	"github.com/yannkr/openrsvp/internal/config"
 )
 
-const testSetupCode = "9f8e7d6c5b4a39281706"
+const testSetupCode = "a3f01b2c99ee77d4c5e8"
 
 // One visitor uses up every limit of an address that all visitors share.
 func TestFullRateLimitsDoNotStopTheOwner(t *testing.T) {
@@ -32,6 +32,12 @@ func TestFullRateLimitsDoNotStopTheOwner(t *testing.T) {
 	rr := doJSON(srv.http.Handler, http.MethodPost, "/api/v1/auth/setup", []byte(`{"code":"`+testSetupCode+`","email":"owner@example.com"}`))
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"isAdmin":true`) {
 		t.Fatalf("setup: %d %s", rr.Code, rr.Body)
+	}
+	// Afterwards the limits apply here too.
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		if rr := doJSON(srv.http.Handler, method, "/api/v1/auth/setup", []byte(`{}`)); rr.Code != http.StatusTooManyRequests {
+			t.Errorf("%s after the setup: %d", method, rr.Code)
+		}
 	}
 }
 
