@@ -83,13 +83,15 @@ test('a sealed event: the search finds none', async ({ browser }) => {
 	const server = await Instance.start();
 	try {
 		const title = word();
+		// Everything around a private word is common, so that only the word is searched for.
+		const words = (text: string) => `violet kettle seven ${text}`;
 		const m = {
 			place: word(), description: word(), passphrase: word(),
 			guest: word(), contact: word(), diet: word(), note: word(), companion: word(), companionDiet: word(), changedNote: word(),
 			second: word(), secondNote: word(),
 			newPlace: word(), newDescription: word(), newPassphrase: word(), thirdPassphrase: word()
 		};
-		const host = await createParty(browser, server, { title, place: `${m.place} Lane`, description: `Hello ${m.description}`, passphrase: m.passphrase });
+		const host = await createParty(browser, server, { title, place: `${m.place} Lane`, description: `Hello ${m.description}`, passphrase: words(m.passphrase) });
 		// Every request that leaves a browser goes through the recording proxy.
 		const elsewhere: string[] = [];
 		const watch = (page: typeof host.page) => page.context().on('request', (r) => !r.url().startsWith(server.url) && !/^(data|blob):/.test(r.url()) && elsewhere.push(r.url()));
@@ -121,8 +123,9 @@ test('a sealed event: the search finds none', async ({ browser }) => {
 		await host.page.getByRole('button', { name: 'Save' }).click();
 		await expect(host.page.getByText(m.newPlace)).toBeVisible();
 		await host.page.getByRole('button', { name: 'Change passphrase' }).click();
-		await host.page.locator('#input-passphrase').fill(m.newPassphrase);
-		await host.page.getByLabel('Repeat the passphrase').fill(m.newPassphrase);
+		await host.page.getByRole('button', { name: 'Choose my own' }).click();
+		await host.page.locator('#input-passphrase').fill(words(m.newPassphrase));
+		await host.page.getByLabel('Repeat the passphrase').fill(words(m.newPassphrase));
 		await host.page.getByRole('button', { name: 'Save' }).click();
 		await expect(host.page.getByText('Passphrase changed')).toBeVisible();
 		await host.page.getByRole('button', { name: 'New recovery code' }).click();
@@ -134,14 +137,15 @@ test('a sealed event: the search finds none', async ({ browser }) => {
 		// Another device: a wrong passphrase, the code, and a third passphrase.
 		const device = await openElsewhere(browser, server, host.id);
 		watch(device);
-		await device.getByLabel('Passphrase').fill(m.passphrase);
+		await device.getByLabel('Passphrase').fill(words(m.passphrase));
 		await device.getByRole('button', { name: 'Open' }).click();
 		await expect(device.getByText('does not open this event')).toBeVisible();
 		await device.getByRole('button', { name: 'I forgot the passphrase' }).click();
 		await device.getByLabel('Recovery code').fill(newCode);
 		await device.getByRole('button', { name: 'Open' }).click();
-		await device.locator('#input-passphrase').fill(m.thirdPassphrase);
-		await device.getByLabel('Repeat the passphrase').fill(m.thirdPassphrase);
+		await device.getByRole('button', { name: 'Choose my own' }).click();
+		await device.locator('#input-passphrase').fill(words(m.thirdPassphrase));
+		await device.getByLabel('Repeat the passphrase').fill(words(m.thirdPassphrase));
 		await device.getByRole('button', { name: 'Save' }).click();
 		await expect(device.getByText(m.changedNote)).toBeVisible();
 

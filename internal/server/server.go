@@ -656,7 +656,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	// Sealed events stand alone: they get neither the event service nor a way
 	// to send anything.
 	sealedStore := sealed.NewStore(db)
-	sealedHandler := sealed.NewHandler(sealedStore, authMiddleware, security.RateLimitMiddleware(secMw.RSVPRateLimiter), organizerFromCtx, logger)
+	sealedHandler := sealed.NewHandler(sealedStore, authMiddleware, organizerFromCtx, logger)
 
 	// Wire up message layer.
 	messageStore := message.NewStore(db)

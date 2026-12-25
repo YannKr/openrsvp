@@ -2,10 +2,10 @@ package sealed
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog"
@@ -17,35 +17,34 @@ import (
 type Handler struct {
 	store          *Store
 	authMiddleware func(http.Handler) http.Handler
-	guestLimit     func(http.Handler) http.Handler
 	organizerFrom  func(ctx context.Context) (id string, ok bool)
 	logger         zerolog.Logger
 }
 
-// NewHandler creates a new Handler. guestLimit slows down the routes that need
-// no account.
-func NewHandler(store *Store, authMiddleware, guestLimit func(http.Handler) http.Handler, organizerFrom func(ctx context.Context) (string, bool), logger zerolog.Logger) *Handler {
-	return &Handler{store: store, authMiddleware: authMiddleware, guestLimit: guestLimit, organizerFrom: organizerFrom, logger: logger}
+// NewHandler creates a new Handler.
+func NewHandler(store *Store, authMiddleware func(http.Handler) http.Handler, organizerFrom func(ctx context.Context) (string, bool), logger zerolog.Logger) *Handler {
+	return &Handler{store: store, authMiddleware: authMiddleware, organizerFrom: organizerFrom, logger: logger}
 }
 
 // Routes returns a chi.Router with all routes of sealed events.
 func (h *Handler) Routes() chi.Router {
 	r := chi.NewRouter()
-	r.Group(func(guest chi.Router) {
-		guest.Use(h.guestLimit)
-		guest.Get("/public/{shareToken}", h.handle(h.getPublic))
-		guest.Get("/public/{shareToken}/replies/{slot}", h.handle(h.getCopy))
-		guest.Put("/public/{shareToken}/replies/{slot}", h.handle(h.saveReply))
-	})
+	// No limit but the general one of the API. All guests at a school or in an
+	// office share one address, and there is nothing to guess here: the IDs and
+	// places are hashes of keys, and maxReplies bounds what somebody can store.
+	r.Get("/public/{eventId}", h.handle(h.getPublic))
+	r.Get("/public/{eventId}/replies/{slot}", h.handle(h.getCopy))
+	r.Put("/public/{eventId}/replies/{slot}", h.handle(h.saveReply))
 	r.Group(func(host chi.Router) {
 		host.Use(h.authMiddleware)
 		host.Get("/", h.handle(h.list))
 		host.Post("/", h.handle(h.create))
 		host.Get("/{eventId}", h.handle(h.get))
 		host.Put("/{eventId}", h.handle(h.update))
-		host.Put("/{eventId}/locks", h.handle(h.setLocks))
+		host.Put("/{eventId}/passphrase-lock", h.handle(h.setLock("passphrase_lock", passphraseLockFormat)))
+		host.Put("/{eventId}/recovery-lock", h.handle(h.setLock("recovery_lock", recoveryLockFormat)))
 		host.Delete("/{eventId}", h.handle(h.remove))
-		host.Delete("/{eventId}/replies/{slot}", h.handle(h.removeReply))
+		host.Post("/{eventId}/delete-replies", h.handle(h.removeReplies))
 	})
 	return r
 }
@@ -108,12 +107,11 @@ func (h *Handler) create(r *http.Request) (any, error) {
 	if err := req.check(); err != nil {
 		return nil, err
 	}
-	token := rand.Text()[:16]
-	id, err := h.store.create(r.Context(), h.organizer(r), token, &req)
+	id, err := h.store.create(r.Context(), h.organizer(r), &req)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"id": id, "shareToken": token}, nil
+	return map[string]string{"id": id}, nil
 }
 
 func (h *Handler) get(r *http.Request) (any, error) {
@@ -125,11 +123,11 @@ func (h *Handler) get(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"event": e, "deletedAt": e.DeletedAt(), "replies": replies}, nil
+	return map[string]any{"event": e, "replies": replies}, nil
 }
 
 func (h *Handler) update(r *http.Request) (any, error) {
-	var req Public
+	var req UpdateRequest
 	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
@@ -139,39 +137,47 @@ func (h *Handler) update(r *http.Request) (any, error) {
 	return nil, h.store.update(r.Context(), h.organizer(r), chi.URLParam(r, "eventId"), &req)
 }
 
-func (h *Handler) setLocks(r *http.Request) (any, error) {
-	var req Locks
-	if err := decode(r, &req); err != nil {
-		return nil, err
+func (h *Handler) setLock(column string, format *regexp.Regexp) func(r *http.Request) (any, error) {
+	return func(r *http.Request) (any, error) {
+		var req LockRequest
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		if !format.MatchString(req.Lock) {
+			return nil, errNotSealed
+		}
+		return nil, h.store.setLock(r.Context(), h.organizer(r), chi.URLParam(r, "eventId"), column, &req)
 	}
-	if err := req.check(); err != nil {
-		return nil, err
-	}
-	return nil, h.store.setLocks(r.Context(), h.organizer(r), chi.URLParam(r, "eventId"), &req)
 }
 
 func (h *Handler) remove(r *http.Request) (any, error) {
 	return nil, h.store.remove(r.Context(), h.organizer(r), chi.URLParam(r, "eventId"))
 }
 
-func (h *Handler) removeReply(r *http.Request) (any, error) {
+func (h *Handler) removeReplies(r *http.Request) (any, error) {
+	var req struct {
+		Slots []string `json:"slots"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
 	e, err := h.store.find(r.Context(), h.organizer(r), chi.URLParam(r, "eventId"))
 	if err != nil {
 		return nil, err
 	}
-	return nil, h.store.removeReply(r.Context(), e.ID, chi.URLParam(r, "slot"))
+	return nil, h.store.removeReplies(r.Context(), e.ID, req.Slots)
 }
 
 func (h *Handler) getPublic(r *http.Request) (any, error) {
-	e, err := h.store.findByShareToken(r.Context(), chi.URLParam(r, "shareToken"))
+	e, err := h.store.findForGuest(r.Context(), chi.URLParam(r, "eventId"))
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"title": e.Title, "keys": e.Keys, "details": e.Details, "closed": e.Closed()}, nil
+	return map[string]any{"keys": e.Keys, "details": e.Details, "closed": e.Closed()}, nil
 }
 
 func (h *Handler) getCopy(r *http.Request) (any, error) {
-	e, err := h.store.findByShareToken(r.Context(), chi.URLParam(r, "shareToken"))
+	e, err := h.store.findForGuest(r.Context(), chi.URLParam(r, "eventId"))
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +197,7 @@ func (h *Handler) saveReply(r *http.Request) (any, error) {
 	if err := req.check(slot); err != nil {
 		return nil, err
 	}
-	e, err := h.store.findByShareToken(r.Context(), chi.URLParam(r, "shareToken"))
+	e, err := h.store.findForGuest(r.Context(), chi.URLParam(r, "eventId"))
 	if err != nil {
 		return nil, err
 	}

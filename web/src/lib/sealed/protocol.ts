@@ -10,10 +10,18 @@ const protocol = 'openrsvp-sealed/1';
 /** What OWASP recommends for PBKDF2 with SHA-256. Older locks keep their number. */
 export const passphraseRounds = 600_000;
 
-export const minPassphraseLength = 12;
+/** The length of each locked answer and of each guest's copy, before the lock. */
+export const answerLength = 16_384;
 
-/** The record is not what the owner of the keys wrote. */
-export class SealError extends Error {}
+/**
+ * A record does not open. "wrong": this key does not fit the record, or the
+ * record was changed, which looks the same. "damaged": it has no valid form.
+ */
+export class SealError extends Error {
+	constructor(message: string, readonly kind: 'wrong' | 'damaged' = 'wrong') {
+		super(message);
+	}
+}
 
 export function toBase64(data: Uint8Array): string {
 	let text = '';
@@ -22,7 +30,7 @@ export function toBase64(data: Uint8Array): string {
 }
 
 export function fromBase64(text: string): Bytes {
-	if (!/^[A-Za-z0-9_-]*$/.test(text)) throw new SealError('not base64url');
+	if (!/^[A-Za-z0-9_-]*$/.test(text)) throw new SealError('not base64url', 'damaged');
 	const raw = atob(text.replaceAll('-', '+').replaceAll('_', '/'));
 	return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
@@ -49,8 +57,8 @@ async function derive(secret: Bytes, info: Bytes): Promise<Bytes> {
 
 function split(text: string, parts: number): string[] {
 	const [version, ...rest] = String(text).split('.');
-	if (version !== '1') throw new SealError('This was made by a newer version of OpenRSVP.');
-	if (rest.length !== parts) throw new SealError('damaged record');
+	if (version !== '1') throw new SealError('This was made by a newer version of OpenRSVP.', 'damaged');
+	if (rest.length !== parts) throw new SealError('damaged record', 'damaged');
 	return rest;
 }
 
@@ -79,14 +87,24 @@ async function decrypt(rawKey: Bytes, aad: Bytes, text: string): Promise<Bytes> 
 	return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, ciphertext));
 }
 
-/**
- * JSON filled with spaces up to a multiple of 2048 bytes. The length of a
- * ciphertext is that of its message, and would tell a "no" from a party of six.
- */
-export function pad(value: unknown): Bytes {
+/** JSON filled with spaces up to a multiple of a number of bytes. */
+function pad(value: unknown, multiple = 2048): Bytes {
 	const text = utf8(JSON.stringify(value));
-	const out = new Uint8Array(Math.ceil(text.length / 2048) * 2048).fill(0x20);
+	const out = new Uint8Array(Math.ceil(text.length / multiple) * multiple).fill(0x20);
 	out.set(text);
+	return out;
+}
+
+/** An answer is longer than all answers are made. */
+export class TooLongError extends Error {}
+
+/**
+ * Every answer gets the same length. The length of a ciphertext is that of its
+ * message, and would tell a "no" from a party of ten.
+ */
+function padAnswer(value: unknown): Bytes {
+	const out = pad(value, answerLength);
+	if (out.length > answerLength) throw new TooLongError();
 	return out;
 }
 
@@ -96,7 +114,7 @@ const unpad = (data: Bytes) => JSON.parse(new TextDecoder().decode(data));
 
 /** What a guest with the link may read. The host signs it. */
 export interface Details {
-	/** Counts the changes. */
+	/** When the host signed this, in milliseconds, and later than every version before. */
 	rev: number;
 	title: string;
 	eventDate: string;
@@ -105,12 +123,15 @@ export interface Details {
 	rsvpDeadline: string;
 	location: string;
 	description: string;
+	/** Days after the event until everything is deleted. */
+	retentionDays: number;
 	cancelled: boolean;
 }
 
-/** The public keys of an event, and its identity, which is their hash. */
+/** The public keys of an event. */
 export interface EventKeys {
 	text: string;
+	/** The hash of the keys. It names the event everywhere, also in the links. */
 	id: string;
 	kem: Bytes;
 	verify: CryptoKey;
@@ -126,12 +147,19 @@ export interface HostKeys extends EventKeys {
 	vaultKey: Bytes;
 }
 
-export async function readKeys(text: string): Promise<EventKeys> {
+/** Reads the public keys, and checks that they are those of the event with this ID. */
+export async function readKeys(text: string, expected: string): Promise<EventKeys> {
+	const event = await parseKeys(text);
+	if (event.id !== expected) throw new SealError('This server showed other keys than the host of this event has.');
+	return event;
+}
+
+function parseKeys(text: string): Promise<EventKeys> {
 	return opening(async () => {
 		const [kem, sign] = split(text, 2).map(fromBase64);
 		await importPublicKey(kem);
 		const verify = await crypto.subtle.importKey('raw', sign, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']);
-		const id = toBase64(await sha256(concat(context('event'), new Uint8Array([0]), utf8(text))));
+		const id = toBase64((await sha256(concat(context('event'), new Uint8Array([0]), utf8(text)))).slice(0, 16));
 		return { text, id, kem, verify };
 	});
 }
@@ -141,7 +169,7 @@ export async function newEvent(): Promise<{ keys: HostKeys; vault: string }> {
 	const kem = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
 	const sign = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
 	const verify = new Uint8Array(await crypto.subtle.exportKey('raw', sign.publicKey));
-	const event = await readKeys(`1.${toBase64(await exportPublicKey(kem.publicKey))}.${toBase64(verify)}`);
+	const event = await parseKeys(`1.${toBase64(await exportPublicKey(kem.publicKey))}.${toBase64(verify)}`);
 	const link = random(32);
 	const vaultKey = random(32);
 	const secrets = {
@@ -156,7 +184,9 @@ export async function newEvent(): Promise<{ keys: HostKeys; vault: string }> {
 }
 
 async function openVault(event: EventKeys, vaultKey: Bytes, vault: string): Promise<HostKeys> {
-	const secrets = unpad(await decrypt(vaultKey, context('vault', event.id), vault));
+	const secrets = await decrypt(vaultKey, context('vault', event.id), vault).then(unpad, () => {
+		throw new VaultError();
+	});
 	return {
 		...event,
 		vaultKey,
@@ -164,6 +194,13 @@ async function openVault(event: EventKeys, vaultKey: Bytes, vault: string): Prom
 		kemPrivate: await crypto.subtle.importKey('jwk', secrets.kem, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']),
 		sign: await crypto.subtle.importKey('jwk', secrets.sign, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
 	};
+}
+
+/** The lock opened, but what it protects did not: the server's copy was changed. */
+export class VaultError extends SealError {
+	constructor() {
+		super('The vault was changed.', 'damaged');
+	}
 }
 
 const detailsKey = (link: Bytes, eventId: string) => derive(link, context('details-key', eventId));
@@ -212,7 +249,7 @@ export function openWithPassphrase(event: EventKeys, passphrase: string, lock: s
 	return opening(async () => {
 		const [rounds, salt, iv, ciphertext] = split(lock, 4);
 		const n = Number(rounds);
-		if (!Number.isInteger(n) || n < 600_000 || n > 20_000_000) throw new SealError('damaged record');
+		if (!Number.isInteger(n) || n < 600_000 || n > 20_000_000) throw new SealError('damaged record', 'damaged');
 		const kek = await passphraseKey(passphrase, fromBase64(salt), n);
 		return openVault(event, await decrypt(kek, context('passphrase-lock', event.id, n), `1.${iv}.${ciphertext}`), vault);
 	});
@@ -247,7 +284,7 @@ export async function formatCode(code: Bytes): Promise<string> {
 
 export async function parseCode(text: string): Promise<Bytes> {
 	const plain = text.toUpperCase().replace(/[^0-9A-Z]/g, '').replaceAll('O', '0').replace(/[IL]/g, '1');
-	const wrong = new SealError('This is not a complete recovery code. Please check it for typing mistakes.');
+	const wrong = new SealError('This is not a complete recovery code. Please check it for typing mistakes.', 'damaged');
 	if (plain.length !== 28 || [...plain].some((c) => !digits.includes(c))) throw wrong;
 	const bits = [...plain].map((c) => digits.indexOf(c).toString(2).padStart(5, '0')).join('');
 	const code = Uint8Array.from({ length: 16 }, (_, i) => parseInt(bits.slice(i * 8, i * 8 + 8), 2));
@@ -273,22 +310,28 @@ export function suggestPassphrase(): string {
 /** Says what is wrong with a passphrase, or nothing. */
 export function passphraseProblem(passphrase: string, title: string): string {
 	const text = passphrase.normalize('NFKC').trim();
-	if (text.length < minPassphraseLength) return `Please use at least ${minPassphraseLength} characters. Four or more random words are good.`;
-	if (new Set(text.toLowerCase()).size < 6) return 'This is too easy to guess. Four or more random words are good.';
-	if (text.toLowerCase() === title.trim().toLowerCase()) return 'The title is readable for everybody, so it cannot be the passphrase.';
+	const words = (s: string) => new Set(s.normalize('NFKC').toLowerCase().match(/\p{L}{3,}/gu) ?? []);
+	const own = words(text);
+	// Everybody can read the title, so its words do not count.
+	for (const word of words(title)) own.delete(word);
+	if (own.size < 4) return 'Please use at least four different words, chosen at random and not from the title.';
+	if (text.length < 16) return 'Please use longer words.';
 	return '';
 }
 
 // --- The links ---
 
-/** "1i" for the invitation, with the secret and the start of the event's identity. */
-export function invitationFragment(keys: Pick<HostKeys, 'id' | 'link'>): string {
-	return `1i.${toBase64(keys.link)}.${toBase64(fromBase64(keys.id).slice(0, 16))}`;
+// The event's ID in the path is the hash of its keys, so that a link needs
+// nothing from the server and names the keys that belong to it.
+
+/** The invitation: "/s/<event>#1i.<link secret>". */
+export function invitationPath(eventId: string, link: Bytes): string {
+	return `/s/${eventId}#1i.${toBase64(link)}`;
 }
 
-/** "1r" for the link of one guest to their own answer. */
-export function ownFragment(own: OwnLink): string {
-	return `1r.${own.slot}.${toBase64(own.secret)}`;
+/** The link of one guest to their own answer: "/s/<event>#1r.<place>.<guest secret>". */
+export function ownPath(eventId: string, own: OwnLink): string {
+	return `/s/${eventId}#1r.${own.slot}.${toBase64(own.secret)}`;
 }
 
 export interface OwnLink {
@@ -296,27 +339,19 @@ export interface OwnLink {
 	secret: Bytes;
 }
 
-export type Fragment = { kind: 'invitation'; link: Bytes; fingerprint: Bytes } | ({ kind: 'own' } & OwnLink);
+export type Fragment = { kind: 'invitation'; link: Bytes } | ({ kind: 'own' } & OwnLink);
 
 /** Reads what follows the # of a link, or returns undefined if part of it is missing. */
 export function parseFragment(hash: string): Fragment | undefined {
-	const [kind, a = '', b = '', ...more] = hash.replace(/^#/, '').split('.');
+	const [kind, ...parts] = hash.replace(/^#/, '').split('.');
 	try {
-		const [first, second] = [fromBase64(a), fromBase64(b)];
-		if (more.length) return undefined;
-		if (kind === '1i' && first.length === 32 && second.length === 16) return { kind: 'invitation', link: first, fingerprint: second };
-		if (kind === '1r' && first.length === 16 && second.length === 32) return { kind: 'own', slot: a, secret: second };
+		const [first, second] = parts.map(fromBase64);
+		if (kind === '1i' && parts.length === 1 && first.length === 32) return { kind: 'invitation', link: first };
+		if (kind === '1r' && parts.length === 2 && first.length === 16 && second.length === 32) return { kind: 'own', slot: parts[0], secret: second };
 	} catch {
 		// Not base64url.
 	}
 	return undefined;
-}
-
-/** Checks that the server gave the keys that the host put into the link. */
-export function checkFingerprint(event: EventKeys, fingerprint: Bytes) {
-	if (toBase64(fromBase64(event.id).slice(0, 16)) !== toBase64(fingerprint)) {
-		throw new SealError('This server showed other keys than the host of this event has.');
-	}
 }
 
 // --- The answers ---
@@ -344,7 +379,7 @@ export interface GuestKeys extends OwnLink {
 	/** The secret of the invitation link. */
 	link: Bytes;
 	pair: CryptoKeyPair;
-	/** The number of the last answer that the server has. */
+	/** The highest number that this guest has given to an answer. */
 	seq: number;
 }
 
@@ -386,12 +421,12 @@ export async function newGuest(event: EventKeys, link: Bytes): Promise<GuestKeys
 export async function sealReply(guest: GuestKeys, reply: Reply): Promise<SealedReply> {
 	const { event, link, pair, slot, secret } = guest;
 	const seq = guest.seq + 1;
-	const { enc, ciphertext } = await seal(await importPublicKey(event.kem), pair, await channel(event, link, slot, seq), pad(reply));
+	const { enc, ciphertext } = await seal(await importPublicKey(event.kem), pair, await channel(event, link, slot, seq), padAnswer(reply));
 	const copy = { link: toBase64(link), key: await crypto.subtle.exportKey('jwk', pair.privateKey), reply };
 	return {
 		seq,
 		reply: `1.${toBase64(enc)}.${toBase64(await exportPublicKey(pair.publicKey))}.${toBase64(ciphertext)}`,
-		copy: await encrypt(await derive(secret, context('copy-key', event.id, slot)), context('copy', event.id, slot, seq), pad(copy)),
+		copy: await encrypt(await derive(secret, context('copy-key', event.id, slot)), context('copy', event.id, slot, seq), padAnswer(copy)),
 		editToken: toBase64(await derive(secret, context('edit-token', event.id, slot)))
 	};
 }

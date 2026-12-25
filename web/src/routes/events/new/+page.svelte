@@ -181,12 +181,6 @@
 				<div class="space-y-6">
 					<h2 class="text-lg font-semibold font-display text-neutral-900">Event Details</h2>
 
-					<p class="rounded-md bg-neutral-50 px-4 py-3 text-sm text-neutral-600">
-						Should not even this server be able to read the place and the guest list?
-						<a href="/events/sealed/new" class="text-primary underline underline-offset-2 hover:text-primary-hover">Create a sealed event</a>
-						(experimental). It has fewer features and sends no email.
-					</p>
-
 					<Input
 						label="Event Title"
 						name="title"
@@ -228,6 +222,11 @@
 						error={errors.timezone || ''}
 						required
 					/>
+
+					<p class="text-xs text-neutral-500">
+						Should this server not be able to read the guest list?
+						<a href="/events/sealed/new" class="underline underline-offset-2 hover:text-primary">Create a sealed event</a> (experimental).
+					</p>
 				</div>
 
 			{:else if step === 2}

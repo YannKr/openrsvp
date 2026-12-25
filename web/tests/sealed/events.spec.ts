@@ -82,8 +82,7 @@ test('the recovery code opens the guest list and sets a new passphrase', async (
 	await page.getByLabel('Recovery code').fill(host.code.toLowerCase());
 	await page.getByRole('button', { name: 'Open', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Choose a new passphrase' })).toBeVisible();
-	await page.getByRole('button', { name: 'Suggest one' }).click();
-	const suggested = await page.locator('#input-passphrase').inputValue();
+	const suggested = await page.getByTestId('passphrase').innerText();
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(row(page, 'Dora')).toBeVisible();
 
@@ -180,7 +179,8 @@ test('a server that swaps, replays, moves, invents or drops records is noticed',
 	const now = server.sql('SELECT * FROM sealed_events WHERE id = ?', host.id)[0];
 	set('details', old.details);
 	await open();
-	await expect(guest.getByRole('alert')).toContainText('older version of the invitation');
+	// The test has deleted this guest's answer too, which is a message of its own.
+	await expect(guest.getByRole('alert').filter({ hasText: 'older version of the invitation' })).toBeVisible();
 	const theirs = server.sql('SELECT * FROM sealed_events WHERE id = ?', other.id)[0];
 	set('details', theirs.details);
 	await open();
@@ -194,8 +194,8 @@ test('a server that swaps, replays, moves, invents or drops records is noticed',
 	// opens when only the invitation is broken.
 	set('vault', theirs.vault);
 	const elsewhere = await openElsewhere(browser, server, host.id);
-	await unlock(elsewhere);
-	await expect(elsewhere.getByText('This passphrase does not open this event.')).toBeVisible();
+	await expect(elsewhere.getByRole('alert')).toContainText('other keys than the host');
+	await expect(elsewhere.getByLabel('Passphrase')).toHaveCount(0);
 	set('keys', now.keys);
 	set('vault', now.vault);
 	await unlock(await reloaded(elsewhere));

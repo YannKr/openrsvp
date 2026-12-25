@@ -12,24 +12,23 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
-	import EventFields, { formErrors, toDetails, toForm, toPublic, type EventForm } from '#lib/sealed/EventFields.svelte';
+	import EventFields, { emptyForm, formErrors, toDetails, toForm, toPublic, type EventForm } from '#lib/sealed/EventFields.svelte';
 	import PassphraseFields from '#lib/sealed/PassphraseFields.svelte';
 	import RecoveryCode from '#lib/sealed/RecoveryCode.svelte';
 	import SealedFacts from '#lib/sealed/SealedFacts.svelte';
-	import { compare, openAll, personName, toCSV, totals, type Answer, type StoredReply } from '#lib/sealed/answers.js';
+	import { openAll, personName, toCSV, totals, type Answer, type GuestList, type StoredReply } from '#lib/sealed/answers.js';
 	import {
-		invitationFragment, lockWithNewCode, lockWithPassphrase, openDetails, openWithCode, openWithPassphrase, readKeys, sealDetails,
-		type Details, type HostKeys
+		invitationPath, lockWithNewCode, lockWithPassphrase, openDetails, openWithCode, openWithPassphrase, parseCode, readKeys, sealDetails,
+		SealError, VaultError, type Details, type HostKeys
 	} from '#lib/sealed/protocol.js';
-	import { isOlderThanSeen, opened, seenAnswers, unavailable } from '#lib/sealed/store.js';
+	import { digest, explain, hostMemory, isOlder, lockDigests, opened, unavailable, type LockTexts } from '#lib/sealed/store.js';
 
-	/** What the server has. It can read the title, the dates and the numbers. */
+	/**
+	 * What the server has. The title is only its word: it names the event while it
+	 * is locked, and must never reach a link or a form.
+	 */
 	interface Stored {
-		event: {
-			id: string; shareToken: string; title: string; eventDate: string; timezone: string; retentionDays: number; cancelled: boolean;
-			keys: string; details: string; rev: number; vault: string; passphraseLock: string; recoveryLock: string;
-		};
-		deletedAt: string;
+		event: LockTexts & { title: string; keys: string; details: string; rev: number };
 		replies: StoredReply[];
 	}
 
@@ -39,9 +38,11 @@
 	let stored: Stored | undefined = $state.raw();
 	let problem = $state('');
 	let keys: HostKeys | undefined = $state.raw();
+	/** What the host signed last, or nothing if the server does not show that. */
 	let details: Details | undefined = $state.raw();
-	let answers: Answer[] = $state.raw([]);
-	let check = $state({ missing: 0, older: 0, broken: false, olderDetails: false });
+	let list: GuestList | undefined = $state.raw();
+	let invitation = $state<'good' | 'broken' | 'older'>('good');
+	let changedLocks: string[] = $state.raw([]);
 	let busy = $state(false);
 
 	// The locked page.
@@ -60,17 +61,20 @@
 	let checked = $state(false);
 	let next: { code: string; lock: string } | undefined = $state.raw();
 
+	const answers = $derived(list?.answers ?? []);
+	const older = $derived(answers.filter((a) => a.older).length);
 	const sum = $derived(totals(answers));
-	const unreadable = $derived(answers.filter((a) => !a.open));
+	const suspicious = $derived(!!list && (invitation !== 'good' || changedLocks.length + older + list.missing + list.returned.length + list.unreadable.length > 0));
+	const deletedAt = $derived(details && new Date(Date.parse(details.eventDate) + details.retentionDays * 86_400_000).toISOString());
 	const statusText = { attending: 'Coming', maybe: 'Maybe', declined: 'Not coming' };
 	const statusColor = { attending: 'success', maybe: 'warning', declined: 'neutral' } as const;
 
-	const message = (err: unknown, otherwise: string) => (err as { message?: string }).message || otherwise;
-
 	async function load() {
-		stored = (await api.get<{ data: Stored }>(`/sealed/${eventId}`)).data;
+		const { data } = await api.get<{ data: Stored }>(`/sealed/${eventId}`);
+		await readKeys(data.event.keys, eventId);
+		stored = { event: data.event, replies: Array.isArray(data.replies) ? data.replies.filter((r) => r && typeof r === 'object') : [] };
 		const known = opened.get(eventId);
-		if (known && known.text === stored.event.keys) await show(known);
+		if (known) await show(known);
 	}
 
 	onMount(async () => {
@@ -78,30 +82,33 @@
 		try {
 			await load();
 		} catch (err) {
-			problem = message(err, 'Failed to load the event');
+			problem = explain(err, 'This page could not be loaded. Please try again.');
 		}
 	});
 
-	/** Fills the page with what the keys open. */
+	/** Fills the page with what the keys open, and compares it with what this browser saw before. */
 	async function show(host: HostKeys) {
-		const now = stored!;
-		// The guest list must open even if the invitation was damaged.
-		const { title, eventDate, timezone, rev, cancelled } = now.event;
-		const opening = await openDetails(host, host.link, now.event.details).catch(() => undefined);
-		const all = await openAll(host, now.replies);
-		const result = await compare(seenAnswers.get(host.id), all);
-		seenAnswers.set(host.id, result.seen);
-		check = {
-			missing: result.missing,
-			older: result.older,
-			broken: !opening,
-			olderDetails: isOlderThanSeen(host.id, opening?.rev ?? rev)
-		};
-		details = opening ?? { rev, title, eventDate, timezone, cancelled, endDate: '', rsvpDeadline: '', location: '', description: '' };
-		answers = all;
+		const { event, replies } = stored!;
+		const before = hostMemory.get(eventId);
+
+		const opening = await openDetails(host, host.link, event.details).catch(() => undefined);
+		const seen: [number, string] | undefined = opening && [opening.rev, await digest(event.details)];
+		invitation = !seen ? 'broken' : isOlder(seen, before.details) ? 'older' : 'good';
+		details = invitation === 'good' ? opening : undefined;
+
+		const all = await openAll(host, replies, before);
+		const locks = await lockDigests(event);
+		const names = { passphraseLock: 'passphrase', recoveryLock: 'recovery code', vault: 'keys' };
+		changedLocks = Object.entries(names).flatMap(([lock, name]) => {
+			const known = before.locks?.[lock as keyof LockTexts];
+			return known && known !== locks[lock as keyof LockTexts] ? [name] : [];
+		});
+		hostMemory.update(eventId, { answers: all.seen, locks: before.locks ?? locks, details: details ? seen : before.details });
+
+		list = all;
 		keys = host;
 		opened.set(eventId, host);
-		link = `${window.location.origin}/s/${now.event.shareToken}#${invitationFragment(host)}`;
+		link = window.location.origin + invitationPath(host.id, host.link);
 		qr = await QRCode.toDataURL(link, { width: 256, margin: 2 }).catch(() => '');
 	}
 
@@ -110,21 +117,29 @@
 		if (!stored) return;
 		busy = true;
 		secretError = '';
+		const { event } = stored;
+		const what = useCode ? 'recovery code' : 'passphrase';
+		const lockName = useCode ? 'recoveryLock' : 'passphraseLock';
 		try {
-			const { event } = stored;
-			const known = await readKeys(event.keys);
-			const host = useCode
-				? await openWithCode(known, secret, event.recoveryLock, event.vault)
-				: await openWithPassphrase(known, secret, event.passphraseLock, event.vault);
+			const known = await readKeys(event.keys, eventId);
+			if (useCode) await parseCode(secret).catch((err) => { secretError = err.message; });
+			if (secretError) return;
+			const host = await (useCode ? openWithCode : openWithPassphrase)(known, secret, event[lockName], event.vault);
 			await show(host);
 			// Who needs the code has lost the passphrase.
 			if (useCode) view = 'passphrase';
 			secret = '';
 		} catch (err) {
-			const typing = message(err, '');
-			secretError = useCode
-				? typing.includes('typing') ? typing : 'This code does not open this event. A newer code may have replaced it.'
-				: 'This passphrase does not open this event.';
+			const before = hostMemory.get(eventId).locks?.[lockName];
+			if (err instanceof VaultError) {
+				secretError = `The ${what} is right, but your keys on this server are damaged. Ask the person who runs it for a backup.`;
+			} else if (err instanceof SealError && err.kind === 'damaged') {
+				secretError = `The record for the ${what} is damaged on the server. Try the ${useCode ? 'passphrase' : 'recovery code'}, or ask for a backup.`;
+			} else if (before && before !== (await digest(event[lockName]))) {
+				secretError = `This does not open the event. The ${what} was changed since this browser last opened it. If you did that on another device, use the new one. If not, the server changed it.`;
+			} else {
+				secretError = `This ${what} does not open this event.`;
+			}
 		} finally {
 			busy = false;
 		}
@@ -140,20 +155,29 @@
 			toast.success(done);
 			return true;
 		} catch (err) {
-			toast.error(message(err, 'This did not work. Please try again.'));
+			toast.error(explain(err, 'This did not work. Please try again.'));
 			return false;
 		} finally {
 			busy = false;
 		}
 	}
 
-	async function putDetails(changed: Details, retentionDays: number) {
+	/**
+	 * A later number than any this browser knows, so that no two versions share
+	 * one. It is not taken from the server, which could keep two versions apart
+	 * or use up the numbers.
+	 */
+	const nextRev = () => Math.max(Date.now(), (hostMemory.get(eventId).details?.[0] ?? 0) + 1);
+
+	async function putDetails(changed: Details) {
 		const locked = await sealDetails(keys!, changed);
-		await api.put(`/sealed/${eventId}`, toPublic(changed, retentionDays, locked));
+		await api.put(`/sealed/${eventId}`, { ...toPublic(changed, locked), was: stored!.event.rev });
+		hostMemory.update(eventId, { details: [changed.rev, await digest(locked)] });
 	}
 
 	function edit() {
-		form = toForm(details!, stored!.event.retentionDays);
+		// Only what the host signed may come back into the form.
+		form = details ? toForm(details) : emptyForm();
 		errors = {};
 		view = 'edit';
 	}
@@ -162,7 +186,7 @@
 		e.preventDefault();
 		errors = formErrors(form!);
 		if (Object.keys(errors).length) return;
-		change(() => putDetails(toDetails(form!, details!.rev + 1, details!.cancelled), Number(form!.retentionDays)), 'Saved. Guests see it when they open their link.');
+		change(() => putDetails(toDetails(form!, nextRev(), details?.cancelled ?? false)), 'Saved. Guests see it when they open their link.');
 	}
 
 	function setCancelled(cancelled: boolean) {
@@ -170,23 +194,23 @@
 			? 'Cancel this event? Guests see it when they open their link. No message goes out, so please tell them yourself.'
 			: 'Open this event again?';
 		if (!confirm(question)) return;
-		change(() => putDetails({ ...details!, rev: details!.rev + 1, cancelled }, stored!.event.retentionDays), cancelled ? 'Event cancelled' : 'Event open again');
+		change(() => putDetails({ ...details!, rev: nextRev(), cancelled }), cancelled ? 'Event cancelled' : 'Event open again');
 	}
 
-	const putLocks = (locks: { passphraseLock?: string; recoveryLock?: string }) => {
-		const { passphraseLock, recoveryLock } = stored!.event;
-		return api.put(`/sealed/${eventId}/locks`, { passphraseLock, recoveryLock, ...locks });
-	};
+	/** Replaces one lock, if the server still has the one that this page knows. */
+	async function putLock(name: 'passphraseLock' | 'recoveryLock', lock: string) {
+		const body = { lock, was: stored!.event[name] };
+		if (name === 'passphraseLock') await api.put(`/sealed/${eventId}/passphrase-lock`, body);
+		else await api.put(`/sealed/${eventId}/recovery-lock`, body);
+		const { locks } = hostMemory.get(eventId);
+		if (locks) hostMemory.update(eventId, { locks: { ...locks, [name]: await digest(lock) } });
+	}
 
 	async function savePassphrase(e: SubmitEvent) {
 		e.preventDefault();
 		checked = true;
 		if (!fields?.valid()) return;
-		const save = async () => putLocks({ passphraseLock: await lockWithPassphrase(keys!, passphrase) });
-		if (await change(save, 'Passphrase changed')) {
-			passphrase = '';
-			checked = false;
-		}
+		if (await change(async () => putLock('passphraseLock', await lockWithPassphrase(keys!, passphrase)), 'Passphrase changed')) checked = false;
 	}
 
 	async function newCode() {
@@ -194,20 +218,26 @@
 		view = 'code';
 	}
 
-	async function removeAnswer(answer: Answer) {
-		if (!confirm(`Delete the answer of ${answer.open?.name || 'this guest'}? This cannot be undone.`)) return;
-		const seen = seenAnswers.get(keys!.id);
-		delete seen[answer.slot];
+	async function removeAnswers(slots: string[], question: string) {
+		if (!confirm(`${question} This cannot be undone.`)) return;
 		await change(async () => {
-			await api.delete(`/sealed/${eventId}/replies/${answer.slot}`);
-			seenAnswers.set(keys!.id, seen);
-		}, 'Answer deleted');
+			await api.post(`/sealed/${eventId}/delete-replies`, { slots });
+			const { answers: seen, deleted } = hostMemory.get(eventId);
+			for (const slot of slots) {
+				const seq = Math.max(seen[slot]?.[0] ?? 0, deleted[slot] ?? 0);
+				if (seq) deleted[slot] = seq;
+				delete seen[slot];
+			}
+			hostMemory.update(eventId, { answers: seen, deleted });
+		}, 'Deleted');
 	}
 
 	/** From now on, compares with what the server shows at the moment. */
-	async function acceptAnswers() {
-		seenAnswers.set(keys!.id, (await compare({}, answers)).seen);
-		check = { ...check, missing: 0, older: 0 };
+	async function accept() {
+		const { deleted } = hostMemory.get(eventId);
+		for (const { slot } of list!.returned) delete deleted[slot];
+		hostMemory.update(eventId, { answers: {}, deleted, locks: undefined });
+		await show(keys!);
 	}
 
 	async function removeEvent() {
@@ -219,7 +249,7 @@
 			toast.success('Event deleted');
 			await goto('/events');
 		} catch (err) {
-			toast.error(message(err, 'Failed to delete the event'));
+			toast.error(explain(err, 'The event could not be deleted. Please try again.'));
 			busy = false;
 		}
 	}
@@ -245,7 +275,7 @@
 	function lock() {
 		opened.delete(eventId);
 		keys = details = undefined;
-		answers = [];
+		list = undefined;
 		link = qr = '';
 	}
 
@@ -264,13 +294,15 @@
 			<a href="/events" class="text-sm text-primary hover:text-primary-hover">&larr; Back to events</a>
 			{#if stored}
 				<h1 class="mt-2 flex flex-wrap items-center gap-3 font-display text-2xl font-bold text-neutral-900">
-					<span class="min-w-0 break-words">{details?.title ?? stored.event.title}</span>
-					<Badge variant="info">sealed</Badge>
-					{#if details?.cancelled ?? stored.event.cancelled}<Badge variant="error">cancelled</Badge>{/if}
+					<span class="min-w-0 break-words">{details?.title ?? 'Sealed event'}</span>
+					{#if details}<Badge variant="info">sealed</Badge>{/if}
+					{#if details?.cancelled}<Badge variant="error">cancelled</Badge>{/if}
 				</h1>
-				<p class="mt-1 text-sm text-neutral-600">
-					{formatDateTime(details?.eventDate ?? stored.event.eventDate, details?.timezone ?? stored.event.timezone)}
-				</p>
+				{#if details}
+					<p class="mt-1 text-sm text-neutral-600">{formatDateTime(details.eventDate, details.timezone)}</p>
+				{:else if !keys}
+					<p class="mt-1 break-words text-sm text-neutral-600">Listed as “{stored.event.title}”</p>
+				{/if}
 			{/if}
 		</div>
 
@@ -278,7 +310,7 @@
 			<div class="{card} text-sm text-neutral-700" role="alert">{reason || problem}</div>
 		{:else if !stored}
 			<div class="flex justify-center py-16"><Spinner size="lg" class="text-primary" /></div>
-		{:else if !keys || !details}
+		{:else if !keys || !list}
 			<form onsubmit={unlock} class="{card} space-y-4">
 				<h2 class={heading}>Open the guest list</h2>
 				<p class="text-sm text-neutral-600">
@@ -297,9 +329,16 @@
 					<Button type="submit" loading={busy}>Open</Button>
 				</div>
 			</form>
+			<div class="flex flex-wrap items-center justify-between gap-4 px-1 text-sm text-neutral-600">
+				<p>Lost both the passphrase and the recovery code? Then the guest list stays closed, but you can delete the event.</p>
+				<Button variant="outline" size="sm" disabled={busy} onclick={removeEvent}>Delete event</Button>
+			</div>
 		{:else if view === 'edit' && form}
 			<form onsubmit={saveDetails} class="{card} space-y-6" novalidate>
-				<h2 class={heading}>Edit the event</h2>
+				<h2 class={heading}>{details ? 'Edit the event' : 'Write the invitation again'}</h2>
+				{#if !details}
+					<p class="text-sm text-neutral-600">The form is empty, because what this server shows is not the last invitation that you wrote.</p>
+				{/if}
 				<EventFields bind:form {errors} />
 				<p class="text-sm text-neutral-600">Sealed events send no messages. If the place or the time changes, please tell your guests yourself.</p>
 				<div class="flex justify-between border-t border-neutral-200 pt-6">
@@ -312,10 +351,10 @@
 				<div>
 					<h2 class={heading}>Choose a new passphrase</h2>
 					<p class="mt-1 text-sm text-neutral-600">
-						The recovery code stays the same. The old passphrase still opens copies of the database that were made before.
+						The recovery code stays the same. The old passphrase still opens copies of the database that somebody made before.
 					</p>
 				</div>
-				<PassphraseFields bind:this={fields} bind:passphrase title={details.title} {checked} />
+				<PassphraseFields bind:this={fields} bind:passphrase title={details?.title ?? ''} {checked} />
 				<div class="flex justify-between border-t border-neutral-200 pt-6">
 					<Button variant="outline" onclick={() => (view = 'answers')}>Not now</Button>
 					<Button type="submit" loading={busy}>Save</Button>
@@ -325,44 +364,61 @@
 			<div class={card}>
 				<RecoveryCode
 					code={next.code}
-					title={details.title}
+					title={details?.title ?? ''}
 					confirmLabel="Use this code"
 					{busy}
-					onconfirm={() => change(() => putLocks({ recoveryLock: next!.lock }), 'The new code works, the old one no longer does')}
+					onconfirm={() => change(() => putLock('recoveryLock', next!.lock), 'The new code works. The old one still opens copies of the database that somebody made before.')}
 					oncancel={() => (view = 'answers')}
 				/>
 			</div>
 		{:else}
-			{#if check.missing || check.older || check.broken || check.olderDetails || unreadable.length}
+			{#if suspicious}
 				<div class="rounded-lg bg-warning-light p-5 text-sm text-neutral-900" role="alert">
 					<h2 class="font-semibold">Something is not as it was</h2>
 					<ul class="mt-1 list-disc space-y-1 pl-5">
-						{#if check.broken}
-							<li>The invitation cannot be opened, so somebody changed it on the server. Your guests cannot open it either. Edit and save it to put it right.</li>
-						{:else if check.olderDetails}
-							<li>The server shows an older version of the invitation than this browser saw before.</li>
+						{#if invitation === 'broken'}
+							<li>The invitation cannot be opened, so it was changed on the server. Your guests cannot open it either. Please write it again.</li>
+						{:else if invitation === 'older'}
+							<li>The server shows an older version of the invitation than the last one that this browser saw. Please write it again.</li>
 						{/if}
-						{#if check.missing}
+						{#if changedLocks.includes('keys')}
 							<li>
-								{check.missing === 1 ? 'One answer that this browser saw before is' : `${check.missing} answers that this browser saw before are`}
+								Your keys on this server were changed, so the event may not open again once you close this page. Download the guest list now, and
+								ask the person who runs this server for a backup.
+							</li>
+						{:else if changedLocks.length}
+							<li>
+								The record for your {changedLocks.join(' and your ')} did not come from this browser. If you did not change it on another device,
+								the server did, and yours may no longer work: set both again below.
+							</li>
+						{/if}
+						{#if list.missing}
+							<li>
+								{list.missing === 1 ? 'One answer that this browser saw before is' : `${list.missing} answers that this browser saw before are`}
 								missing. Only you can delete answers, so ask the person who runs this server if it was not you.
 							</li>
 						{/if}
-						{#if check.older}
-							<li>For {check.older === 1 ? 'one guest' : `${check.older} guests`}, the server shows an older answer than this browser saw before.</li>
+						{#if older}
+							<li>For {older === 1 ? 'one guest' : `${older} guests`}, the server shows an older answer than this browser saw before.</li>
 						{/if}
-						{#if unreadable.length}
+						{#if list.returned.length}
 							<li>
-								{unreadable.length === 1 ? 'One answer' : `${unreadable.length} answers`} cannot be opened. It was changed, moved, or not made
-								with your invitation link.
-								{#each unreadable as answer (answer.slot)}
-									<button type="button" class="ml-1 underline underline-offset-2" onclick={() => removeAnswer(answer)}>Delete it</button>
-								{/each}
+								The server shows {list.returned.length === 1 ? 'an answer' : `${list.returned.length} answers`} again that you deleted. It is left out
+								of the list below.
+							</li>
+						{/if}
+						{#if list.unreadable.length}
+							<li>
+								{list.unreadable.length === 1 ? 'One answer' : `${list.unreadable.length} answers`} cannot be opened: changed, moved, or not made with
+								your invitation link.
+								<button type="button" class="ml-1 underline underline-offset-2" onclick={() => removeAnswers(list!.unreadable, 'Delete what cannot be opened?')}>
+									{list.unreadable.length === 1 ? 'Delete it' : 'Delete them'}
+								</button>
 							</li>
 						{/if}
 					</ul>
-					{#if check.missing || check.older}
-						<button type="button" class="mt-2 underline underline-offset-2" onclick={acceptAnswers}>I know why, do not show this again</button>
+					{#if changedLocks.length + older + list.missing + list.returned.length}
+						<button type="button" class="mt-2 underline underline-offset-2" onclick={accept}>I know why, do not show this again</button>
 					{/if}
 				</div>
 			{/if}
@@ -392,7 +448,7 @@
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<h2 class={heading}>Guest list</h2>
 					<div class="flex flex-wrap gap-2">
-						<Button variant="outline" size="sm" loading={busy} onclick={() => change(async () => {}, 'Up to date')}>Check again</Button>
+						<Button variant="outline" size="sm" loading={busy} onclick={() => change(async () => {}, 'Loaded again')}>Check again</Button>
 						{#if answers.length}<Button variant="outline" size="sm" onclick={download}>Download CSV</Button>{/if}
 					</div>
 				</div>
@@ -411,8 +467,7 @@
 				{/if}
 				<ul class="mt-4 divide-y divide-neutral-200">
 					{#each answers as answer (answer.slot)}
-						{#if answer.open}
-							{@const reply = answer.open}
+						{@const reply = answer.open}
 							<li class="py-4">
 								<div class="flex items-start justify-between gap-3">
 									<div class="min-w-0">
@@ -432,11 +487,11 @@
 								{/if}
 								{#if reply.note}<p class="mt-2 whitespace-pre-wrap break-words rounded-md bg-neutral-50 p-3 text-sm text-neutral-700">{reply.note}</p>{/if}
 								<p class="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-neutral-500">
+									{#if answer.older}<span class="font-medium text-warning">Older than the one you saw</span>{/if}
 									{#if !Number.isNaN(Date.parse(reply.sentAt))}<span>Sent {formatDateTime(reply.sentAt)}</span>{/if}
-									<button type="button" class="py-1 underline underline-offset-2 hover:text-error" onclick={() => removeAnswer(answer)}>Delete</button>
+									<button type="button" class="py-1 underline underline-offset-2 hover:text-error" onclick={() => removeAnswers([answer.slot], `Delete the answer of ${reply.name || 'this guest'}?`)}>Delete</button>
 								</p>
 							</li>
-						{/if}
 					{:else}
 						<li class="py-6 text-center text-sm text-neutral-500">No answers yet. No email comes when somebody answers, so look here now and then.</li>
 					{/each}
@@ -446,29 +501,34 @@
 			<section class={card}>
 				<div class="flex items-center justify-between gap-3">
 					<h2 class={heading}>Invitation</h2>
-					<Button variant="outline" size="sm" onclick={edit}>Edit</Button>
+					<Button variant="outline" size="sm" onclick={edit}>{details ? 'Edit' : 'Write it again'}</Button>
 				</div>
+				{#if details}
 				<dl class="mt-3 space-y-3 text-sm">
 					<div><dt class="text-neutral-500">Place</dt><dd class="break-words text-neutral-900">{details.location || 'Not specified'}</dd></div>
 					{#if details.endDate}<div><dt class="text-neutral-500">End</dt><dd class="text-neutral-900">{formatDateTime(details.endDate, details.timezone)}</dd></div>{/if}
 					{#if details.rsvpDeadline}<div><dt class="text-neutral-500">Answers until</dt><dd class="text-neutral-900">{formatDateTime(details.rsvpDeadline, details.timezone)}</dd></div>{/if}
 					{#if details.description}<div><dt class="text-neutral-500">Description</dt><dd class="whitespace-pre-wrap break-words text-neutral-900">{details.description}</dd></div>{/if}
 				</dl>
+				<p class="mt-3 text-xs text-neutral-500">Last changed {formatDateTime(new Date(details.rev).toISOString())}</p>
+				{/if}
 			</section>
 
 			<section class={card}>
 				<h2 class={heading}>Your keys and this event</h2>
 				<p class="mt-1 text-sm text-neutral-600">
-					On another device, sign in and open this page with your passphrase. The event and all answers are deleted on
-					{formatDate(stored.deletedAt, details.timezone)}.
+					On another device, sign in and open this page with your passphrase.
+					{#if details && deletedAt}The server is to delete the event and all answers on {formatDate(deletedAt, details.timezone)}.{/if}
 				</p>
 				<div class="mt-4 flex flex-wrap gap-3">
 					<Button variant="outline" size="sm" onclick={() => (view = 'passphrase')}>Change passphrase</Button>
 					<Button variant="outline" size="sm" onclick={newCode}>New recovery code</Button>
 					<Button variant="outline" size="sm" onclick={lock}>Lock this page</Button>
-					<Button variant="outline" size="sm" disabled={busy} onclick={() => setCancelled(!details!.cancelled)}>
-						{details.cancelled ? 'Open event again' : 'Cancel event'}
-					</Button>
+					{#if details}
+						<Button variant="outline" size="sm" disabled={busy} onclick={() => setCancelled(!details!.cancelled)}>
+							{details.cancelled ? 'Open event again' : 'Cancel event'}
+						</Button>
+					{/if}
 					<Button variant="danger" size="sm" disabled={busy} onclick={removeEvent}>Delete event</Button>
 				</div>
 				<details class="mt-5 border-t border-neutral-200 pt-4">

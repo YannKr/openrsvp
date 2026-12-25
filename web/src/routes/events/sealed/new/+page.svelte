@@ -1,24 +1,20 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { api } from '#lib/api/client.js';
-	import { currentUser } from '#lib/stores/auth.js';
 	import { toast } from '#lib/stores/toast.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
-	import EventFields, { formErrors, toDetails, toPublic, type EventForm } from '#lib/sealed/EventFields.svelte';
+	import EventFields, { emptyForm, formErrors, toDetails, toPublic, type EventForm } from '#lib/sealed/EventFields.svelte';
 	import PassphraseFields from '#lib/sealed/PassphraseFields.svelte';
 	import RecoveryCode from '#lib/sealed/RecoveryCode.svelte';
 	import SealedFacts from '#lib/sealed/SealedFacts.svelte';
 	import { lockWithNewCode, lockWithPassphrase, newEvent, sealDetails, type HostKeys } from '#lib/sealed/protocol.js';
-	import { opened, unavailable } from '#lib/sealed/store.js';
+	import { explain, hostMemory, lockDigests, opened, unavailable } from '#lib/sealed/store.js';
 
 	const reason = unavailable();
 
-	let form: EventForm = $state({
-		title: '', eventDate: '', endDate: '', rsvpDeadline: '', location: '', description: '', retentionDays: '30',
-		timezone: $currentUser?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || ''
-	});
+	let form: EventForm = $state(emptyForm());
 	let errors: Record<string, string> = $state({});
 	let passphrase = $state('');
 	let fields: PassphraseFields | undefined = $state();
@@ -55,17 +51,16 @@
 		busy = true;
 		try {
 			const { keys, vault, passphraseLock, recoveryLock } = made;
-			const details = toDetails(form, 1, false);
-			const body = {
-				...toPublic(details, Number(form.retentionDays), await sealDetails(keys, details)),
-				keys: keys.text, vault, passphraseLock, recoveryLock
-			};
-			const { data } = await api.post<{ data: { id: string } }>('/sealed', body);
-			opened.set(data.id, keys);
+			const details = toDetails(form, Date.now(), false);
+			const locks = { vault, passphraseLock, recoveryLock };
+			await api.post('/sealed', { ...toPublic(details, await sealDetails(keys, details)), keys: keys.text, ...locks });
+			// The next page compares this with what the server has kept.
+			hostMemory.update(keys.id, { locks: await lockDigests(locks) });
+			opened.set(keys.id, keys);
 			toast.success('Sealed event created');
-			await goto(`/events/sealed/${data.id}`);
+			await goto(`/events/sealed/${keys.id}`);
 		} catch (err) {
-			toast.error((err as { message?: string }).message || 'Failed to create the event');
+			toast.error(explain(err, 'The event could not be created. Please try again.'));
 		} finally {
 			busy = false;
 		}

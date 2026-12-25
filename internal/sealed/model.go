@@ -7,6 +7,7 @@
 package sealed
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"regexp"
 	"strings"
@@ -17,14 +18,16 @@ import (
 
 const (
 	maxTitleLen = 200
-	// maxBoxLen fits an answer with 21 people whose fields are all full.
-	maxBoxLen = 200_000
+	// maxBoxLen fits details whose fields are all full.
+	maxBoxLen = 100_000
 	// maxReplies stops somebody who knows an address from filling the disk.
 	// The server cannot tell real answers from others.
 	maxReplies = 1000
-	// block is the length that browsers fill up a message to, so that its size
+	// block is the length that browsers fill up details to, so that their size
 	// says little.
 	block = 2048
+	// answerLen is the one length of all answers and copies.
+	answerLen = 16384
 )
 
 // Public is what the host leaves readable.
@@ -35,9 +38,10 @@ type Public struct {
 	RSVPDeadline  *time.Time `json:"rsvpDeadline,omitempty"`
 	RetentionDays int        `json:"retentionDays"`
 	Cancelled     bool       `json:"cancelled"`
-	// Details is the locked rest. Rev counts its changes.
+	// Details is the locked rest. Rev is when the host signed it, in
+	// milliseconds, and grows with each change.
 	Details string `json:"details"`
-	Rev     int    `json:"rev"`
+	Rev     int64  `json:"rev"`
 }
 
 // Locks opens the vault for the host: one with the passphrase, one with the
@@ -51,7 +55,6 @@ type Locks struct {
 type Event struct {
 	ID          string `json:"id"`
 	OrganizerID string `json:"-"`
-	ShareToken  string `json:"shareToken"`
 	Public
 	Keys  string `json:"keys"`
 	Vault string `json:"vault"`
@@ -74,6 +77,27 @@ type CreateRequest struct {
 	Keys  string `json:"keys"`
 	Vault string `json:"vault"`
 	Locks
+}
+
+// eventID is the ID that the browsers work out from the keys. A link has it in
+// its path, so that a guest's browser can check the keys.
+func (r *CreateRequest) eventID() string {
+	sum := sha256.Sum256([]byte("openrsvp-sealed/1/event\x00" + r.Keys))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
+}
+
+// UpdateRequest is the request body for a change. Was is the revision that the
+// host's page has changed.
+type UpdateRequest struct {
+	Public
+	Was int64 `json:"was"`
+}
+
+// LockRequest replaces one of the two locks. Was is the lock that the host's
+// page has read, so that an old page cannot bring back an old lock.
+type LockRequest struct {
+	Lock string `json:"lock"`
+	Was  string `json:"was"`
 }
 
 // Reply is a locked answer as the host gets it.
@@ -109,8 +133,8 @@ var (
 var errNotSealed = errcode.Validationf("This is not a sealed record.")
 
 // checkBox checks the outside of a locked record: its format, and that its
-// message was filled up to whole blocks.
-func checkBox(format *regexp.Regexp, box string) error {
+// message has one of the lengths that browsers fill it up to.
+func checkBox(format *regexp.Regexp, box string, validLen func(int) bool) error {
 	if len(box) > maxBoxLen {
 		return errcode.Validationf("This is too long.")
 	}
@@ -119,11 +143,15 @@ func checkBox(format *regexp.Regexp, box string) error {
 	}
 	const tag = 16
 	ciphertext, err := base64.RawURLEncoding.DecodeString(box[strings.LastIndexByte(box, '.')+1:])
-	if n := len(ciphertext) - tag; err != nil || n <= 0 || n%block != 0 {
+	if err != nil || !validLen(len(ciphertext)-tag) {
 		return errNotSealed
 	}
 	return nil
 }
+
+func wholeBlocks(n int) bool { return n > 0 && n%block == 0 }
+
+func isAnswer(n int) bool { return n == answerLen }
 
 func (p *Public) check() error {
 	if p.Title == "" {
@@ -144,35 +172,34 @@ func (p *Public) check() error {
 	if p.RetentionDays < 1 || p.RetentionDays > 365 {
 		return errcode.Validationf("retentionDays must be between 1 and 365")
 	}
-	return checkBox(boxFormat, p.Details)
-}
-
-func (l *Locks) check() error {
-	if !passphraseLockFormat.MatchString(l.PassphraseLock) || !recoveryLockFormat.MatchString(l.RecoveryLock) {
+	if p.Rev < 1 {
 		return errNotSealed
 	}
-	return nil
+	return checkBox(boxFormat, p.Details, wholeBlocks)
 }
 
 func (r *CreateRequest) check() error {
 	if err := r.Public.check(); err != nil {
 		return err
 	}
-	if !keysFormat.MatchString(r.Keys) || r.Rev != 1 || r.Cancelled {
+	if !keysFormat.MatchString(r.Keys) || r.Cancelled {
 		return errNotSealed
 	}
-	if err := checkBox(boxFormat, r.Vault); err != nil {
+	if err := checkBox(boxFormat, r.Vault, wholeBlocks); err != nil {
 		return err
 	}
-	return r.Locks.check()
+	if !passphraseLockFormat.MatchString(r.PassphraseLock) || !recoveryLockFormat.MatchString(r.RecoveryLock) {
+		return errNotSealed
+	}
+	return nil
 }
 
 func (r *ReplyRequest) check(slot string) error {
-	if !slotFormat.MatchString(slot) || !editTokenFormat.MatchString(r.EditToken) || r.Seq < 1 {
+	if !slotFormat.MatchString(slot) || !editTokenFormat.MatchString(r.EditToken) || r.Seq < 1 || r.Seq > 1<<30 {
 		return errNotSealed
 	}
-	if err := checkBox(replyFormat, r.Reply); err != nil {
+	if err := checkBox(replyFormat, r.Reply, isAnswer); err != nil {
 		return err
 	}
-	return checkBox(boxFormat, r.Copy)
+	return checkBox(boxFormat, r.Copy, isAnswer)
 }

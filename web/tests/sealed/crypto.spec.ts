@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { createDecipheriv, hkdfSync, pbkdf2Sync } from 'node:crypto';
+import { createDecipheriv, createHash, hkdfSync, pbkdf2Sync } from 'node:crypto';
 import { open, seal, type Bytes } from '../../src/lib/sealed/hpke.js';
 import {
-	checkFingerprint, formatCode, fromBase64, invitationFragment, lockWithNewCode, lockWithPassphrase, newEvent, newGuest, openCopy,
-	openDetails, openReply, openWithCode, openWithPassphrase, ownFragment, pad, parseCode, parseFragment, passphraseProblem,
-	passphraseRounds, readKeys, sealDetails, sealReply, SealError, suggestPassphrase, toBase64, type Details, type Reply
+	answerLength, formatCode, fromBase64, invitationPath, lockWithNewCode, lockWithPassphrase, newEvent, newGuest, openCopy,
+	openDetails, openReply, openWithCode, openWithPassphrase, ownPath, parseCode, parseFragment, passphraseProblem,
+	passphraseRounds, readKeys, sealDetails, sealReply, SealError, suggestPassphrase, toBase64, TooLongError, VaultError, type Details, type Reply
 } from '../../src/lib/sealed/protocol.js';
+import { openAll } from '../../src/lib/sealed/answers.js';
 import fixture from './fixture.json' with { type: 'json' };
 
 const hex = (text: string): Bytes => Uint8Array.from(text.match(/../g) ?? [], (b) => parseInt(b, 16));
@@ -13,12 +14,15 @@ const toHex = (data: Uint8Array) => Buffer.from(data).toString('hex');
 
 const details: Details = {
 	rev: 1, title: 'Party', eventDate: '2031-06-14T13:00:00Z', endDate: '', timezone: 'Europe/Brussels', rsvpDeadline: '',
-	location: '12 Garden Lane', description: 'Bring a towel', cancelled: false
+	location: '12 Garden Lane', description: 'Bring a towel', retentionDays: 30, cancelled: false
 };
 const reply: Reply = {
 	name: 'Zoë', status: 'attending', people: [{ name: '', child: false, dietaryNotes: 'nuts' }, { name: 'Max', child: true, dietaryNotes: '' }],
 	contact: 'zoe@example.com', note: 'See you', sentAt: '2031-06-01T10:00:00.000Z'
 };
+
+/** What follows the # of a path. */
+const fragment = (path: string) => parseFragment(path.split('#')[1]);
 
 /** Changes one character in the middle of each part of a stored text, one at a time. */
 function tampered(text: string): string[] {
@@ -88,23 +92,24 @@ test.describe('records made by an earlier version', () => {
 	// fixture.json was written once and must stay as it is: if this fails, hosts
 	// can no longer open the events they have.
 	test('still open', async () => {
-		const event = await readKeys(fixture.keys);
+		const event = await readKeys(fixture.keys, fixture.id);
 		const host = await openWithPassphrase(event, fixture.passphrase, fixture.passphraseLock, fixture.vault);
 		expect(await openWithCode(event, fixture.code, fixture.recoveryLock, fixture.vault)).toMatchObject({ id: host.id, vaultKey: host.vaultKey });
 
-		const invitation = parseFragment(fixture.invitation)!;
+		const invitation = fragment(fixture.invitation)!;
 		if (invitation.kind !== 'invitation') throw new Error('wrong link');
-		checkFingerprint(event, invitation.fingerprint);
 		expect(await openDetails(event, invitation.link, fixture.details)).toEqual(details);
 
-		const own = parseFragment(fixture.own)!;
+		const own = fragment(fixture.own)!;
 		if (own.kind !== 'own') throw new Error('wrong link');
 		expect(await openReply(host, own.slot, 1, fixture.sent.reply)).toEqual(reply);
 		expect((await openCopy(event, own, 1, fixture.sent.copy)).reply).toEqual(reply);
 	});
 
 	test('are what docs/SEALED.md says, checked with other code', async () => {
-		const id = await readKeys(fixture.keys).then((e) => e.id);
+		const id = createHash('sha256').update(`openrsvp-sealed/1/event\0${fixture.keys}`).digest().subarray(0, 16).toString('base64url');
+		expect(id).toBe(fixture.id);
+		expect(fixture.invitation.startsWith(`/s/${id}#1i.`)).toBe(true);
 		const [, rounds, salt, iv, box] = fixture.passphraseLock.split('.');
 		const raw = (text: string) => Buffer.from(text, 'base64url');
 		const decrypt = (key: Buffer, nonce: string, data: string, aad: string) => {
@@ -126,27 +131,27 @@ test.describe('records made by an earlier version', () => {
 test.describe('the host', () => {
 	test('opens the event with the passphrase or the recovery code, and with nothing else', async () => {
 		const { keys, vault, guest, sent } = await party();
-		const event = await readKeys(keys.text);
-		const lock = await lockWithPassphrase(keys, 'four random words here');
+		const event = await readKeys(keys.text, keys.id);
+		const lock = await lockWithPassphrase(keys, 'violet kettle seven stairs');
 		const { code, lock: recovery } = await lockWithNewCode(keys);
 		expect(lock).toMatch(new RegExp(`^1\\.${passphraseRounds}\\.`));
 
 		for (const host of [
-			await openWithPassphrase(event, '  four random words here ', lock, vault),
+			await openWithPassphrase(event, '  violet kettle seven stairs ', lock, vault),
 			await openWithCode(event, code.toLowerCase().replaceAll('-', ' ').replaceAll('0', 'o'), recovery, vault)
 		]) {
 			expect(await openReply(host, guest.slot, 1, sent.reply)).toEqual(reply);
 			expect(await openDetails(event, host.link, await sealDetails(host, details))).toEqual(details);
-			expect(invitationFragment(host)).toBe(invitationFragment(keys));
+			expect(host.link).toEqual(keys.link);
 		}
 
-		await expect(openWithPassphrase(event, 'four random words Here', lock, vault)).rejects.toThrow(SealError);
+		await expect(openWithPassphrase(event, 'violet kettle seven Stairs', lock, vault)).rejects.toThrow(SealError);
 		await expect(openWithCode(event, await formatCode(new Uint8Array(16)), recovery, vault)).rejects.toThrow(SealError);
 		// The locks of another event, a weaker number of rounds, and a changed vault.
 		const other = await party();
-		await expect(openWithPassphrase(other.keys, 'four random words here', lock, vault)).rejects.toThrow(SealError);
-		await expect(openWithPassphrase(event, 'four random words here', lock, other.vault)).rejects.toThrow(SealError);
-		await expect(openWithPassphrase(event, 'four random words here', lock.replace('600000', '1'), vault)).rejects.toThrow('damaged');
+		await expect(openWithPassphrase(other.keys, 'violet kettle seven stairs', lock, vault)).rejects.toThrow(SealError);
+		await expect(openWithPassphrase(event, 'violet kettle seven stairs', lock, other.vault)).rejects.toThrow(VaultError);
+		await expect(openWithPassphrase(event, 'violet kettle seven stairs', lock.replace('600000', '1'), vault)).rejects.toThrow('damaged');
 		for (const bad of tampered(vault)) await expect(openWithCode(event, code, recovery, bad)).rejects.toThrow(SealError);
 		for (const bad of tampered(recovery)) await expect(openWithCode(event, code, bad, vault)).rejects.toThrow(SealError);
 	});
@@ -166,14 +171,17 @@ test.describe('the host', () => {
 		await expect(parseCode(code.replace('1', '2'))).rejects.toThrow('typing');
 	});
 
-	test('is told about a weak passphrase', () => {
-		expect(passphraseProblem('short', 'Party')).toContain('12');
-		expect(passphraseProblem('aaaaaaaaaaaaaaaa', 'Party')).toContain('guess');
-		expect(passphraseProblem("Mia's birthday party", "Mia's Birthday Party")).toContain('title');
+	test('cannot use a common passphrase', () => {
+		for (const bad of [
+			'', 'short', 'password1234', 'summer2026!!', 'geburtstag2026', 'aaaaaaaaaaaaaaaa', 'password password password password', 'iloveyou iloveyou 12345678',
+			'the cat and dog', 'violet kettle seven', "Mia's birthday party with friends"
+		]) {
+			expect(passphraseProblem(bad, "Mia's birthday party"), bad).not.toBe('');
+		}
+		for (const good of ['violet kettle seven stairs', 'Lampe-Wolke-Gabel-Ufer', 'чайник облако вилка берег']) expect(passphraseProblem(good, 'Party'), good).toBe('');
 		const [a, b] = [suggestPassphrase(), suggestPassphrase()];
 		expect(a).toMatch(/^([bdfghjklmnprstvz][aeiou]){2}(-([bdfghjklmnprstvz][aeiou]){2}){4}$/);
 		expect(a).not.toBe(b);
-		expect(passphraseProblem(a, 'Party')).toBe('');
 	});
 });
 
@@ -189,12 +197,11 @@ test.describe('the details', () => {
 		await expect(openDetails(a.keys, a.keys.link, forged)).rejects.toThrow('not from the host');
 	});
 
-	test('need the keys that the link names', async () => {
+	test('need the keys that the address names', async () => {
 		const [a, b] = [await party(), await party()];
-		const link = parseFragment('#' + invitationFragment(a.keys))!;
-		if (link.kind !== 'invitation') throw new Error('wrong link');
-		checkFingerprint(await readKeys(a.keys.text), link.fingerprint);
-		expect(() => checkFingerprint(b.keys, link.fingerprint)).toThrow('other keys');
+		expect((await readKeys(a.keys.text, a.keys.id)).id).toBe(a.keys.id);
+		await expect(readKeys(b.keys.text, a.keys.id)).rejects.toThrow('other keys');
+		expect(invitationPath(a.keys.id, a.keys.link)).toMatch(/^\/s\/[\w-]{22}#1i\.[\w-]{43}$/);
 	});
 });
 
@@ -203,9 +210,9 @@ test.describe('an answer', () => {
 		const { keys, guest, sent } = await party();
 		expect(await openReply(keys, guest.slot, sent.seq, sent.reply)).toEqual(reply);
 
-		const own = parseFragment(ownFragment(guest))!;
+		const own = fragment(ownPath(keys.id, guest))!;
 		if (own.kind !== 'own') throw new Error('wrong link');
-		const again = await openCopy(await readKeys(keys.text), own, sent.seq, sent.copy);
+		const again = await openCopy(await readKeys(keys.text, keys.id), own, sent.seq, sent.copy);
 		expect(again.reply).toEqual(reply);
 		const second = await sealReply(again.guest, { ...reply, status: 'declined' });
 		expect(second).toMatchObject({ seq: 2, editToken: sent.editToken });
@@ -240,14 +247,18 @@ test.describe('an answer', () => {
 		await expect(openReply(keys, guest.slot, 1, [version, enc, sender, ciphertext].join('.'))).rejects.toThrow(SealError);
 	});
 
-	test('has the same length whatever it says', async () => {
-		const { keys, guest, sent } = await party();
-		const no = await sealReply(guest, { ...reply, name: 'Al', status: 'declined', people: [], contact: '', note: '' });
-		expect(no.reply.length).toBe(sent.reply.length);
-		expect(no.copy.length).toBe(sent.copy.length);
-		expect(pad({ a: 'x'.repeat(2040) }).length).toBe(2048);
-		expect(pad({ a: 'x'.repeat(2041) }).length).toBe(4096);
-		expect(keys.link.length).toBe(32);
+	test('has one length, whatever it says', async () => {
+		const { guest, sent } = await party();
+		const bytes = (text: string) => fromBase64(text.split('.').at(-1)!).length;
+		const diet = 'Allergic to peanuts and tree nuts, carries an EpiPen; no dairy, no eggs. Vegetarian, may have fish.';
+		for (const size of [0, 1, 6, 10, 21]) {
+			const people = Array.from({ length: size }, () => ({ name: 'अनन्या शर्मा', child: false, dietaryNotes: diet }));
+			const one = await sealReply(guest, { ...reply, status: size ? 'attending' : 'declined', people, note: size ? 'x'.repeat(1000) : '' });
+			expect([bytes(one.reply), bytes(one.copy)], `${size} people`).toEqual([answerLength + 16, answerLength + 16]);
+			expect(one.reply.length).toBe(sent.reply.length);
+		}
+		const people = Array.from({ length: 21 }, () => ({ name: 'x'.repeat(200), child: false, dietaryNotes: 'x'.repeat(500) }));
+		await expect(sealReply(guest, { ...reply, people, note: 'x'.repeat(3000) })).rejects.toThrow(TooLongError);
 	});
 
 	test('with nonsense inside does no harm', async () => {
@@ -260,8 +271,29 @@ test.describe('an answer', () => {
 	});
 });
 
+test('the host sees each answer once, and hears what is older, gone or back', async () => {
+	const { keys, guest, sent } = await party();
+	const stored = (r: typeof sent) => ({ slot: guest.slot, seq: r.seq, reply: r.reply });
+	const [one, two, fork] = [sent, await sealReply({ ...guest, seq: 1 }, { ...reply, name: 'Two' }), await sealReply({ ...guest, seq: 1 }, { ...reply, name: 'Fork' })].map(stored);
+	const none = { answers: {}, deleted: {} };
+	const first = await openAll(keys, [one, two, one, { ...one, seq: '1' as unknown as number }, { slot: 'x', seq: 1, reply: 'x' }], none);
+	expect(first.answers.map((a) => [a.open.name, a.older])).toEqual([['Two', false]]);
+	expect(first).toMatchObject({ unreadable: ['x'], missing: 0, returned: [] });
+
+	const before = { answers: first.seen, deleted: {} };
+	expect((await openAll(keys, [two], before)).answers[0].older).toBe(false);
+	expect((await openAll(keys, [one], before)).answers[0].older).toBe(true);
+	expect((await openAll(keys, [fork], before)).answers[0].older, 'another answer with the same number').toBe(true);
+	expect((await openAll(keys, [one], before)).seen).toEqual(first.seen);
+	expect(await openAll(keys, [], before)).toMatchObject({ missing: 1, answers: [] });
+
+	const deleted = { answers: {}, deleted: { [guest.slot]: 1 } };
+	expect(await openAll(keys, [one], deleted)).toMatchObject({ answers: [], returned: [{ slot: guest.slot }] });
+	expect((await openAll(keys, [two], deleted)).answers, 'the guest answered again').toHaveLength(1);
+});
+
 test('a link with a missing part is no link', () => {
-	const good = `1i.${'A'.repeat(43)}.${'A'.repeat(22)}`;
+	const good = `1i.${'A'.repeat(43)}`;
 	expect(parseFragment('#' + good)).toMatchObject({ kind: 'invitation' });
 	for (const bad of ['', '#', good.slice(0, -1), good + '.x', '2i' + good.slice(2), good.replace('A', '*'), '1r.a.b']) {
 		expect(parseFragment(bad), bad).toBeUndefined();

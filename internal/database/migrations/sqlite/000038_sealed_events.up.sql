@@ -2,13 +2,13 @@
 -- being able to read it. They have tables of their own, so that nothing made for
 -- ordinary events (mail, webhooks, exports, previews) ever comes across one.
 --
--- The host chooses to leave title, date, time zone and deadline readable. keys
--- holds public keys. details, vault, both locks, reply and guest_copy are
+-- id is a hash of keys, so that a link names the keys that belong to it. The host
+-- chooses to leave title, date, time zone and deadline readable. keys holds public
+-- keys. rev is the time of the last change. details, vault, both locks, reply and guest_copy are
 -- ciphertext. docs/SEALED.md describes the formats.
 CREATE TABLE sealed_events (
     id              TEXT PRIMARY KEY,
     organizer_id    TEXT NOT NULL REFERENCES organizers(id) ON DELETE CASCADE,
-    share_token     TEXT NOT NULL UNIQUE,
     title           TEXT NOT NULL,
     event_date      TEXT NOT NULL,
     timezone        TEXT NOT NULL,
@@ -17,7 +17,7 @@ CREATE TABLE sealed_events (
     cancelled       INTEGER NOT NULL DEFAULT 0,
     keys            TEXT NOT NULL,
     details         TEXT NOT NULL,
-    rev             INTEGER NOT NULL,
+    rev             BIGINT NOT NULL,
     vault           TEXT NOT NULL,
     passphrase_lock TEXT NOT NULL,
     recovery_lock   TEXT NOT NULL,

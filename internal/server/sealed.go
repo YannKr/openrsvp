@@ -16,7 +16,7 @@ import (
 // server.
 func mountSealedPage(r chi.Router, page []byte) {
 	policy := sealedPolicy(page)
-	r.Get("/s/{token}", func(w http.ResponseWriter, _ *http.Request) {
+	r.Get("/s/{eventId}", func(w http.ResponseWriter, _ *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Cache-Control", "no-cache")

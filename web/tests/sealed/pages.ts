@@ -24,7 +24,8 @@ export async function createParty(browser: Browser, server: Instance, fields: { 
 	await page.getByLabel('Event Date').fill('2031-06-14T15:00');
 	await page.getByLabel('Location').fill(fields.place);
 	await page.getByLabel('Description').fill(fields.description);
-	await page.getByRole('textbox', { name: 'Passphrase', exact: false }).first().fill(fields.passphrase ?? passphrase);
+	await page.getByRole('button', { name: 'Choose my own' }).click();
+	await page.locator('#input-passphrase').fill(fields.passphrase ?? passphrase);
 	await page.getByLabel('Repeat the passphrase').fill(fields.passphrase ?? passphrase);
 	await page.getByRole('button', { name: 'Next: recovery code' }).click();
 	const code = (await page.getByTestId('recovery-code').innerText()).trim();

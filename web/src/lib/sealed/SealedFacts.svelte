@@ -6,7 +6,7 @@
 <div class="space-y-4 text-sm text-neutral-700">
 	<p>
 		Your browser locks the private parts before they leave this device. This server stores them but has no key to read
-		them, and neither has somebody who steals its database or a backup.
+		them. Somebody who steals its database or a backup has none either, unless they guess your passphrase.
 	</p>
 	<div class="grid gap-4 sm:grid-cols-2">
 		<div class="rounded-md bg-success-light p-4">
@@ -19,7 +19,7 @@
 		<div class="rounded-md bg-warning-light p-4">
 			<h3 class="font-semibold text-neutral-900">Readable for this server</h3>
 			<p class="mt-1">
-				The title, the date and the answer deadline. That it is your event. When somebody opens the invitation or answers,
+				The title, the date, the answer deadline and when everything is deleted. That it is your event. When somebody opens the invitation or answers,
 				from which network address, and roughly how many answers there are.
 			</p>
 		</div>
@@ -28,10 +28,13 @@
 		<h3 class="font-semibold text-neutral-900">What a dishonest server can still do</h3>
 		<ul class="mt-1 list-disc space-y-1 pl-5">
 			<li>
-				Send altered page code that passes on what you or your guests type. Your browser gets this page from the server each
+				Send altered page code, or send guests to another page, and so learn what you or they type. Your browser gets this page from the server each
 				time, so the locks help against theft and curious looks, not against an operator who sets out to cheat you.
 			</li>
-			<li>Hold back or delete answers, or show an older version of them or of the invitation.</li>
+			<li>
+				Hold back or delete answers, or show an older version of them or of the invitation. A browser warns about this only if
+				it has seen the newer one.
+			</li>
 		</ul>
 	</div>
 	<div>

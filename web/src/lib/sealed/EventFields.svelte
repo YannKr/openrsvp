@@ -14,6 +14,13 @@
 		retentionDays: string;
 	}
 
+	export function emptyForm(): EventForm {
+		// From the browser: the time zone of the account comes from the server, and
+		// the host signs this form.
+		const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+		return { title: '', eventDate: '', endDate: '', timezone, rsvpDeadline: '', location: '', description: '', retentionDays: '30' };
+	}
+
 	const toUTC = (value: string, timezone: string) => (value ? datetimeLocalToUTC(value, timezone) : '');
 
 	export function toDetails(form: EventForm, rev: number, cancelled: boolean): Details {
@@ -26,11 +33,12 @@
 			rsvpDeadline: toUTC(form.rsvpDeadline, form.timezone),
 			location: form.location.trim(),
 			description: form.description.trim(),
+			retentionDays: Number(form.retentionDays),
 			cancelled
 		};
 	}
 
-	export function toForm(details: Details, retentionDays: number): EventForm {
+	export function toForm(details: Details): EventForm {
 		const local = (value: string) => (value ? utcToDatetimeLocal(value, details.timezone) : '');
 		return {
 			title: details.title,
@@ -40,18 +48,18 @@
 			rsvpDeadline: local(details.rsvpDeadline),
 			location: details.location,
 			description: details.description,
-			retentionDays: String(retentionDays)
+			retentionDays: String(details.retentionDays)
 		};
 	}
 
-	/** The part of an event that goes to the server as it is. */
-	export function toPublic(details: Details, retentionDays: number, locked: string) {
+	/** The part of an event that the server can read, taken from what the host signs. */
+	export function toPublic(details: Details, locked: string) {
 		return {
 			title: details.title,
 			eventDate: details.eventDate,
 			timezone: details.timezone,
 			rsvpDeadline: details.rsvpDeadline || undefined,
-			retentionDays,
+			retentionDays: details.retentionDays,
 			cancelled: details.cancelled,
 			details: locked,
 			rev: details.rev

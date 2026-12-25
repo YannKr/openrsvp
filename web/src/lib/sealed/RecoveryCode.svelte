@@ -36,7 +36,7 @@
 
 <div class="space-y-6">
 	<div class="recovery-sheet rounded-lg border border-neutral-300 p-5">
-		<h2 class="font-display text-lg font-semibold text-neutral-900">Recovery code for “{title}”</h2>
+		<h2 class="font-display text-lg font-semibold text-neutral-900">Recovery code{title ? ` for “${title}”` : ''}</h2>
 		<p class="mt-3 break-words font-mono text-xl font-semibold leading-relaxed tracking-wide text-neutral-900" data-testid="recovery-code">
 			{#each code.split('-') as group, i}{i ? '-' : ''}<span class="whitespace-nowrap">{group}</span><wbr />{/each}
 		</p>
