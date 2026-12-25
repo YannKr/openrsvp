@@ -11,9 +11,11 @@
 
 	interface Props {
 		eventId: string;
+		/** Whether the event asks for the people in a party. */
+		namedGuests?: boolean;
 	}
 
-	let { eventId }: Props = $props();
+	let { eventId, namedGuests = false }: Props = $props();
 
 	let questions: EventQuestion[] = $state([]);
 	let loading = $state(true);
@@ -23,6 +25,7 @@
 	let newType = $state<'text' | 'select' | 'checkbox'>('text');
 	let newOptions: string[] = $state(['']);
 	let newRequired = $state(false);
+	let newPerPerson = $state(false);
 	let saving = $state(false);
 
 	// Inline editing
@@ -31,6 +34,7 @@
 	let editType = $state<'text' | 'select' | 'checkbox'>('text');
 	let editOptions: string[] = $state([]);
 	let editRequired = $state(false);
+	let editPerPerson = $state(false);
 	let editSaving = $state(false);
 
 	const typeOptions = [
@@ -99,6 +103,7 @@
 				type: newType,
 				options: newType === 'text' ? [] : newOptions.filter((o) => o.trim()).map((o) => o.trim()),
 				required: newRequired,
+				perPerson: namedGuests && newPerPerson,
 				sortOrder: questions.length
 			};
 			const result = await api.post<{ data: EventQuestion }>(`/events/${eventId}/questions`, body);
@@ -108,6 +113,7 @@
 			newType = 'text';
 			newOptions = [''];
 			newRequired = false;
+			newPerPerson = false;
 			toast.success('Question added');
 		} catch (err: unknown) {
 			const apiErr = err as { message?: string };
@@ -123,6 +129,7 @@
 		editType = q.type;
 		editOptions = q.options && q.options.length > 0 ? [...q.options] : [''];
 		editRequired = q.required;
+		editPerPerson = q.perPerson;
 	}
 
 	function cancelEdit() {
@@ -147,7 +154,8 @@
 				label: editLabel.trim(),
 				type: editType,
 				options: editType === 'text' ? [] : editOptions.filter((o) => o.trim()).map((o) => o.trim()),
-				required: editRequired
+				required: editRequired,
+				perPerson: editPerPerson
 			};
 			const result = await api.put<{ data: EventQuestion }>(`/events/${eventId}/questions/${editingId}`, body);
 			questions = questions.map((q) => (q.id === editingId ? result.data : q));
@@ -278,6 +286,16 @@
 								/>
 								<span class="text-sm text-neutral-700">Required</span>
 							</label>
+							{#if namedGuests}
+								<label class="flex items-center gap-3 cursor-pointer">
+									<input
+										type="checkbox"
+										bind:checked={editPerPerson}
+										class="rounded border-neutral-300 text-primary focus:ring-primary/40"
+									/>
+									<span class="text-sm text-neutral-700">Ask for each person in a party</span>
+								</label>
+							{/if}
 
 							<div class="flex items-center justify-end gap-2 pt-2">
 								<Button variant="outline" size="sm" onclick={cancelEdit}>Cancel</Button>
@@ -287,12 +305,15 @@
 					{:else}
 						<!-- Display mode -->
 						<div class="bg-neutral-50 rounded-md border border-neutral-200 p-4">
-							<div class="flex items-start justify-between">
+							<div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
 								<div class="flex-1 min-w-0">
-									<div class="flex items-center gap-2 mb-1">
+									<div class="flex flex-wrap items-center gap-2 mb-1">
 										<p class="text-sm font-medium text-neutral-900">{question.label}</p>
 										{#if question.required}
 											<Badge variant="info">Required</Badge>
+										{/if}
+										{#if question.perPerson && namedGuests}
+											<Badge>Each person</Badge>
 										{/if}
 									</div>
 									<p class="text-xs text-neutral-500">{typeLabel(question.type)}</p>
@@ -302,7 +323,7 @@
 										</p>
 									{/if}
 								</div>
-								<div class="flex items-center gap-1 ml-4 flex-shrink-0">
+								<div class="flex items-center gap-1 -ml-1 sm:ml-4 flex-shrink-0">
 									<button
 										type="button"
 										onclick={() => moveQuestion(index, 'up')}
@@ -403,6 +424,16 @@
 					/>
 					<span class="text-sm text-neutral-700">Required</span>
 				</label>
+				{#if namedGuests}
+					<label class="flex items-center gap-3 cursor-pointer">
+						<input
+							type="checkbox"
+							bind:checked={newPerPerson}
+							class="rounded border-neutral-300 text-primary focus:ring-primary/40"
+						/>
+						<span class="text-sm text-neutral-700">Ask for each person in a party</span>
+					</label>
+				{/if}
 
 				<div class="flex justify-end">
 					<Button size="sm" onclick={handleAddQuestion} loading={saving}>Add Question</Button>

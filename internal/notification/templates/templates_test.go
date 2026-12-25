@@ -72,3 +72,16 @@ func TestRenderEventReminderNoMessage(t *testing.T) {
 	assert.NotContains(t, html, "Message from the organizer")
 	assert.NotContains(t, plain, "Message from the organizer")
 }
+
+func TestRenderOrganizerRSVPNotificationParty(t *testing.T) {
+	html, plain, err := RenderOrganizerRSVPNotification("Kids Party", "June 1, 2026", "Alice", "attending", "", "", 2, "2 adults, 1 child", "http://localhost:8080/events/1")
+	require.NoError(t, err)
+	assert.Contains(t, html, "2 adults, 1 child")
+	assert.NotContains(t, html, "Additional Guests")
+	assert.Contains(t, plain, "Party: 2 adults, 1 child")
+
+	html, plain, err = RenderOrganizerRSVPNotification("Dinner", "June 1, 2026", "Alice", "attending", "", "", 2, "", "http://localhost:8080/events/1")
+	require.NoError(t, err)
+	assert.Contains(t, html, "Additional Guests")
+	assert.Contains(t, plain, "Additional Guests: +2")
+}

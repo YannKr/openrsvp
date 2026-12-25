@@ -6,7 +6,7 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 
 - 🎨 **Illustrated Invitations** — 26 drawn designs in 103 color versions. Describe your party in a sentence to find one. Each opens from an envelope, prints at 5×7 inches and shows up in link previews. 10 classic templates take your own photo
 - 🔐 **Passwordless Auth** — Magic link sign-in, no passwords to manage
-- 📋 **Easy RSVPs** — Guests respond with one click, no account needed. Track dietary needs and plus-ones
+- 📋 **Easy RSVPs** — Guests respond with one click, no account needed. Track dietary needs and plus-ones, with separate totals for adults and children if you need them. For seated dinners and weddings, guests can name each person they bring, with a diet or allergy note and the meal
 - 📬 **Notifications** — Pluggable email (SMTP, SendGrid, SES) and SMS (Twilio, Vonage, SNS) providers
 - 💬 **Messaging** — Two-way communication between organizers and attendees
 - ⏰ **Scheduled Reminders** — Automatic event reminders to guests
@@ -268,7 +268,24 @@ All API endpoints are under `/api/v1`. The server also provides:
 | PUT | `/api/v1/rsvp/public/token/:rsvpToken` | Update RSVP (public) |
 | GET | `/api/v1/rsvp/event/:eventId` | List RSVPs |
 | GET | `/api/v1/rsvp/event/:eventId/stats` | RSVP stats |
+| GET | `/api/v1/rsvp/event/:eventId/export` | Guest list as CSV. `?status=attending` filters it, `?rows=people` gives one row per person |
+| PATCH | `/api/v1/rsvp/event/:eventId/:attendeeId` | Change an RSVP as the host |
 | DELETE | `/api/v1/rsvp/event/:eventId/:attendeeId` | Remove attendee |
+
+An RSVP is a party of 1 + `plusOnes` people, of whom `children` are children. When the event has `namedGuestsEnabled`, it can send `people` instead of the two numbers:
+
+```json
+{"name": "Anna", "rsvpStatus": "attending", "dietaryNotes": "vegan", "people": [
+  {"name": ""},
+  {"name": "Tom", "child": true, "dietaryNotes": "nuts", "answers": {"<question id>": "Pasta"}}
+]}
+```
+
+- The first person is the guest who replies. An empty name means the guest comes; another name is somebody who comes instead. The diet note and the answers of this person are those of the RSVP
+- `child` counts only when the event has `childCountEnabled`, and `answers` only for questions with `perPerson`
+- When `answers` are sent, for the RSVP or for a person, they must include the required questions, unless the guest declines. A change to an RSVP may leave out what is stored already, and what one of the other people had not answered before
+- To change a party, send the whole list, with the `id` of each person who stays. Without `answers`, a person keeps the stored ones
+- A client that sends only the numbers still works. When a party shrinks, people without a name leave first, then the last ones
 
 ### 🎨 Invite Cards
 
@@ -538,6 +555,17 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 ## 📝 Changelog
 
 ### v1.10.0 (unreleased)
+
+**Who is coming:**
+- Count adults and children separately. When you turn this on for an event, guests say how many children they bring, and the guest list, the totals, the CSV file and the email to the host show both numbers. By hindseb (#29, issue #28)
+- For weddings and seated dinners, guests can name each person they bring, with a diet or allergy note. Mark a question "for each person", such as the choice of a meal, to ask it for everybody in the party
+- See the guest list by party or by person, and download either as a CSV file. The file by party and the email to the host also have the diet notes and the answers of the others in a party
+- The account export includes the people in each party and all answers
+
+**Guests:**
+- Guests can clear their diet note
+- When a party gets smaller, the next guests on the waitlist move up, as they do when somebody cancels. Nobody moves up by themselves after the event has started
+- A required question with checkboxes now needs at least one choice. Guests who cannot come need not answer required questions, and guests who replied before a question was there can still change to "Can't make it"
 
 **First start without email:**
 - A new instance shows a setup code in its log. Enter it on the sign-in page and you are the admin, before any mail server works. Instances that already have accounts, events or settings never show one

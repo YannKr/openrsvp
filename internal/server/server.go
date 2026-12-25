@@ -195,6 +195,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	// Wire question validation and listing into the RSVP service.
 	rsvpService.SetValidateAnswers(questionService.ValidateAndSaveAnswers)
 	rsvpService.SetCheckAnswers(questionService.ValidateAnswers)
+	rsvpService.SetCheckPersonAnswers(questionService.CheckPersonAnswers)
 	rsvpService.SetListQuestions(func(ctx context.Context, eventID string) (any, error) {
 		return questionService.ListByEvent(ctx, eventID)
 	})
@@ -213,15 +214,8 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		if err != nil {
 			return nil, err
 		}
-		data := &rsvp.ExportQuestionsData{
-			Labels:            make([]string, len(questions)),
-			QuestionIDs:       make([]string, len(questions)),
-			AnswersByAttendee: make(map[string]map[string]string),
-		}
-		for i, q := range questions {
-			data.Labels[i] = q.Label
-			data.QuestionIDs[i] = q.ID
-		}
+		data := exportQuestions(questions)
+		data.AnswersByAttendee = make(map[string]map[string]string)
 		for attendeeID, answers := range answersByEvent {
 			if data.AnswersByAttendee[attendeeID] == nil {
 				data.AnswersByAttendee[attendeeID] = make(map[string]string)
@@ -421,9 +415,27 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			}
 			dashboardURL := cfg.BaseURL + "/events/" + eventID
 
+			party := ""
+			if attendee.RSVPStatus != "declined" {
+				if ev.ChildCountEnabled {
+					party = attendee.PartyLabel()
+				}
+				questions, err := questionService.ListByEvent(ctx, eventID)
+				if err != nil {
+					// The email is still useful without the answers.
+					logger.Error().Err(err).Str("event_id", eventID).Msg("rsvp notify: failed to get questions")
+				}
+				if others := attendee.OthersLabel(exportQuestions(questions)); others != "" {
+					if party == "" {
+						party = fmt.Sprintf("%d people", 1+attendee.PlusOnes)
+					}
+					party += ", with " + others
+				}
+			}
+
 			htmlBody, plainBody, err := templates.RenderOrganizerRSVPNotification(
 				ev.Title, eventDate, attendee.Name, attendee.RSVPStatus,
-				guestEmail, guestPhone, attendee.PlusOnes, dashboardURL,
+				guestEmail, guestPhone, attendee.PlusOnes, party, dashboardURL,
 			)
 			if err != nil {
 				logger.Error().Err(err).Str("event_id", eventID).Msg("rsvp notify: failed to render organizer template")
@@ -1188,6 +1200,18 @@ func explained(cfg *config.Config, err error) error {
 		return nil
 	}
 	return fmt.Errorf("%s Technical detail: %w", email.Explain(cfg, err), err)
+}
+
+// exportQuestions describes the questions of an event for lists of guests,
+// without any answers.
+func exportQuestions(questions []*question.Question) *rsvp.ExportQuestionsData {
+	data := &rsvp.ExportQuestionsData{Checkboxes: map[string]bool{}}
+	for _, q := range questions {
+		data.Labels = append(data.Labels, q.Label)
+		data.QuestionIDs = append(data.QuestionIDs, q.ID)
+		data.Checkboxes[q.ID] = q.Type == "checkbox"
+	}
+	return data
 }
 
 // lastUseful is the time after which an invitation no longer makes sense: the

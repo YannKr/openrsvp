@@ -10,6 +10,7 @@ type Question struct {
 	Type      string    `json:"type"`      // text, select, checkbox
 	Options   []string  `json:"options"`   // For select/checkbox
 	Required  bool      `json:"required"`
+	PerPerson bool      `json:"perPerson"` // Asked for each person in a party, when the event names them
 	SortOrder int       `json:"sortOrder"`
 	Deleted   bool      `json:"-"` // Hidden from API
 	CreatedAt time.Time `json:"createdAt"`
@@ -22,6 +23,7 @@ type CreateQuestionRequest struct {
 	Type      string   `json:"type"`
 	Options   []string `json:"options,omitempty"`
 	Required  *bool    `json:"required,omitempty"`
+	PerPerson *bool    `json:"perPerson,omitempty"`
 	SortOrder *int     `json:"sortOrder,omitempty"`
 }
 
@@ -31,6 +33,7 @@ type UpdateQuestionRequest struct {
 	Type      *string  `json:"type,omitempty"`
 	Options   []string `json:"options,omitempty"`
 	Required  *bool    `json:"required,omitempty"`
+	PerPerson *bool    `json:"perPerson,omitempty"`
 	SortOrder *int     `json:"sortOrder,omitempty"`
 }
 

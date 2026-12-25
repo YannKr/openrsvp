@@ -51,7 +51,12 @@
                         <td style="padding:4px 0;font-size:14px;color:{{.Colors.Text}};text-align:right;">{{.GuestPhone}}</td>
                       </tr>
                       {{end}}
-                      {{if gt .PlusOnes 0}}
+                      {{if .Party}}
+                      <tr>
+                        <td style="padding:4px 0;font-size:14px;color:{{.Colors.TextSecondary}};">Party</td>
+                        <td style="padding:4px 0;font-size:14px;font-weight:600;color:{{.Colors.Text}};text-align:right;">{{.Party}}</td>
+                      </tr>
+                      {{else if gt .PlusOnes 0}}
                       <tr>
                         <td style="padding:4px 0;font-size:14px;color:{{.Colors.TextSecondary}};">Additional Guests</td>
                         <td style="padding:4px 0;font-size:14px;font-weight:600;color:{{.Colors.Text}};text-align:right;">+{{.PlusOnes}}</td>
