@@ -493,11 +493,13 @@ func TestWeakSetupCodes(t *testing.T) {
 		"", "party", "aaaaaaaaaaaa", "123456789012", "abcdefghijklmn", "987654321098", "changemechangeme",
 		"password1234", "OpenRSVP-Setup-2026", "abc123abc123", "a1b2a1b2a1b2", "qwertyuiop12", "112233112233", "adminadmin123456",
 		"christmas2026", "0102030405060708", "01020304050607080910", "1a2b3c4d5e6f7g8h9i0j", "11111222223333344444", "christmas2026family2026",
-		"ilovemybaby-summer-2026", "openrsvp-password-1234",
+		"ilovemybaby-summer-2026", "openrsvp-password-1234", "abcdefghijklmnopqrstuvwxyz", "zyxwvutsrqponmlkjihgfe",
+		"12345678901234567891", "a1b2c3d4e5f6g7h8i9j0k1",
 	} {
 		assert.NotEmpty(t, weakSetupCode(code), code)
 	}
 	for _, code := range []string{
+		"9cde439ddeba294544ded6767266cc08", // random, with many small steps
 		"a3f0-1b2c-99ee-77d4-c5e8", "K7QMX-2RT9V-PC4HD-8WZB3", "correct horse battery staple",
 	} {
 		assert.Empty(t, weakSetupCode(code), code)
