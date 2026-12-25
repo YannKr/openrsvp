@@ -33,3 +33,7 @@ CREATE INDEX idx_notification_outbox_attendee_id ON notification_outbox(attendee
 -- stopped while sending it. Some guests got it and nothing records who, so
 -- close it instead of sending it twice.
 UPDATE reminders SET status = 'failed' WHERE status = 'processing';
+
+-- The same for single messages: nothing would ever finish them, and the event
+-- page would show them as being sent.
+UPDATE notification_log SET status = 'failed', error = 'The server stopped while this message was being sent.' WHERE status = 'pending';

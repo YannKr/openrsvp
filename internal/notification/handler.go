@@ -152,7 +152,7 @@ type sendGridEvent struct {
 	// MessageID is the custom argument we send along. SendGrid adds a suffix
 	// to sg_message_id, so that one does not match the id it first gave us.
 	MessageID string `json:"openrsvp_message_id"`
-	Timestamp   int64  `json:"timestamp"`
+	Timestamp int64  `json:"timestamp"`
 }
 
 // handleSendGridWebhook processes a SendGrid event webhook (a JSON array of

@@ -413,7 +413,7 @@ func TestReminderShowsTimeInEventTimezone(t *testing.T) {
 	assert.Contains(t, env.email.sent[0].Plain, "February 10, 2035 at 2:00 PM PST")
 }
 
-func TestMoveAndCloseMissedReminders(t *testing.T) {
+func TestShiftAndCloseMissedReminders(t *testing.T) {
 	env := setupReminderJob(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
@@ -421,7 +421,7 @@ func TestMoveAndCloseMissedReminders(t *testing.T) {
 	custom := addReminder(t, env.store, env.eventID, "all", now.Add(30*time.Hour), "scheduled")
 	missed := addReminder(t, env.store, env.eventID, "all", now.Add(-time.Hour), "scheduled")
 
-	require.NoError(t, env.store.Move(ctx, env.eventID, moved.RemindAt, now.Add(48*time.Hour)))
+	require.NoError(t, env.store.Shift(ctx, env.eventID, 24*time.Hour, moved.RemindAt))
 	remaining, err := env.store.CloseMissed(ctx, env.eventID)
 	require.NoError(t, err)
 	assert.Equal(t, map[int64]bool{now.Add(48 * time.Hour).Unix(): true, custom.RemindAt.Unix(): true}, remaining)

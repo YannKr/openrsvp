@@ -823,10 +823,9 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 
 	// Keep the default reminders 1 week and 3 days before when the date moves.
 	eventService.SetOnReschedule(func(ctx context.Context, e *event.Event, previous time.Time) {
-		for _, offset := range []time.Duration{7 * 24 * time.Hour, 3 * 24 * time.Hour} {
-			if err := reminderStore.Move(ctx, e.ID, previous.Add(-offset), e.EventDate.Add(-offset)); err != nil {
-				logger.Error().Err(err).Str("event_id", e.ID).Msg("failed to move default reminder")
-			}
+		if err := reminderStore.Shift(ctx, e.ID, e.EventDate.Sub(previous),
+			previous.Add(-7*24*time.Hour), previous.Add(-3*24*time.Hour)); err != nil {
+			logger.Error().Err(err).Str("event_id", e.ID).Msg("failed to move default reminders")
 		}
 	})
 
@@ -1083,6 +1082,16 @@ func (s *Server) Start(ctx context.Context) error {
 	s.securityMw.RSVPRateLimiter.Stop()
 	s.securityMw.GeneralRateLimiter.Stop()
 
+	// Finish the messages that are being sent and take no new ones. The rest
+	// waits in the outbox. This runs beside the shutdown of the HTTP server,
+	// because Docker kills a container 10 seconds after asking it to stop.
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		s.notifService.Stop(7 * time.Second)
+	}()
+	defer func() { <-sent }()
+
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -1090,9 +1099,7 @@ func (s *Server) Start(ctx context.Context) error {
 		return fmt.Errorf("server shutdown: %w", err)
 	}
 
-	// Finish the messages that are being sent. The rest waits in the outbox.
-	// Docker kills a container 10 seconds after asking it to stop.
-	s.notifService.Stop(7 * time.Second)
+	<-sent
 
 	s.logger.Info().Msg("server stopped gracefully")
 	return nil

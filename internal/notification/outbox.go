@@ -26,10 +26,18 @@ const (
 	KindOrganizer    Kind = "organizer" // to the host or a co-host
 )
 
-// onlyWhilePublished lists the kinds that make no sense once an event is
-// canceled, reopened as a draft, or deleted.
-func (k Kind) onlyWhilePublished() bool {
-	return k == KindInvitation || k == KindReminder || k == KindPromotion
+// wantedWhile reports whether a message of this kind still makes sense while
+// its event has the given status. A cancelled event invites nobody, and an
+// event that was reopened must not be called cancelled.
+func (k Kind) wantedWhile(status string) bool {
+	switch k {
+	case KindInvitation, KindReminder, KindPromotion:
+		return status == "published"
+	case KindCancellation:
+		return status == "cancelled" || status == "archived"
+	default:
+		return true
+	}
 }
 
 // priority puts a message that answers somebody's action ahead of bulk mail.
@@ -43,8 +51,9 @@ func (k Kind) priority() int {
 }
 
 // giveUpAfter is how long a message is retried while the provider is
-// unreachable or keeps answering with a temporary error.
-const giveUpAfter = 24 * time.Hour
+// unreachable or keeps answering with a temporary error. It outlasts a daily
+// sending limit.
+const giveUpAfter = 72 * time.Hour
 
 // enqueueBatch is the number of rows written per INSERT statement.
 const enqueueBatch = 100
@@ -60,7 +69,7 @@ type Outgoing struct {
 	Channel    Channel
 	Message    *Message
 	// Deadline is the time after which the message is no longer wanted. Zero
-	// means that it is tried for giveUpAfter.
+	// means that it is tried for giveUpAfter, and at least once.
 	Deadline time.Time
 }
 
@@ -73,6 +82,7 @@ type payload struct {
 	UnsubscribeURL string       `json:"unsubscribeUrl,omitempty"`
 	ForGuest       bool         `json:"forGuest,omitempty"`
 	Prepared       bool         `json:"prepared,omitempty"`
+	Deadline       *time.Time   `json:"deadline,omitempty"`
 }
 
 // EnqueueTx stores messages in the outbox as part of the caller's transaction,
@@ -103,18 +113,22 @@ func (s *Service) enqueueBatch(ctx context.Context, tx database.Tx, batch []*Out
 			}
 			providers[o.Channel] = provider.Name()
 		}
-		body, err := json.Marshal(payload{
+		content := payload{
 			Body:        o.Message.Body,
 			Plain:       o.Message.Plain,
 			Attachments: o.Message.Attachments,
 			ForGuest:    o.AttendeeID != "",
-		})
-		if err != nil {
-			return fmt.Errorf("encode message: %w", err)
 		}
 		giveUp := now.Add(giveUpAfter)
-		if !o.Deadline.IsZero() && o.Deadline.Before(giveUp) {
-			giveUp = o.Deadline
+		if !o.Deadline.IsZero() {
+			content.Deadline = &o.Deadline
+			if o.Deadline.Before(giveUp) {
+				giveUp = o.Deadline
+			}
+		}
+		body, err := json.Marshal(content)
+		if err != nil {
+			return fmt.Errorf("encode message: %w", err)
 		}
 		ids[i] = uuid.Must(uuid.NewV7()).String()
 		args = append(args,

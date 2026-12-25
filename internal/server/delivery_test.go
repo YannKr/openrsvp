@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/yannkr/openrsvp/internal/auth"
 	"github.com/yannkr/openrsvp/internal/config"
 	"github.com/yannkr/openrsvp/internal/database"
 	"github.com/yannkr/openrsvp/internal/event"
@@ -127,10 +128,24 @@ func TestCancelNotifiesOnceAndReopenKeepsOneSetOfReminders(t *testing.T) {
 func TestDefaultRemindersFollowTheDate(t *testing.T) {
 	date := time.Now().UTC().AddDate(0, 1, 0).Truncate(time.Second)
 	e := setupDelivery(t, date)
-	later := date.AddDate(0, 0, 10)
-	e.call(t, http.MethodPut, "/api/v1/events/"+e.ev.ID, map[string]any{"eventDate": later.Format(time.RFC3339)})
-	assert.Equal(t, []string{
-		later.AddDate(0, 0, -7).Format(time.RFC3339),
-		later.AddDate(0, 0, -3).Format(time.RFC3339),
-	}, e.reminders(t))
+	// With 4 days the first reminder lands on the old time of the second.
+	for _, days := range []int{4, -4, 10} {
+		date = date.AddDate(0, 0, days)
+		e.call(t, http.MethodPut, "/api/v1/events/"+e.ev.ID, map[string]any{"eventDate": date.Format(time.RFC3339)})
+		assert.Equal(t, []string{
+			date.AddDate(0, 0, -7).Format(time.RFC3339),
+			date.AddDate(0, 0, -3).Format(time.RFC3339),
+		}, e.reminders(t), "moved by %d days", days)
+	}
+}
+
+// Both change the message log and the outbox, and PostgreSQL refuses one of
+// them if they do so in a different order.
+func TestAccountDeletionWhileSending(t *testing.T) {
+	for range 5 {
+		e := setupDelivery(t, time.Date(2035, 2, 10, 22, 0, 0, 0, time.UTC))
+		e.importGuests(t, 0, 500, true)
+		e.mail.waitFor(t, 100)
+		require.NoError(t, auth.NewStore(e.db).DeleteOrganizerCascade(context.Background(), e.orgID))
+	}
 }

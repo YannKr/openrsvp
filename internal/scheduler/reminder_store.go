@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/yannkr/openrsvp/internal/database"
@@ -211,18 +212,25 @@ func (s *ReminderStore) CloseMissed(ctx context.Context, eventID string) (map[in
 	return remaining, nil
 }
 
-// Move changes the time of the scheduled reminders an event has at from. One
-// that would land in the past is cancelled.
-func (s *ReminderStore) Move(ctx context.Context, eventID string, from, to time.Time) error {
-	status := "scheduled"
-	if to.Before(time.Now()) {
-		status = "cancelled"
-	}
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE reminders SET remind_at = ?, status = ?, updated_at = ? WHERE event_id = ? AND status = 'scheduled' AND remind_at = ?`,
-		to.UTC().Format(time.RFC3339), status, time.Now().UTC().Format(time.RFC3339), eventID, from.UTC().Format(time.RFC3339))
+// Shift moves the scheduled reminders an event has at one of the given times by
+// delta. One that would land in the past is cancelled.
+func (s *ReminderStore) Shift(ctx context.Context, eventID string, delta time.Duration, at ...time.Time) error {
+	// Pick them all before moving any: one may land on the old time of another.
+	reminders, err := s.FindByEventID(ctx, eventID)
 	if err != nil {
-		return fmt.Errorf("move reminder: %w", err)
+		return err
+	}
+	for _, r := range reminders {
+		if r.Status != "scheduled" || !slices.ContainsFunc(at, r.RemindAt.Equal) {
+			continue
+		}
+		r.RemindAt = r.RemindAt.Add(delta)
+		if r.RemindAt.Before(time.Now()) {
+			r.Status = "cancelled"
+		}
+		if err := s.Update(ctx, r); err != nil {
+			return err
+		}
 	}
 	return nil
 }

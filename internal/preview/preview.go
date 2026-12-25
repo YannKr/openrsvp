@@ -138,6 +138,14 @@ func formatWhen(t time.Time, timezone string) string {
 	return templates.FormatEventDate(t, timezone, "Monday, January 2, 2006 at 3:04 PM MST")
 }
 
+// validToken reports whether a token can exist. PostgreSQL answers a lookup of
+// anything that is not valid text with an error, not with "nothing found".
+func validToken(token string) bool {
+	return token != "" && !strings.ContainsFunc(token, func(r rune) bool {
+		return !strings.ContainsRune("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_", r)
+	})
+}
+
 func (h *Handler) meta(p *party, pageURL, pageTitle string) meta {
 	desc := p.when
 	if p.place != "" {
@@ -159,6 +167,10 @@ func (h *Handler) invitePage(s shell) http.HandlerFunc {
 		defer cancel()
 
 		token := chi.URLParam(r, "shareToken")
+		if !validToken(token) {
+			writePage(w, http.StatusNotFound, s.plain())
+			return
+		}
 		ev, err := h.events.FindByShareToken(ctx, token)
 		var p *party
 		if err == nil {
@@ -186,6 +198,10 @@ func (h *Handler) rsvpPage(s shell) http.HandlerFunc {
 		defer cancel()
 
 		token := chi.URLParam(r, "rsvpToken")
+		if !validToken(token) {
+			writePage(w, http.StatusNotFound, s.plain())
+			return
+		}
 		guest, err := h.rsvps.FindByRSVPToken(ctx, token)
 		if err == nil && guest == nil {
 			writePage(w, http.StatusNotFound, s.plain())
@@ -237,9 +253,14 @@ func (h *Handler) picture(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(status), status)
 	}
 
+	token := chi.URLParam(r, "shareToken")
+	if !validToken(token) {
+		fail(http.StatusNotFound)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
 	defer cancel()
-	ev, err := h.events.FindByShareToken(ctx, chi.URLParam(r, "shareToken"))
+	ev, err := h.events.FindByShareToken(ctx, token)
 	var p *party
 	if err == nil {
 		p, err = h.load(ctx, ev)

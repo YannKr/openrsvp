@@ -187,7 +187,7 @@ func TestUnpublishedEventsRevealNothing(t *testing.T) {
 
 func TestUnknownTokens(t *testing.T) {
 	f := setup(t)
-	for _, path := range []string{"/i/nope", "/r/nope"} {
+	for _, path := range []string{"/i/nope", "/r/nope", "/i/%00", "/r/a%00b", "/r/%FF"} {
 		rr := f.get(path)
 		assert.Equal(t, http.StatusNotFound, rr.Code, path)
 		body := rr.Body.String()

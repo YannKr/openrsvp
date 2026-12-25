@@ -247,7 +247,8 @@ func (p *SMTPProvider) deliver(c *smtp.Client, from, to string, data []byte) (st
 		}
 	}
 	if err := c.Mail(from); err != nil {
-		return "", replyError("mail from", err)
+		// About the sender, not this guest, so worth another try.
+		return "", fmt.Errorf("mail from: %w", err)
 	}
 	if err := c.Rcpt(to); err != nil {
 		return "", replyError("rcpt to", err)
@@ -272,9 +273,10 @@ func (p *SMTPProvider) deliver(c *smtp.Client, from, to string, data []byte) (st
 	return reply, nil
 }
 
-// replyError wraps the error of a step that names the sender, the recipient or
-// the message. A 5xx reply there is permanent, except for the codes that
-// complain about the session: bad sequence, and authentication or TLS needed.
+// replyError wraps the refusal of a recipient or a message. A 5xx reply is
+// permanent, unless it is about the sender: an account that must sign in, has
+// reached its sending limit (5.4.x) or is not allowed to send (5.7.x) would
+// otherwise fail every guest who is left on the list.
 func replyError(step string, err error) error {
 	wrapped := fmt.Errorf("%s: %w", step, err)
 	var reply *textproto.Error
@@ -283,6 +285,9 @@ func replyError(step string, err error) error {
 	}
 	switch reply.Code {
 	case 503, 530, 534, 535, 538:
+		return wrapped
+	}
+	if strings.HasPrefix(reply.Msg, "5.4.") || strings.HasPrefix(reply.Msg, "5.7.") {
 		return wrapped
 	}
 	return &notification.PermanentError{Err: wrapped}

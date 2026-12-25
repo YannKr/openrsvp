@@ -280,6 +280,7 @@ func TestOutbox_UnwantedMessagesAreDropped(t *testing.T) {
 		"notice of the cancellation": {KindCancellation, func(t *testing.T, e *outboxEnv) {
 			e.exec(t, "UPDATE events SET status = 'cancelled' WHERE id = ?", e.eventID)
 		}, 1},
+		"cancellation of an event that is live again": {KindCancellation, func(*testing.T, *outboxEnv) {}, 0},
 		"guest removed from the list": {KindInvitation, func(t *testing.T, e *outboxEnv) {
 			e.exec(t, "DELETE FROM attendees WHERE id = ?", e.attendeeID)
 		}, 0},
@@ -339,4 +340,40 @@ func TestOutbox_AnswersGoBeforeBulkMail(t *testing.T) {
 	require.NoError(t, e.svc.Enqueue(ctx, e.message(KindConfirmation, "2", "reply@example.com")))
 	require.NoError(t, e.svc.DeliverDue(ctx))
 	assert.Equal(t, []string{"reply@example.com", "bulk@example.com"}, order)
+}
+
+// The server was off until after the event.
+func TestOutbox_NothingIsSentAfterItsDeadline(t *testing.T) {
+	e := setupOutbox(t)
+	ctx := context.Background()
+	late := e.message(KindReminder, "1", "late@example.com")
+	late.Deadline = time.Now().Add(-time.Minute)
+	require.NoError(t, e.svc.Enqueue(ctx, late, e.message(KindConfirmation, "2", "b@example.com")))
+	// A message without a deadline is still tried once after a long outage.
+	e.exec(t, "UPDATE notification_outbox SET give_up_at = 0")
+	require.NoError(t, e.svc.DeliverDue(ctx))
+	assert.Len(t, e.prov.accepted, 1)
+	assert.Contains(t, e.prov.accepted, "b@example.com")
+}
+
+// The claim is stored but its result never arrives. The same process must take
+// the row again, and must not take one that it is sending.
+func TestOutbox_LostClaimIsTakenAgain(t *testing.T) {
+	e := setupOutbox(t)
+	ctx := context.Background()
+	require.NoError(t, e.svc.Enqueue(ctx, e.message(KindMessage, "k", "a@example.com")))
+	rows, err := e.svc.claim(ctx, 1)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+
+	e.makeDue(t)
+	again, err := e.svc.claim(ctx, 1)
+	require.NoError(t, err)
+	assert.Empty(t, again, "it is being sent")
+
+	e.svc.worker.end(rows[0].id)
+	e.svc.renewClaims(ctx)
+	e.makeDue(t)
+	require.NoError(t, e.svc.DeliverDue(ctx))
+	assert.Equal(t, 1, e.prov.total())
 }

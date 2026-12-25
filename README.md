@@ -314,7 +314,7 @@ All API endpoints are under `/api/v1`. The server also provides:
 
 Open tracking is gated by `EMAIL_OPEN_TRACKING_ENABLED`. The inbound delivery webhooks record bounces and complaints; provider signature verification is a tracked follow-up (see [Known limitations](#known-limitations)).
 
-**How messages are sent.** Invitations, reminders, confirmations and messages are stored in the database together with the action that causes them, and a background worker sends them. A restart or a crash loses none of them. A temporary failure is retried for up to 24 hours. A refused address does not hold up the others, and the event page shows the organizer who did not get an email and why.
+**How messages are sent.** Invitations, reminders, confirmations and messages are stored in the database together with the action that causes them, and a background worker sends them. A restart or a crash loses none of them. A temporary failure, such as the daily limit of a mailbox, is retried for up to 3 days. A refused address does not hold up the others, and the event page shows the organizer who did not get an email and why.
 
 Each message goes out once, with one exception that no mail sender can avoid: when the server dies in the moment between the mail server accepting a message and OpenRSVP recording it, the message is sent again. Over SMTP the repeat has the same `Message-ID`. Many mailboxes then show it once, but that depends on the mailbox. SES and SendGrid assign their own ids, so with them a repeat is not marked.
 
@@ -461,9 +461,9 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 **Reliable sending:**
 - Large guest lists lost invitations. At most 100 emails were in progress at once and the rest were dropped, while the import reported every guest as invited. Of 500 guests, as few as 100 got an email. Every message now goes through an outbox in the database, stored in the same transaction as the action that causes it
-- A restart lost the messages that were not sent yet, and a reminder that was in progress stayed at `processing` for ever. Sending now continues after a restart. On upgrade, reminders stuck at `processing` are set to `failed`, because nothing records which guests already got them
+- A restart lost the messages that were not sent yet, and a reminder that was in progress stayed at `processing` for ever. Sending now continues after a restart. On upgrade, reminders stuck at `processing` and emails stuck at `pending` are set to `failed`, because nothing records which of them already went out
 - Emails showed the event time in UTC. They now use the time zone of the event and name it (#26). Thanks to Troy Anderson for the fix (#27)
-- Cancelled events still sent reminders. Now they do not, and invitations that still wait are dropped. Reopening an event does not add a second set of reminders
+- Cancelled events still sent reminders. Now they do not, and invitations that still wait are dropped. If you reopen an event, cancellation emails that still wait are dropped too, but some guests may already have one. Reopening an event does not add a second set of reminders
 - The reminders 1 week and 3 days before an event now move with its date
 - The event page shows how many emails are waiting, and lists the addresses that failed with the reason
 - The SMTP port 465 did not work and a mail server that did not answer blocked the request. Port 465 now uses TLS from the start, and every step has a time limit. `SMTP_FROM` accepts a name, such as `Party <party@example.com>`

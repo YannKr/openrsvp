@@ -3,8 +3,11 @@ package notification
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,9 +19,9 @@ const (
 	// providers limit parallel connections, so more is not always faster.
 	DefaultWorkers = 5
 
-	// claimFor is how long a claimed row is hidden from other workers. The
-	// owner extends it every claimRenew while it is sending, so a row comes
-	// free soon after a crash and never during a slow send.
+	// claimFor is how long a claimed row is hidden from workers. The owner
+	// extends it every claimRenew while it is sending, so a row comes free soon
+	// after a crash and never during a slow send.
 	claimFor   = 30 * time.Second
 	claimRenew = 10 * time.Second
 
@@ -46,6 +49,35 @@ type worker struct {
 	stop   chan struct{}
 	done   chan struct{}
 	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	sending map[string]bool // ids of the rows being sent right now
+}
+
+// begin marks a row as being sent. It reports false when it already is.
+func (w *worker) begin(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.sending[id] {
+		return false
+	}
+	if w.sending == nil {
+		w.sending = map[string]bool{}
+	}
+	w.sending[id] = true
+	return true
+}
+
+func (w *worker) end(id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.sending, id)
+}
+
+func (w *worker) ids() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Collect(maps.Keys(w.sending))
 }
 
 // claimed is an outbox row this process may send.
@@ -159,8 +191,8 @@ func (s *Service) DeliverDue(ctx context.Context) error {
 	}
 }
 
-// claim takes up to n due messages for this process. A row whose owner died
-// comes back here once its claim runs out.
+// claim takes up to n due messages for this process. A row whose owner died, or
+// whose claim never reached its owner, comes back here once the claim runs out.
 func (s *Service) claim(ctx context.Context, n int) ([]*claimed, error) {
 	lock := ""
 	if s.db.Dialect() == "postgres" {
@@ -170,13 +202,13 @@ func (s *Service) claim(ctx context.Context, n int) ([]*claimed, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`WITH due AS MATERIALIZED (
 		   SELECT id AS due_id FROM notification_outbox
-		   WHERE status = 'pending' AND next_attempt_at <= ? AND (claimed_by IS NULL OR claimed_by <> ?)
+		   WHERE status = 'pending' AND next_attempt_at <= ?
 		   ORDER BY priority, next_attempt_at, id LIMIT ?`+lock+`
 		 )
 		 UPDATE notification_outbox SET claimed_by = ?, next_attempt_at = ?, attempts = attempts + 1
 		 FROM due WHERE id = due_id
 		 RETURNING id, event_id, attendee_id, channel, kind, recipient, subject, payload, attempts, give_up_at`,
-		now.UnixMilli(), s.worker.id, n, s.worker.id, now.Add(claimFor).UnixMilli())
+		now.UnixMilli(), n, s.worker.id, now.Add(claimFor).UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("claim messages: %w", err)
 	}
@@ -192,22 +224,28 @@ func (s *Service) claim(ctx context.Context, n int) ([]*claimed, error) {
 		}
 		c.giveUpAt = time.UnixMilli(giveUp)
 		c.invalid = json.Unmarshal([]byte(body), &c.payload)
-		out = append(out, &c)
+		if s.worker.begin(c.id) {
+			out = append(out, &c)
+		}
 	}
 	return out, rows.Err()
 }
 
 // renewClaims keeps the rows this process is sending away from other workers.
 func (s *Service) renewClaims(ctx context.Context) {
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE notification_outbox SET next_attempt_at = ? WHERE claimed_by = ? AND status = 'pending'`,
-		time.Now().Add(claimFor).UnixMilli(), s.worker.id); err != nil && ctx.Err() == nil {
-		s.logger.Error().Err(err).Msg("outbox: failed to renew claims")
+	// One row per statement: locking several could deadlock with a deletion.
+	for _, id := range s.worker.ids() {
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE notification_outbox SET next_attempt_at = ? WHERE id = ? AND claimed_by = ? AND status = 'pending'`,
+			time.Now().Add(claimFor).UnixMilli(), id, s.worker.id); err != nil && ctx.Err() == nil {
+			s.logger.Error().Err(err).Msg("outbox: failed to renew claim")
+		}
 	}
 }
 
 // deliver makes one attempt at a claimed message and records the outcome.
 func (s *Service) deliver(ctx context.Context, c *claimed) {
+	defer s.worker.end(c.id)
 	defer func() {
 		if r := recover(); r != nil {
 			s.logger.Error().Interface("panic", r).Str("message_id", c.id).Msg("outbox: recovered from panic")
@@ -226,6 +264,10 @@ func (s *Service) deliver(ctx context.Context, c *claimed) {
 	}
 	if !wanted {
 		s.finish(c, "dropped", nil, nil)
+		return
+	}
+	if d := c.payload.Deadline; d != nil && time.Now().After(*d) {
+		s.finish(c, "failed", nil, errors.New("not sent in time: the event was over or had started"))
 		return
 	}
 
@@ -267,7 +309,7 @@ func (s *Service) stillWanted(ctx context.Context, c *claimed) (bool, error) {
 	if err := s.db.QueryRowContext(ctx, `SELECT status FROM events WHERE id = ?`, c.eventID).Scan(&status); err != nil {
 		return false, fmt.Errorf("read event status: %w", err)
 	}
-	if Kind(c.kind).onlyWhilePublished() && status != "published" {
+	if !Kind(c.kind).wantedWhile(status) {
 		return false, nil
 	}
 	if c.payload.ForGuest && c.attendeeID == nil {
@@ -297,13 +339,13 @@ func (s *Service) retry(ctx context.Context, c *claimed, cause error) {
 		return
 	}
 	s.record(c, func(ctx context.Context, tx database.Tx) error {
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE notification_outbox SET claimed_by = NULL, next_attempt_at = ?, payload = ? WHERE id = ? AND claimed_by = ?`,
-			next.UnixMilli(), string(body), c.id, s.worker.id); err != nil {
+		// The host can see why a message is still waiting.
+		if _, err := tx.ExecContext(ctx, `UPDATE notification_log SET error = ? WHERE id = ?`, cause.Error(), c.id); err != nil {
 			return err
 		}
-		// The host can see why a message is still waiting.
-		_, err := tx.ExecContext(ctx, `UPDATE notification_log SET error = ? WHERE id = ?`, cause.Error(), c.id)
+		_, err := tx.ExecContext(ctx,
+			`UPDATE notification_outbox SET claimed_by = NULL, next_attempt_at = ?, payload = ? WHERE id = ? AND claimed_by = ?`,
+			next.UnixMilli(), string(body), c.id, s.worker.id)
 		return err
 	})
 }
@@ -324,11 +366,6 @@ func (s *Service) finish(c *claimed, status string, result *SendResult, cause er
 	sentAt := time.Now().UTC().Format(time.RFC3339)
 
 	s.record(c, func(ctx context.Context, tx database.Tx) error {
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE notification_outbox SET status = ?, payload = '', claimed_by = NULL WHERE id = ? AND status = 'pending'`,
-			status, c.id); err != nil {
-			return err
-		}
 		var err error
 		switch status {
 		case "sent":
@@ -340,6 +377,12 @@ func (s *Service) finish(c *claimed, status string, result *SendResult, cause er
 		default:
 			_, err = tx.ExecContext(ctx, `DELETE FROM notification_log WHERE id = ?`, c.id)
 		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx,
+			`UPDATE notification_outbox SET status = ?, payload = '', claimed_by = NULL WHERE id = ? AND status = 'pending'`,
+			status, c.id)
 		return err
 	})
 }
@@ -347,6 +390,10 @@ func (s *Service) finish(c *claimed, status string, result *SendResult, cause er
 // record saves an outcome. Losing the outcome of an accepted message would send
 // it again, so record keeps trying while the database is unreachable. Only a
 // stopping server gives up.
+//
+// fn must change notification_log before notification_outbox. Deleting a guest,
+// an event or an account locks them in that order, and PostgreSQL reports a
+// deadlock when two transactions disagree.
 func (s *Service) record(c *claimed, fn database.TxFunc) {
 	deadline := time.Now().Add(recordFor)
 	for pause := 50 * time.Millisecond; ; pause = min(2*pause, 5*time.Second) {
