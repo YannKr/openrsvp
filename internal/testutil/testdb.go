@@ -52,6 +52,17 @@ func (t *testDB) BeginTx(ctx context.Context, opts *sql.TxOptions) (database.Tx,
 func NewTestDB(t *testing.T) database.DB {
 	t.Helper()
 
+	db := NewEmptyTestDB(t)
+	if err := database.RunMigrations(db); err != nil {
+		t.Fatalf("run migrations: %v", err)
+	}
+	return db
+}
+
+// NewEmptyTestDB is NewTestDB without the migrations.
+func NewEmptyTestDB(t *testing.T) database.DB {
+	t.Helper()
+
 	if url := os.Getenv("TEST_DATABASE_URL"); url != "" {
 		return newPostgresTestDB(t, url)
 	}
@@ -65,10 +76,6 @@ func NewTestDB(t *testing.T) database.DB {
 	db.SetMaxOpenConns(1)
 
 	tdb := &testDB{db: db}
-
-	if err := database.RunMigrations(tdb); err != nil {
-		t.Fatalf("run migrations: %v", err)
-	}
 
 	t.Cleanup(func() { _ = tdb.Close() })
 
@@ -85,7 +92,6 @@ func NewTestDB(t *testing.T) database.DB {
 //     connection parameter setting search_path=<schema>, so every pooled
 //     connection resolves unqualified table names (and golang-migrate's
 //     schema_migrations table) inside the test's schema.
-//   - Run migrations on the scoped connection.
 //   - On cleanup, DROP SCHEMA ... CASCADE via the bootstrap connection and
 //     close both handles.
 func newPostgresTestDB(t *testing.T, baseURL string) database.DB {
@@ -131,13 +137,6 @@ func newPostgresTestDB(t *testing.T, baseURL string) database.DB {
 	// test packages stays well under the postgres:16 default of 100.
 	scoped.Underlying().SetMaxOpenConns(4)
 	scoped.Underlying().SetMaxIdleConns(2)
-
-	if err := database.RunMigrations(scoped); err != nil {
-		_ = scoped.Close()
-		_, _ = bootstrap.Exec("DROP SCHEMA " + schema + " CASCADE")
-		_ = bootstrap.Close()
-		t.Fatalf("run migrations: %v", err)
-	}
 
 	t.Cleanup(func() {
 		_ = scoped.Close()
