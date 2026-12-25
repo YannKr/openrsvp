@@ -17,6 +17,7 @@
 	import DateTimePicker from '#lib/components/ui/DateTimePicker.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import AddGuestsModal from '#lib/components/AddGuestsModal.svelte';
 	import { onMount } from 'svelte';
 
 	let showCancelModal = $state(false);
@@ -61,7 +62,7 @@
 	});
 
 	onMount(() => {
-		document.addEventListener('click', handleExportClickOutside);
+		document.addEventListener('click', handleClickOutside);
 
 		(async () => {
 			try {
@@ -92,7 +93,7 @@
 			}
 		})();
 
-		return () => document.removeEventListener('click', handleExportClickOutside);
+		return () => document.removeEventListener('click', handleClickOutside);
 	});
 
 	// Follow the emails while some are still waiting to be sent.
@@ -232,6 +233,27 @@
 		}
 	}
 
+	// Add guests
+	let addGuestsMenuOpen = $state(false);
+	let addGuestsDropdownRef: HTMLDivElement = $state(undefined as unknown as HTMLDivElement);
+	let showAddGuestsModal = $state(false);
+
+	async function refreshGuests() {
+		const [attendeeResult, statsResult, emailStatsResult] = await Promise.all([
+			api.get<{ data: Attendee[] }>(`/rsvp/event/${eventId}`).catch(() => null),
+			api.get<{ data: RSVPStats }>(`/rsvp/event/${eventId}/stats`).catch(() => null),
+			api.get<{ data: EmailStats }>(`/notifications/event/${eventId}/stats`).catch(() => null)
+		]);
+		if (attendeeResult) attendees = attendeeResult.data;
+		if (statsResult) stats = statsResult.data;
+		if (emailStatsResult) emailStats = emailStatsResult.data;
+		if (!attendeeResult || !statsResult) {
+			toast.error('The guests were added, but the list could not be updated. Reload the page to see them.');
+		}
+		// New guests are pending, which the other filters hide.
+		activeFilter = 'all';
+	}
+
 	// CSV Export
 	let exportMenuOpen = $state(false);
 	let exportDropdownRef: HTMLDivElement = $state(undefined as unknown as HTMLDivElement);
@@ -244,9 +266,12 @@
 		exportMenuOpen = false;
 	}
 
-	function handleExportClickOutside(e: MouseEvent) {
+	function handleClickOutside(e: MouseEvent) {
 		if (exportDropdownRef && !exportDropdownRef.contains(e.target as Node)) {
 			exportMenuOpen = false;
+		}
+		if (addGuestsDropdownRef && !addGuestsDropdownRef.contains(e.target as Node)) {
+			addGuestsMenuOpen = false;
 		}
 	}
 
@@ -436,14 +461,59 @@
 		</div>
 	{:else if event}
 		<!-- Back link + actions -->
-		<div class="mb-6 flex items-center justify-between">
+		<div class="mb-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 			<a href="/events" class="text-sm text-primary hover:text-primary-hover">&larr; Back to events</a>
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				<Button variant="outline" size="sm" href="/events/{eventId}/edit">Edit</Button>
 				<Button variant="outline" size="sm" href="/events/{eventId}/invite">Design Invite</Button>
 				<Button variant="outline" size="sm" href="/events/{eventId}/share">Share</Button>
 				<Button variant="outline" size="sm" href="/events/{eventId}/messages">Send Message</Button>
-				<Button variant="outline" size="sm" href="/events/{eventId}/import">Import Guests</Button>
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+				<div
+					class="relative inline-flex"
+					role="group"
+					bind:this={addGuestsDropdownRef}
+					onkeydown={(e) => { if (e.key === 'Escape') addGuestsMenuOpen = false; }}
+				>
+					<button
+						type="button"
+						onclick={() => (addGuestsMenuOpen = !addGuestsMenuOpen)}
+						aria-expanded={addGuestsMenuOpen}
+						aria-haspopup="true"
+						class="inline-flex items-center gap-1 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-700 transition-colors duration-short ease-out hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
+					>
+						Add Guests
+						<svg class="h-4 w-4 text-neutral-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+							<path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+						</svg>
+					</button>
+					{#if addGuestsMenuOpen}
+						<div
+							class="absolute left-0 top-full z-10 mt-1 w-48 rounded-lg border border-neutral-200 bg-surface py-1 shadow-lg"
+							role="menu"
+							aria-label="Add guests"
+						>
+							{#if event.status === 'published'}
+								<button
+									onclick={() => { addGuestsMenuOpen = false; showAddGuestsModal = true; }}
+									role="menuitem"
+									class="block w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 focus:bg-neutral-50 focus:outline-none"
+								>
+									Enter manually
+								</button>
+								<a
+									href="/events/{eventId}/import"
+									role="menuitem"
+									class="block w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 focus:bg-neutral-50 focus:outline-none"
+								>
+									Import CSV
+								</a>
+							{:else}
+								<p class="px-4 py-2 text-sm text-neutral-500">Guests can only be added to a published event.</p>
+							{/if}
+						</div>
+					{/if}
+				</div>
 				<Button variant="outline" size="sm" href="/events/{eventId}/webhooks">Webhooks</Button>
 				<Button variant="outline" size="sm" onclick={duplicateEvent}>Duplicate</Button>
 			</div>
@@ -702,7 +772,7 @@
 								</div>
 							</div>
 						{:else}
-							<div class="px-6 py-4 flex items-center justify-between gap-4">
+							<div class="px-6 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
 								<div class="min-w-0">
 									<p class="text-sm font-medium text-neutral-900">
 										{formatDateTime(reminder.remindAt)}
@@ -731,7 +801,7 @@
 		<!-- Attendee list -->
 		<Card>
 			{#snippet header()}
-				<div class="flex items-center justify-between">
+				<div class="flex flex-wrap items-center justify-between gap-3">
 					<div class="flex items-center gap-3">
 						<h2 class="text-lg font-semibold font-display text-neutral-900">Attendees</h2>
 						<!-- CSV Export split-button -->
@@ -773,7 +843,7 @@
 							{/if}
 						</div>
 					</div>
-					<div class="flex gap-1">
+					<div class="flex flex-wrap gap-1">
 						{#each ['all', 'attending', 'maybe', 'declined', 'waitlisted'] as filter}
 							<button
 								type="button"
@@ -836,14 +906,14 @@
 								</div>
 							</div>
 						{:else}
-							<div class="px-6 py-3 flex items-center justify-between">
+							<div class="px-6 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 								<div class="flex-1 min-w-0">
-									<p class="text-sm font-medium text-neutral-900">{attendee.name}</p>
-									<p class="text-xs text-neutral-500">
+									<p class="text-sm font-medium text-neutral-900 break-words">{attendee.name}</p>
+									<p class="text-xs text-neutral-500 break-words">
 										{attendee.email || attendee.phone || 'No contact info'}
 									</p>
 								</div>
-								<div class="flex items-center gap-3 ml-4">
+								<div class="flex flex-wrap items-center gap-3 sm:ml-4">
 									{#if attendee.dietaryNotes}
 										<span class="text-xs text-neutral-500" title="Dietary notes">{attendee.dietaryNotes}</span>
 									{/if}
@@ -876,7 +946,7 @@
 							<svg class="h-4 w-4 text-neutral-400 cursor-help" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
 								<circle cx="12" cy="12" r="10" /><path d="M12 16v-4m0-4h.01" />
 							</svg>
-							<span class="invisible group-hover:visible absolute left-6 top-0 z-10 w-64 rounded-lg bg-neutral-800 px-3 py-2 text-xs text-white shadow-lg">
+							<span class="invisible group-hover:visible absolute left-6 top-0 z-10 w-48 sm:w-64 rounded-lg bg-neutral-800 px-3 py-2 text-xs text-white shadow-lg">
 								Co-hosts can edit event details, manage guests, and send messages. Only the event owner can delete the event or manage co-hosts.
 							</span>
 						</span>
@@ -1003,6 +1073,8 @@
 	{/if}
 
 	{#if event}
+		<AddGuestsModal bind:open={showAddGuestsModal} eventId={event.id} onadded={refreshGuests} />
+
 		<Modal bind:open={showCancelModal} title="Cancel Event">
 			<p class="text-sm text-neutral-600">
 				Are you sure you want to cancel <strong>{event.title}</strong>? Attendees will no longer be able to RSVP.

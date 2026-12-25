@@ -19,7 +19,7 @@ import (
 	"github.com/yannkr/openrsvp/internal/testutil"
 )
 
-func setupRSVP(t *testing.T) (*Service, *event.Service, *auth.Store) {
+func setupRSVP(t testing.TB) (*Service, *event.Service, *auth.Store) {
 	t.Helper()
 	db := testutil.NewTestDB(t)
 	cfg := testutil.TestConfig()
@@ -36,7 +36,7 @@ func setupRSVP(t *testing.T) (*Service, *event.Service, *auth.Store) {
 	return svc, eventSvc, authStore
 }
 
-func createPublishedEvent(t *testing.T, eventSvc *event.Service, orgID string) *event.Event {
+func createPublishedEvent(t testing.TB, eventSvc *event.Service, orgID string) *event.Event {
 	t.Helper()
 	ctx := context.Background()
 	ev, err := eventSvc.Create(ctx, orgID, event.CreateEventRequest{

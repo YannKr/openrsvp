@@ -11,6 +11,7 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 - 💬 **Messaging** — Two-way communication between organizers and attendees
 - ⏰ **Scheduled Reminders** — Automatic event reminders to guests
 - 📝 **Guestbook** — Attendees can leave comments on event pages, delete their own, with organizer moderation
+- ✍️ **Add Guests** — Enter one or a few guests by hand, or paste a list of names and addresses
 - 📥 **CSV Import** — Bulk import guest lists from CSV files with validation and duplicate detection
 - 🔗 **Webhooks** — Real-time HTTP callbacks for RSVP and event lifecycle events with HMAC signing
 - 📊 **Email Tracking** — Delivery status, open tracking, bounce/complaint handling, and per-event email statistics
@@ -321,7 +322,7 @@ All API endpoints are under `/api/v1`. The server also provides:
 |--------|------|-------------|
 | GET | `/api/v1/rsvp/import/template` | Download CSV template |
 | POST | `/api/v1/rsvp/event/:eventId/import/preview` | Preview CSV upload |
-| POST | `/api/v1/rsvp/event/:eventId/import` | Execute confirmed import |
+| POST | `/api/v1/rsvp/event/:eventId/import` | Execute confirmed import, or add guests by hand with `"source": "manual"` |
 
 ### 🔑 Instance Admin
 

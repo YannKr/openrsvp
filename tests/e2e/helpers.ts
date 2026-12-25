@@ -1,4 +1,5 @@
 import { execSync } from 'child_process';
+import { readFileSync } from 'fs';
 import type { Page } from '@playwright/test';
 
 const BASE = 'http://localhost:8091';
@@ -6,7 +7,7 @@ const BASE = 'http://localhost:8091';
 // Cache sessions to avoid hitting rate limits.
 const sessionCache = new Map<string, string>();
 
-/** Request a magic link and extract the token from Docker logs. */
+/** Request a magic link and extract the token from the server log. */
 export async function getAuthToken(email: string): Promise<string> {
 	const res = await fetch(`${BASE}/api/v1/auth/magic-link`, {
 		method: 'POST',
@@ -17,10 +18,13 @@ export async function getAuthToken(email: string): Promise<string> {
 
 	await new Promise((r) => setTimeout(r, 500));
 
-	const logs = execSync(
-		'docker compose logs --tail=50 openrsvp 2>&1',
-		{ cwd: '/Users/ypk/git/openrsvp', encoding: 'utf-8' }
-	);
+	// Set E2E_SERVER_LOG to the log file of a server that runs without Docker.
+	const logs = process.env.E2E_SERVER_LOG
+		? readFileSync(process.env.E2E_SERVER_LOG, 'utf-8')
+		: execSync('docker compose logs --tail=50 openrsvp 2>&1', {
+				cwd: '/Users/ypk/git/openrsvp',
+				encoding: 'utf-8'
+			});
 
 	const lines = logs.split('\n');
 	for (const line of lines.reverse()) {

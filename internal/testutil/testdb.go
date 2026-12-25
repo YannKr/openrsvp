@@ -49,7 +49,7 @@ func (t *testDB) BeginTx(ctx context.Context, opts *sql.TxOptions) (database.Tx,
 // environment variable is set it instead opens a PostgreSQL database through
 // the production database.New constructor (exercising the real postgresDB and
 // its placeholder rewriter), isolating each test in its own unique schema.
-func NewTestDB(t *testing.T) database.DB {
+func NewTestDB(t testing.TB) database.DB {
 	t.Helper()
 
 	db := NewEmptyTestDB(t)
@@ -94,7 +94,7 @@ func NewEmptyTestDB(t *testing.T) database.DB {
 //     schema_migrations table) inside the test's schema.
 //   - On cleanup, DROP SCHEMA ... CASCADE via the bootstrap connection and
 //     close both handles.
-func newPostgresTestDB(t *testing.T, baseURL string) database.DB {
+func newPostgresTestDB(t testing.TB, baseURL string) database.DB {
 	t.Helper()
 
 	schema := "test_" + strings.ReplaceAll(uuid.Must(uuid.NewV7()).String(), "-", "")
