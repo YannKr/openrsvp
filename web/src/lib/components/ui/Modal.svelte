@@ -16,6 +16,13 @@
 		}
 	}
 
+	/** The dialog takes the focus, so that Escape and Tab work, and gives it back. */
+	function focused(node: HTMLElement) {
+		const before = document.activeElement as HTMLElement | null;
+		node.focus();
+		return { destroy: () => before?.isConnected && before.focus() };
+	}
+
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
 			open = false;
@@ -26,10 +33,12 @@
 {#if open}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
-		class="fixed inset-0 z-50 flex items-center justify-center p-4"
+		class="fixed inset-0 z-50 flex items-center justify-center p-4 focus:outline-none"
 		role="dialog"
 		aria-modal="true"
+		aria-label={title || undefined}
 		tabindex="-1"
+		use:focused
 		onkeydown={handleKeydown}
 	>
 		<!-- Backdrop -->

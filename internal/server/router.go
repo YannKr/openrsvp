@@ -123,6 +123,7 @@ func (s *Server) routes() *chi.Mux {
 		})
 
 		api.Mount("/invite", s.inviteHandler.Routes())
+		api.Mount("/seating", s.seatingHandler.Routes())
 
 		// Serve uploaded files (public, for shared invite pages).
 		uploadsPrefix := "/uploads/"

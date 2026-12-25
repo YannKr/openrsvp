@@ -43,6 +43,7 @@ extract_routes() {
   extract_routes question  /events/:p/questions
   extract_routes rsvp      /rsvp
   extract_routes invite    /invite
+  extract_routes seating   /seating
   extract_routes message   /messages
   extract_routes scheduler /reminders
   extract_routes feedback     /feedback

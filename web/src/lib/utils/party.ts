@@ -72,10 +72,29 @@ export function partyLabel(adults: number, children: number): string {
 	return `${adults} ${adults === 1 ? 'adult' : 'adults'}, ${children} ${children === 1 ? 'child' : 'children'}`;
 }
 
+/** The answers of one person as text, for example "Meal: Fish · Song: Waterloo". */
+export function answersText(questions: EventQuestion[], answers: Record<string, string> = {}): string {
+	return questions
+		.map((q) => {
+			let answer = answers[q.id] ?? '';
+			if (q.type === 'checkbox' && answer) {
+				try {
+					answer = (JSON.parse(answer) as string[]).join(', ');
+				} catch {
+					// An answer from before the question had options.
+				}
+			}
+			return answer && `${q.label}: ${answer}`;
+		})
+		.filter(Boolean)
+		.join(' · ');
+}
+
 /** Everybody in a party with the name to show, for lists. */
 export function partyNames(attendee: Attendee): PartyMember[] {
 	return partyMembers(attendee).map((m, i) => ({
 		...m,
+		answers: i === 0 ? { ...attendee.answers } : m.answers,
 		name: m.name || (i === 0 ? attendee.name : `Guest of ${attendee.name}`),
 		dietaryNotes: i === 0 ? attendee.dietaryNotes : m.dietaryNotes
 	}));

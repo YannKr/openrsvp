@@ -345,6 +345,7 @@ func (s *Store) ExportOrganizerData(ctx context.Context, organizerID string) (*E
 			"SELECT * FROM messages WHERE event_id IN " + in:                                                              &doc.Messages,
 			"SELECT * FROM webhooks WHERE event_id IN " + in:                                                              &doc.Webhooks,
 			"SELECT * FROM reminders WHERE event_id IN " + in:                                                             &doc.Reminders,
+			"SELECT * FROM seating_plans WHERE event_id IN " + in:                                                         &doc.SeatingPlans,
 			"SELECT * FROM invite_cards WHERE event_id IN " + in:                                                          &doc.InviteCards,
 			"SELECT * FROM notification_log WHERE event_id IN " + in:                                                      &doc.NotificationLog,
 		}
@@ -398,6 +399,8 @@ func (s *Store) DeleteOrganizerCascade(ctx context.Context, organizerID string) 
 		{"DELETE FROM webhooks WHERE event_id IN " + ev, []any{organizerID}},
 		// event_questions -> events
 		{"DELETE FROM event_questions WHERE event_id IN " + ev, []any{organizerID}},
+		// seating_plans -> events
+		{"DELETE FROM seating_plans WHERE event_id IN " + ev, []any{organizerID}},
 		// invite_cards -> events
 		{"DELETE FROM invite_cards WHERE event_id IN " + ev, []any{organizerID}},
 		// attendees -> events
