@@ -1,0 +1,96 @@
+name: openrsvp
+services:
+  openrsvp:
+    image: ghcr.io/yannkr/openrsvp:1.8.7
+    container_name: openrsvp
+    # CasaOS creates the data folder as root. Give it to the user of the image,
+    # then run OpenRSVP as that user.
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - chown -Rh openrsvp:openrsvp /data; exec su -s /bin/sh openrsvp -c 'exec openrsvp'
+    restart: unless-stopped
+    environment:
+      ENV: production
+      ALLOW_HTTP: "true"
+      SESSION_EXPIRY: 8760h
+      BASE_URL: ""
+      SMTP_HOST: ""
+      SMTP_PORT: "587"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: ""
+    ports:
+      - target: 8080
+        published: "8825"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /DATA/AppData/$AppID/data
+        target: /data
+    x-casaos:
+      envs:
+        - container: BASE_URL
+          description:
+            en_US: The address your guests open, such as http://192.168.1.10:8825 or https://rsvp.example.com
+        - container: SMTP_HOST
+          description:
+            en_US: SMTP server of your email provider, such as smtp.example.com
+        - container: SMTP_PORT
+          description:
+            en_US: SMTP port, usually 587 or 465
+        - container: SMTP_USERNAME
+          description:
+            en_US: SMTP username, often your email address
+        - container: SMTP_PASSWORD
+          description:
+            en_US: SMTP password. Gmail, iCloud and others need an app password
+        - container: SMTP_FROM
+          description:
+            en_US: Sender address, such as party@example.com
+      ports:
+        - container: "8080"
+          description:
+            en_US: Web page
+      volumes:
+        - container: /data
+          description:
+            en_US: Database and pictures
+x-casaos:
+  id: io.github.yannkr.openrsvp
+  main: openrsvp
+  index: /
+  port_map: "8825"
+  scheme: http
+  architectures:
+    - amd64
+    - arm64
+  category: Social
+  author: YannKr
+  developer: YannKr
+  icon: https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@main/Apps/OpenRSVP/icon.svg
+  title:
+    en_US: OpenRSVP
+  tagline:
+    en_US: Invitations and RSVPs without ads
+  description:
+    en_US: |
+      OpenRSVP is a private alternative to Evite. Design an invitation, share the link, and see who is coming. Guests answer with one click and need no account.
+
+      **Key Features:**
+      - Invitation designs with your own colors, texts and pictures
+      - Dietary needs, plus-ones, your own questions, a waitlist and a guestbook
+      - Reminders and messages to your guests by email
+      - Guest data is deleted automatically after the event
+  tips:
+    before_install:
+      en_US: |
+        **First sign-in:** OpenRSVP asks for a setup code. It is in the log of the app: open the menu of OpenRSVP, then Settings, then the terminal and logs button, then Logs. The code works once, for an hour. After that, the log shows a new one.
+
+        **Email:** to email invitations and sign-in links, fill in the SMTP settings of your email provider in the settings of the app. Without email you stay signed in only in the browser that you used first.
+  version: "1.8.7"
+  website: https://github.com/YannKr/openrsvp
+  repo: https://github.com/YannKr/openrsvp
+  support: https://github.com/YannKr/openrsvp/issues
+  docs: https://github.com/YannKr/openrsvp#readme

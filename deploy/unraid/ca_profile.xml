@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>I make OpenRSVP, a private alternative to Evite.</Profile>
+  <Icon>https://raw.githubusercontent.com/YannKr/openrsvp/main/deploy/icon.png</Icon>
+  <WebPage>https://github.com/YannKr/openrsvp</WebPage>
+</CommunityApplications>

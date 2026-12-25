@@ -1,0 +1,19 @@
+images:
+  image:
+    repository: ghcr.io/yannkr/openrsvp
+    tag: 1.8.7
+  container_utils_image:
+    repository: ghcr.io/truenas/containers/container-utils
+    tag: "1.1.2@sha256:6ddfdc314af9d18cfacb836ad266ef0ed91fecaa3686b20be72e464972860c08"
+consts:
+  openrsvp_container_name: openrsvp
+  perms_container_name: permissions
+  data_path: /data
+  notes_body: |
+    ## First sign-in
+
+    OpenRSVP asks for a setup code. It is in the log of the container [openrsvp]:
+    in Workloads, choose View Logs. The code works once, for an hour. After that, the log shows a new one.
+
+    Without email you stay signed in only in the browser that you used first.
+    To sign in again, open the Shell of the container and run: openrsvp signin-link you@example.com

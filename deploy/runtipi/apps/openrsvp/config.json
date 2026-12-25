@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schemas.runtipi.io/app-info.json",
+  "name": "OpenRSVP",
+  "id": "openrsvp",
+  "available": true,
+  "exposable": true,
+  "dynamic_config": true,
+  "port": 8825,
+  "tipi_version": 1,
+  "version": "1.8.7",
+  "categories": ["social"],
+  "description": "Design an invitation, share the link, and see who is coming. Guests answer with one click and need no account. No ads, no tracking.",
+  "short_desc": "Invitations and RSVPs without ads",
+  "author": "YannKr",
+  "source": "https://github.com/YannKr/openrsvp",
+  "website": "https://github.com/YannKr/openrsvp",
+  "form_fields": [
+    {
+      "type": "text",
+      "label": "SMTP server",
+      "hint": "Your email provider's server, such as smtp.example.com. OpenRSVP needs it to email invitations and sign-in links. You can fill in the email settings later.",
+      "required": false,
+      "env_variable": "OPENRSVP_SMTP_HOST"
+    },
+    {
+      "type": "number",
+      "label": "SMTP port",
+      "hint": "Usually 587 or 465",
+      "default": 587,
+      "required": false,
+      "env_variable": "OPENRSVP_SMTP_PORT"
+    },
+    {
+      "type": "text",
+      "label": "SMTP username",
+      "required": false,
+      "env_variable": "OPENRSVP_SMTP_USERNAME"
+    },
+    {
+      "type": "password",
+      "label": "SMTP password",
+      "hint": "Gmail, iCloud and others need an app password",
+      "required": false,
+      "env_variable": "OPENRSVP_SMTP_PASSWORD"
+    },
+    {
+      "type": "text",
+      "label": "Sender address",
+      "hint": "Such as party@example.com",
+      "required": false,
+      "env_variable": "OPENRSVP_SMTP_FROM"
+    }
+  ],
+  "supported_architectures": ["arm64", "amd64"],
+  "min_tipi_version": "4.5.0"
+}

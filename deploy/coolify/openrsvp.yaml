@@ -1,0 +1,28 @@
+# documentation: https://github.com/YannKr/openrsvp#readme
+# slogan: Invitations and RSVPs without ads
+# category: productivity
+# tags: invitations,rsvp,events,party,evite
+# logo: svgs/openrsvp.svg
+# port: 8080
+
+services:
+  openrsvp:
+    image: ghcr.io/yannkr/openrsvp:1.8.7
+    environment:
+      - SERVICE_URL_OPENRSVP_8080
+      - ENV=production
+      - BASE_URL=${SERVICE_URL_OPENRSVP}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - SMTP_FROM=${SMTP_FROM}
+    volumes:
+      - openrsvp-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 20s
+      retries: 10
+volumes:
+  openrsvp-data:
