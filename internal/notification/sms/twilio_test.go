@@ -157,3 +157,31 @@ func TestTwilioProvider_SendBatch(t *testing.T) {
 		t.Fatalf("got %d/%d", len(results), len(errs))
 	}
 }
+
+func TestTwilioProvider_Send_PermanentErrors(t *testing.T) {
+	cases := []struct {
+		status    int
+		body      string
+		permanent bool
+	}{
+		{400, `{"code":21211,"message":"invalid To"}`, true},
+		{400, `{"code":21610,"message":"unsubscribed"}`, true},
+		{400, `{"code":21212,"message":"invalid From"}`, false},
+		{401, `{"code":20003,"message":"authenticate"}`, false},
+		{429, `{"code":20429,"message":"too many requests"}`, false},
+		{503, `not json`, false},
+	}
+	for _, tc := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		p := NewTwilioProvider("AC", "tok", "+1")
+		p.baseURL = srv.URL
+		_, err := p.Send(context.Background(), &notification.Message{To: "+1", Body: "x"})
+		srv.Close()
+		if err == nil || notification.IsPermanent(err) != tc.permanent {
+			t.Errorf("%s: err = %v, want permanent = %v", tc.body, err, tc.permanent)
+		}
+	}
+}

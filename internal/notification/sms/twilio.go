@@ -74,7 +74,17 @@ func (p *TwilioProvider) Send(ctx context.Context, msg *notification.Message) (*
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, fmt.Errorf("twilio api error (status %d): %s", resp.StatusCode, string(respBody))
+		err := fmt.Errorf("twilio api error (status %d): %s", resp.StatusCode, string(respBody))
+		var apiErr struct {
+			Code int `json:"code"`
+		}
+		_ = json.Unmarshal(respBody, &apiErr)
+		switch apiErr.Code {
+		case 21211, 21214, 21604, 21610, 21612, 21614, // recipient invalid, unreachable or opted out
+			21602, 21617: // body empty or too long
+			return nil, &notification.PermanentError{Err: err}
+		}
+		return nil, err
 	}
 
 	// Parse response to get message SID.

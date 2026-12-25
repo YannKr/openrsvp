@@ -77,6 +77,23 @@ func TestVonageProvider_Send_MessageLevelError(t *testing.T) {
 	}
 }
 
+func TestVonageProvider_Send_PermanentErrors(t *testing.T) {
+	status := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"messages":[{"status":"` + status + `"}]}`))
+	}))
+	defer srv.Close()
+	p := NewVonageProvider("k", "s", "F")
+	p.baseURL = srv.URL
+	for code, permanent := range map[string]bool{"1": false, "4": false, "5": false, "6": true, "7": true, "9": false} {
+		status = code
+		_, err := p.Send(context.Background(), &notification.Message{To: "1", Body: "x"})
+		if err == nil || notification.IsPermanent(err) != permanent {
+			t.Errorf("status %s: err = %v, want permanent = %v", code, err, permanent)
+		}
+	}
+}
+
 func TestVonageProvider_Send_HTTPError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
