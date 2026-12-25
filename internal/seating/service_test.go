@@ -72,6 +72,7 @@ func TestPlannerStopsWhenNobodyWaits(t *testing.T) {
 	// The same over the network. Only the client's leaving ends this effort.
 	s.much = &effort{rounds: 1 << 40, steps: 1 << 40}
 	s.limit = time.Hour
+	s.wait = 200 * time.Millisecond
 	handler := NewHandler(s, func(next http.Handler) http.Handler { return next }, func(context.Context) (string, bool) { return "o", true },
 		func(context.Context, string, string) error { return nil }, zerolog.Nop())
 	server := httptest.NewServer(handler.Routes())
@@ -92,7 +93,6 @@ func TestPlannerStopsWhenNobodyWaits(t *testing.T) {
 	require.Eventually(t, func() bool { return len(s.planning) == 1 }, time.Minute, time.Millisecond)
 
 	// Meanwhile a second host of the event is told to come back.
-	s.wait = time.Millisecond
 	busy, err := post(context.Background())
 	require.NoError(t, err)
 	defer func() { _ = busy.Body.Close() }()
@@ -104,6 +104,7 @@ func TestPlannerStopsWhenNobodyWaits(t *testing.T) {
 	require.Eventually(t, func() bool { return len(s.planning) == 0 }, time.Minute, time.Millisecond, "it plans on for nobody")
 
 	// Its own limit is no error: the best plan until then is the answer.
+	s, plan = room()
 	s.limit = time.Nanosecond
 	suggestion, err := s.Suggest(context.Background(), "e1", plan, false)
 	require.NoError(t, err)

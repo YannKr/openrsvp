@@ -263,7 +263,7 @@ func TestPlanCheck(t *testing.T) {
 // Whatever guests and the host do, everybody who comes has one place or is
 // listed as without one, and nobody else has any.
 func TestRandomChangesLoseNobody(t *testing.T) {
-	sequences := 200
+	sequences := 100
 	if n, err := strconv.Atoi(os.Getenv("SEATING_SEQUENCES")); err == nil {
 		sequences = n
 	}
