@@ -18,14 +18,17 @@ import "net/http"
 //     Isolates the SPA browsing context from cross-origin window handles,
 //     blocking Spectre-class side-channel attacks.
 //   - Strict-Transport-Security (HSTS) — only when the request arrived
-//     over HTTPS, so we don't inadvertently lock out local development.
+//     over HTTPS, so we don't inadvertently lock out local development. Not
+//     for a host where allowHTTP is true: the header covers every port of the
+//     host, so on a home server it would also break the other apps that have
+//     no HTTPS.
 //
 // A Content-Security-Policy is intentionally NOT set here: the SPA shell
 // requires inline-style and inline-script during hydration. Adding a CSP
 // global would break the app and is best done with a per-response policy.
 // The /api/v1/uploads/* route already sets the strict `default-src 'none'`
 // CSP it needs.
-func SecurityHeadersMiddleware() func(http.Handler) http.Handler {
+func SecurityHeadersMiddleware(allowHTTP func(host string) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
@@ -33,7 +36,7 @@ func SecurityHeadersMiddleware() func(http.Handler) http.Handler {
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			h.Set("Cross-Origin-Opener-Policy", "same-origin")
-			if isSecureRequest(r) {
+			if IsSecureRequest(r) && !allowHTTP(r.Host) {
 				h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 			}
 			next.ServeHTTP(w, r)

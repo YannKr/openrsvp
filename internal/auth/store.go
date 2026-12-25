@@ -68,10 +68,15 @@ func (s *Store) CreateOrganizer(ctx context.Context, email string) (*Organizer, 
 	id := uuid.Must(uuid.NewV7()).String()
 	now := time.Now().UTC().Format(time.RFC3339)
 
-	_, err := s.db.ExecContext(ctx,
-		"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-		id, email, "", now, now,
-	)
+	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+			id, email, "", now, now,
+		); err != nil {
+			return err
+		}
+		return markNewAccount(ctx, tx, id)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create organizer: %w", err)
 	}

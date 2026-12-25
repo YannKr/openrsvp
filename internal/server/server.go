@@ -52,6 +52,8 @@ type Server struct {
 	webhookHandler        *webhook.Handler
 	notifHandler          *notification.Handler
 	notifService          *notification.Service
+	authService           *auth.Service
+	setupErr              error                       // stops Start
 	checkEmail            func(context.Context) error // nil without an email provider
 	statsHandler          *stats.Handler
 	suppressionHandler    *suppression.Handler
@@ -298,7 +300,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	if cfg.InsecureBaseURL() {
 		logger.Error().Str("base_url", cfg.BaseURL).Msg("nobody can stay signed in: BASE_URL starts with http://, and with ENV=production browsers keep the sign-in only over https://. " +
 			"Put the site behind a proxy with TLS and set BASE_URL to its https:// address. " +
-			"For a test on your own network, ENV=development works without TLS, but writes sign-in links to the log")
+			"On your own network, ALLOW_HTTP=true lets people sign in without TLS")
 	}
 
 	// Wire email sending into RSVP service (for RSVP lookup magic links).
@@ -631,6 +633,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			"/api/v1/rsvp/public/",
 			"/api/v1/auth/magic-link",
 			"/api/v1/auth/verify",
+			"/api/v1/auth/setup",
 			"/api/v1/comments/public/",
 			"/api/v1/feedback/public",         // unauthenticated guest bug reports
 			"/api/v1/unsubscribe",             // token-based email opt-out (no session)
@@ -1034,9 +1037,13 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	// The stored setting is loaded into cfg above. From here the auth service
 	// holds the value in effect, and a wizard save changes it.
 	authService.SetAllowSignups(cfg.AllowSignups)
+	instanceConfigHandler.SetBaseURL(cfg.BaseURL)
 	instanceConfigHandler.SetAllowSignupsHooks(authService.AllowSignups, authService.SetAllowSignups)
-	if !cfg.AllowSignups && len(cfg.AdminEmails) == 0 {
-		logger.Warn().Msg("ALLOW_SIGNUPS is false and ADMIN_EMAILS is empty: only existing organizers can sign in, and a new instance has none")
+	// Start returns an error from here, because a server that does not know its
+	// owner must not run.
+	waitsForOwner, setupErr := authService.LoadSetup(context.Background())
+	if !cfg.AllowSignups && len(cfg.AdminEmails) == 0 && !waitsForOwner {
+		logger.Warn().Msg("ALLOW_SIGNUPS is false and ADMIN_EMAILS is empty: only existing organizers can sign in")
 	}
 
 	// A missing provider is in the log already.
@@ -1062,6 +1069,8 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		webhookHandler:        webhookHandler,
 		notifHandler:          notifHandler,
 		notifService:          notifService,
+		authService:           authService,
+		setupErr:              setupErr,
 		checkEmail:            startupCheck,
 		statsHandler:          statsHandler,
 		suppressionHandler:    suppressionHandler,
@@ -1090,6 +1099,10 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 // Start begins listening and blocks until the provided context is cancelled.
 // It performs a graceful shutdown when the context is done.
 func (s *Server) Start(ctx context.Context) error {
+	if s.setupErr != nil {
+		return s.setupErr
+	}
+
 	// Start sending queued messages, including any left from the last run.
 	s.notifService.Start()
 
@@ -1099,6 +1112,9 @@ func (s *Server) Start(ctx context.Context) error {
 
 	// Start background scheduler.
 	s.scheduler.Start(ctx)
+
+	// Show the setup code of a new instance in the log.
+	s.authService.SetupOpen(ctx)
 
 	errCh := make(chan error, 1)
 

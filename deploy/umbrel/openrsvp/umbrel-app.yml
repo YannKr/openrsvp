@@ -1,0 +1,74 @@
+manifestVersion: 1
+id: openrsvp
+storage:
+  dataRoot: data
+environment:
+  - name: BASE_URL
+    services:
+      - web
+    note: >-
+      The address your guests open, such as https://rsvp.example.com. Links in emails start with it. Leave it empty if guests are on your home network.
+  - name: SMTP_HOST
+    services:
+      - web
+    note: >-
+      Your email provider's SMTP server, such as smtp.example.com. OpenRSVP needs it to email invitations and sign-in links.
+  - name: SMTP_PORT
+    services:
+      - web
+    default: "587"
+    note: >-
+      SMTP server port, usually 587 or 465.
+  - name: SMTP_USERNAME
+    services:
+      - web
+    note: >-
+      The username for the SMTP server, often your email address.
+  - name: SMTP_PASSWORD
+    services:
+      - web
+    note: >-
+      The password for the SMTP server. Gmail, iCloud and others need a separate app password.
+  - name: SMTP_FROM
+    services:
+      - web
+    note: >-
+      Sender address, such as party@example.com. Use an address your SMTP provider lets you send from.
+category: social
+name: OpenRSVP
+version: "1.10.0"
+tagline: Invitations and RSVPs without ads
+description: >-
+  **First sign-in:** umbrelOS shows a password for this app. Copy it, open OpenRSVP and paste it as the setup code, together with your email address. It works once.
+
+
+  OpenRSVP is a private alternative to Evite. Design an invitation, share the link, and see who is coming. Guests answer with one click and need no account.
+
+
+  - Invitation designs for birthdays, garden parties and more, with your own colors, texts and pictures
+
+  - Dietary needs, plus-ones, your own questions, a waitlist and a guestbook
+
+  - Reminders and messages to your guests by email
+
+  - Guest data is deleted automatically after the event
+
+
+  **Email:** to email invitations and sign-in links, right-click OpenRSVP on the umbrelOS home screen, open Settings and fill in the SMTP settings of your email provider. This needs umbrelOS 2.0. Without email you can still share invitation links yourself, but you stay signed in only in the browser that you used first.
+
+
+  **Guests outside your home:** the invitation page must be reachable for them, for example through a Cloudflare Tunnel. Then set BASE_URL to that address. The invitation pages do not ask for the Umbrel password, because your guests do not have it. Everything else needs an OpenRSVP account.
+releaseNotes: ""
+developer: YannKr
+website: https://github.com/YannKr/openrsvp
+dependencies: []
+repo: https://github.com/YannKr/openrsvp
+support: https://github.com/YannKr/openrsvp/issues
+port: 4825
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+deterministicPassword: true
+submitter: YannKr
+submission: https://github.com/getumbrel/umbrel-apps/pull/REPLACE_WITH_PULL_REQUEST_NUMBER

@@ -10,8 +10,11 @@ export interface Toast {
 function createToastStore() {
 	const { subscribe, update } = writable<Toast[]>([]);
 
+	// Not crypto.randomUUID, which browsers offer only over https://.
+	let lastId = 0;
+
 	function add(type: Toast['type'], message: string, duration = 5000) {
-		const id = crypto.randomUUID();
+		const id = String(++lastId);
 		update((toasts) => [...toasts, { id, type, message, duration }]);
 		if (duration > 0) {
 			setTimeout(() => remove(id), duration);
