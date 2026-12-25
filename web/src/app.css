@@ -233,3 +233,88 @@ body {
   outline: none;
   box-shadow: 0 0 0 3px var(--color-primary-light);
 }
+
+/* ===== Guest pages (/i, /r, /unsubscribe) =====
+   Guests read these on any phone, in any light, so every text reaches WCAG AA
+   (4.5:1). The brand rose and the pale greys above do not, so these pages use
+   slightly stronger shades of the same colours. */
+.guest-page {
+  background: linear-gradient(135deg, var(--color-neutral-50) 0%, var(--color-primary-lighter) 50%, var(--color-primary-light) 100%);
+}
+
+:root:not([data-theme="dark"]) .guest-page {
+  --color-primary: #C02C4B;
+  --color-primary-hover: #9F1F3A;
+  --color-success: #166534;
+  --color-warning: #92400E;
+  --color-error: #B91C1C;
+  --color-info: #1D4ED8;
+  --color-neutral-400: #706964;
+  --color-neutral-500: #706964;
+  --option-border: #8C857F;
+}
+
+[data-theme="dark"] .guest-page {
+  --color-primary-hover: #F58BA0;
+  --color-neutral-400: #A8A29E;
+  --option-border: #78716C;
+}
+
+/* The dark theme's light rose suits text, but not a button with white text. */
+[data-theme="dark"] .guest-page button.bg-primary {
+  background-color: #C02C4B;
+}
+[data-theme="dark"] .guest-page button.bg-primary:hover {
+  background-color: #A82540;
+}
+
+/* Attending, Maybe, Can't make it */
+.rsvp-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem 0.5rem;
+  border-radius: 10px;
+  border: 2px solid var(--option-border);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  color: var(--color-neutral-600);
+  text-align: center;
+}
+.rsvp-option:hover {
+  border-color: var(--color-neutral-500);
+  background-color: var(--color-neutral-50);
+}
+/* The radio button itself is hidden, so its label shows the focus. */
+.rsvp-option:has(:focus-visible) {
+  outline: 2px solid var(--color-neutral-900);
+  outline-offset: 2px;
+}
+.rsvp-option-attending,
+.rsvp-option-attending:hover {
+  border-color: var(--color-success);
+  background-color: var(--color-success-light);
+  color: var(--color-success);
+}
+.rsvp-option-maybe,
+.rsvp-option-maybe:hover {
+  border-color: var(--color-warning);
+  background-color: var(--color-warning-light);
+  color: var(--color-warning);
+}
+.rsvp-option-declined,
+.rsvp-option-declined:hover {
+  border-color: var(--color-error);
+  background-color: var(--color-error-light);
+  color: var(--color-error);
+}
+/* Dashed instead of faded: a guest should still be able to read what is full. */
+.rsvp-option-disabled,
+.rsvp-option-disabled:hover {
+  border-color: var(--option-border);
+  border-style: dashed;
+  background-color: var(--color-neutral-100);
+  color: var(--color-neutral-500);
+  cursor: not-allowed;
+}

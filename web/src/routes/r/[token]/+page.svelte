@@ -277,7 +277,7 @@
 	<title>Manage Your RSVP{eventData ? ` — ${eventData.title}` : ''} — OpenRSVP</title>
 </svelte:head>
 
-<div class="min-h-screen px-4 py-8 sm:py-12" style="background: linear-gradient(135deg, var(--color-neutral-50) 0%, var(--color-primary-lighter) 50%, var(--color-primary-light) 100%);">
+<div class="guest-page min-h-screen px-4 py-8 sm:py-12">
 	<div class="max-w-lg mx-auto">
 		{#if loading}
 			<div class="flex items-center justify-center min-h-[60vh]">
@@ -346,7 +346,7 @@
 							You're on the waitlist
 						{/if}
 					</p>
-					<p class="text-xs text-info/80 mt-1">We'll email you if a spot opens up.</p>
+					<p class="text-xs text-info mt-1">We'll email you if a spot opens up.</p>
 					<button
 						type="button"
 						onclick={leaveWaitlist}
@@ -735,49 +735,3 @@
 		{/if}
 	</div>
 </div>
-
-<style>
-	.rsvp-option {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		padding: 0.75rem 0.5rem;
-		border-radius: 10px;
-		border: 2px solid #E7E5E4;
-		cursor: pointer;
-		transition: all 0.15s ease;
-		color: #78716C;
-		text-align: center;
-	}
-	.rsvp-option:hover {
-		border-color: #D6D3D1;
-		background-color: #FAFAF9;
-	}
-	.rsvp-option-selected {
-		border-width: 2px;
-	}
-	.rsvp-option-attending {
-		border-color: #22c55e;
-		background-color: #f0fdf4;
-		color: #16a34a;
-	}
-	.rsvp-option-maybe {
-		border-color: #f59e0b;
-		background-color: #fffbeb;
-		color: #d97706;
-	}
-	.rsvp-option-declined {
-		border-color: #ef4444;
-		background-color: #fef2f2;
-		color: #dc2626;
-	}
-	.rsvp-option-disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-	.rsvp-option-disabled:hover {
-		border-color: #E7E5E4;
-		background-color: transparent;
-	}
-</style>

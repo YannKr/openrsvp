@@ -29,21 +29,36 @@ const invite = {
 	customData: '{}'
 };
 
-/** Opens a guest page with a made-up event instead of a backend. */
-export async function openGuestPage(
-	page: Page,
-	path: '/i/tok' | '/r/tok',
-	theme: Theme,
-	over: { event?: Partial<typeof event>; invite?: Partial<typeof invite>; photo?: string } = {}
-) {
+export async function setTheme(page: Page, theme: Theme) {
 	await page.addInitScript((t) => {
 		localStorage.setItem('theme', t);
 		// The card scatters its dots at random: the same way in every run.
 		let seed = 1;
 		Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 	}, theme);
+}
+
+/** Opens a guest page with a made-up event instead of a backend. */
+export async function openGuestPage(
+	page: Page,
+	path: '/i/tok' | '/r/tok',
+	theme: Theme,
+	over: {
+		event?: Partial<typeof event> & Record<string, unknown>;
+		invite?: Partial<typeof invite>;
+		attendee?: Record<string, unknown>;
+		// More fields of the answer, such as attendance.
+		data?: Record<string, unknown>;
+		// Answers of other addresses, by the end of the path.
+		answers?: Record<string, { status?: number; json: unknown }>;
+		photo?: string;
+	} = {}
+) {
+	await setTheme(page, theme);
 	await page.route('**/api/v1/**', (route) => {
 		const url = new URL(route.request().url());
+		const answer = Object.entries(over.answers ?? {}).find(([end]) => url.pathname.endsWith(end));
+		if (answer) return route.fulfill(answer[1]);
 		if (url.pathname.startsWith('/api/v1/uploads/')) {
 			return route.fulfill({ contentType: 'image/svg+xml', body: over.photo ?? '' });
 		}
@@ -53,8 +68,10 @@ export async function openGuestPage(
 					data: {
 						event: { ...event, ...over.event },
 						invite: { ...invite, ...over.invite },
-						attendee: { id: 'a1', name: 'Sam', email: 'sam@example.com', rsvpStatus: 'attending', plusOnes: 0 },
-						shareToken: 'tok'
+						attendee: { id: 'a1', name: 'Sam', email: 'sam@example.com', rsvpStatus: 'attending', plusOnes: 0, ...over.attendee },
+						shareToken: 'tok',
+						rsvpToken: 'guest',
+						...over.data
 					}
 				}
 			});
@@ -163,5 +180,95 @@ export async function measureCard(page: Page): Promise<Measured[]> {
 			});
 		},
 		[behind, ink, parts] as const
+	);
+}
+
+/**
+ * Measures every visible text of the page the way measureCard does, field
+ * contents and placeholders included. It leaves out the invitation card, which
+ * has its own test, and disabled buttons, which WCAG leaves out too. The
+ * attendance options are measured even when disabled.
+ */
+export async function measurePage(page: Page): Promise<Measured[]> {
+	// The whole page in one picture, with fixed boxes where they were measured.
+	const width = page.viewportSize()!.width;
+	await page.setViewportSize({ width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+	await page.addStyleTag({ content: '*, ::before, ::after { transition: none !important; animation: none !important; }' });
+
+	const parts = await page.evaluate(() => {
+		const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+		const rgba = (color: string) => {
+			ctx.clearRect(0, 0, 1, 1);
+			ctx.fillStyle = color;
+			ctx.fillRect(0, 0, 1, 1);
+			return [...ctx.getImageData(0, 0, 1, 1).data];
+		};
+		const found: { part: string; needed: number; color: number[]; rects: number[][] }[] = [];
+		const add = (el: Element, text: string, style: CSSStyleDeclaration, rects: DOMRect[]) => {
+			if (el.closest('.invite-card, .sr-only, [aria-hidden="true"], button:disabled')) return;
+			// A modal covers the rest of the page.
+			const modal = document.querySelector('[role="dialog"]');
+			if (modal && !modal.contains(el)) return;
+			const color = rgba(style.color);
+			for (let up: Element | null = el; up; up = up.parentElement) color[3] *= Number(getComputedStyle(up).opacity);
+			const size = parseFloat(style.fontSize);
+			const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+			found.push({ part: text.trim().slice(0, 40), needed: large ? 3 : 4.5, color, rects: rects.map((r) => [r.left, r.top, r.width, r.height]) });
+		};
+		const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			const el = node.parentElement!;
+			if (!node.textContent!.trim() || el.closest('script, style, textarea')) continue;
+			const range = document.createRange();
+			range.selectNodeContents(node);
+			add(el, node.textContent!, getComputedStyle(el), [...range.getClientRects()]);
+		}
+		for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
+			if (/radio|checkbox/.test(field.type)) continue;
+			const text = field.value || field.placeholder;
+			const box = field.getBoundingClientRect();
+			const inner = new DOMRect(box.x + 4, box.y + 4, box.width - 8, box.height - 8);
+			if (text) add(field, text, getComputedStyle(field, field.value ? null : '::placeholder'), [inner]);
+		}
+		return found;
+	});
+
+	const hidden = await page.addStyleTag({
+		content: '*, ::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; caret-color: transparent !important; }'
+	});
+	const behind = (await page.screenshot()).toString('base64');
+	await hidden.evaluate((el) => (el as HTMLElement).remove());
+
+	return page.evaluate(
+		async ([png, list]) => {
+			const img = new Image();
+			img.src = `data:image/png;base64,${png}`;
+			await img.decode();
+			const canvas = document.createElement('canvas');
+			canvas.width = img.width;
+			canvas.height = img.height;
+			const ctx = canvas.getContext('2d')!;
+			ctx.drawImage(img, 0, 0);
+			const bg = ctx.getImageData(0, 0, img.width, img.height);
+			const lum = (c: number[]) => {
+				const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+				return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+			};
+			return list.map(({ part, needed, color, rects }) => {
+				let ratio = 21;
+				const alpha = color[3] / 255;
+				for (const [left, top, w, h] of rects) {
+					for (let y = Math.ceil(top) + 1; y < Math.min(top + h - 2, bg.height); y += 2) {
+						for (let x = Math.max(Math.ceil(left) + 1, 0); x < Math.min(left + w - 2, bg.width); x += 2) {
+							const under = [...bg.data.subarray((y * bg.width + x) * 4, (y * bg.width + x) * 4 + 3)];
+							const [p, q] = [lum(under), lum(under.map((v, i) => v + (color[i] - v) * alpha))];
+							ratio = Math.min(ratio, (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05));
+						}
+					}
+				}
+				return { part, needed, ratio: Math.round(ratio * 100) / 100 };
+			});
+		},
+		[behind, parts] as const
 	);
 }
