@@ -33,6 +33,7 @@ Guests can name the people they bring
 The account export includes all answers
     GET /api/v1/auth/me/export: json.answers added
     GET /api/v1/auth/me/export: json.answers[] entries added
+    rows of attendee_answers: id changed
 
 The setup of a new instance is recorded
     rows of instance_config: *
