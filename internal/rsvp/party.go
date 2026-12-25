@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -30,8 +31,9 @@ type Person struct {
 
 // CheckPersonAnswersFunc checks the answers of several people and returns them
 // without those that do not belong to a question for each person. A nil map is
-// a person whose answers were not sent.
-type CheckPersonAnswersFunc func(ctx context.Context, eventID string, people []map[string]string) ([]map[string]string, error)
+// a person whose answers were not sent. Stored has what is known of each of them,
+// nil for somebody new, and required asks for the answers to required questions.
+type CheckPersonAnswersFunc func(ctx context.Context, eventID string, people, stored []map[string]string, required bool) ([]map[string]string, error)
 
 // SetCheckPersonAnswers registers the function that validates the answers of
 // the other people in a party.
@@ -76,7 +78,8 @@ func (a *Attendee) settleParty() {
 }
 
 // setChildren makes the given number of people children. When the people are
-// known, it changes as few as possible, those without a name first.
+// known, it changes as few as possible, those without a name first, and the
+// guest who replied only when nobody else is left.
 func (a *Attendee) setChildren(children int) {
 	a.Children = children
 	if len(a.People) > 0 {
@@ -86,14 +89,20 @@ func (a *Attendee) setChildren(children int) {
 
 func withChildren(people []Person, children int) []Person {
 	people = slices.Clone(people)
+	change := func(i int) {
+		missing := children - countChildren(people)
+		if missing != 0 && people[i].Child == (missing < 0) {
+			people[i].Child = !people[i].Child
+		}
+	}
 	for _, described := range []bool{false, true} {
-		for i := len(people) - 1; i >= 0; i-- {
-			missing := children - countChildren(people)
-			if missing != 0 && people[i].Child == (missing < 0) && people[i].described() == described {
-				people[i].Child = !people[i].Child
+		for i := len(people) - 1; i > 0; i-- {
+			if people[i].described() == described {
+				change(i)
 			}
 		}
 	}
+	change(0)
 	return people
 }
 
@@ -137,8 +146,9 @@ func (a *Attendee) Everyone() []Person {
 }
 
 // OthersLabel describes the people besides the first as text, for example
-// "Ben (vegan), Tom (child, no nuts)". It is empty when nobody is described.
-func (a *Attendee) OthersLabel() string {
+// "Ben (vegan, Meal: Pasta), Tom (child, no nuts)". It is empty when nobody is
+// described. It leaves out the answers when questions is nil.
+func (a *Attendee) OthersLabel(questions *ExportQuestionsData) string {
 	if !slices.ContainsFunc(a.People, Person.described) {
 		return ""
 	}
@@ -154,6 +164,25 @@ func (a *Attendee) OthersLabel() string {
 		}
 		if p.DietaryNotes != "" {
 			details = append(details, strings.Join(strings.Fields(p.DietaryNotes), " "))
+		}
+		if questions != nil {
+			for i, id := range questions.QuestionIDs {
+				answer := p.Answers[id]
+				if questions.Checkboxes[id] {
+					var selected []string
+					if json.Unmarshal([]byte(answer), &selected) == nil {
+						answer = strings.Join(selected, " and ")
+					}
+				}
+				if answer = strings.Join(strings.Fields(answer), " "); answer == "" {
+					continue
+				}
+				question := strings.TrimSpace(questions.Labels[i])
+				if !strings.HasSuffix(question, "?") && !strings.HasSuffix(question, ":") {
+					question += ":"
+				}
+				details = append(details, question+" "+answer)
+			}
 		}
 		if len(details) > 0 {
 			label += " (" + strings.Join(details, ", ") + ")"
@@ -217,8 +246,18 @@ func (s *Service) checkPeople(ctx context.Context, ev *event.Event, a *Attendee,
 		}
 	}
 
+	// In a party that is only a number, the people differ in who is a child.
+	var numbered []Person
+	if len(a.People) == 0 {
+		numbered = a.Everyone()
+	}
+	// The first reply to an invitation answers everything, also for the people
+	// whom the host entered.
+	replied := a.RSVPStatus != "" && a.RSVPStatus != "pending"
+
 	checked := make([]Person, len(people))
 	answers := make([]map[string]string, len(people))
+	storedAnswers := make([]map[string]string, len(people))
 	for i, p := range people {
 		p.Name = strings.Join(strings.Fields(stripControl(p.Name)), " ")
 		p.DietaryNotes = strings.TrimSpace(stripControl(p.DietaryNotes))
@@ -249,6 +288,13 @@ func (s *Service) checkPeople(ctx context.Context, ev *event.Event, a *Attendee,
 		delete(stored, p.ID)
 		if !known {
 			p.ID = ""
+			if i < len(numbered) {
+				before.Child, known = numbered[i].Child, true
+			}
+		}
+		if known && replied {
+			storedAnswers[i] = map[string]string{}
+			maps.Copy(storedAnswers[i], before.Answers)
 		}
 		if !ev.ChildCountEnabled {
 			p.Child = before.Child
@@ -262,7 +308,7 @@ func (s *Service) checkPeople(ctx context.Context, ev *event.Event, a *Attendee,
 
 	if s.checkPersonAnswers != nil {
 		var err error
-		if answers, err = s.checkPersonAnswers(ctx, ev.ID, answers); err != nil {
+		if answers, err = s.checkPersonAnswers(ctx, ev.ID, answers, storedAnswers, ev.NamedGuestsEnabled); err != nil {
 			return nil, err
 		}
 	}

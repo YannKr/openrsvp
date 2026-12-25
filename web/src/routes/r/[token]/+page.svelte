@@ -51,8 +51,9 @@
 
 	// The event asks for each person in a party, or the host named them.
 	const namesAsked = $derived(eventData?.namedGuestsEnabled || !!attendee?.people?.length);
-	const personQuestions = $derived(eventQuestions.filter((q) => q.perPerson));
-	const partyQuestions = $derived(namesAsked ? eventQuestions.filter((q) => !q.perPerson) : eventQuestions);
+	// Without the option, a question for each person is one like any other.
+	const personQuestions = $derived(eventData?.namedGuestsEnabled ? eventQuestions.filter((q) => q.perPerson) : []);
+	const partyQuestions = $derived(eventData?.namedGuestsEnabled ? eventQuestions.filter((q) => !q.perPerson) : eventQuestions);
 	const partySize = $derived.by(() => {
 		if (!attendee) return '';
 		if (eventData?.childCountEnabled) return partyLabel(1 + attendee.plusOnes - attendee.children, attendee.children);
@@ -159,7 +160,8 @@
 			if (eventData?.childCountEnabled && !declined) {
 				payload.children = editChildCount;
 			}
-			if (Object.keys(editAnswers).length > 0) {
+			// Sent also when empty: that tells the server that the guest saw the questions.
+			if (eventQuestions.length > 0) {
 				payload.answers = editAnswers;
 			}
 			if (namesAsked && !declined) {
@@ -544,7 +546,7 @@
 
 						<!-- Custom Questions -->
 						{#if partyQuestions.length > 0}
-							<QuestionRenderer questions={partyQuestions} bind:answers={editAnswers} />
+							<QuestionRenderer questions={partyQuestions} bind:answers={editAnswers} optional={editStatus === 'declined'} />
 						{/if}
 
 						<!-- Error -->

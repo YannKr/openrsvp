@@ -34,13 +34,13 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 docker run -d --name openrsvp -p 8080:8080 -v openrsvp-data:/data -e BASE_URL=http://localhost:8080 ghcr.io/yannkr/openrsvp:latest
 ```
 
-OpenRSVP signs people in with a link in an email, and no mail server is set up yet. Get your first link from the command line:
+The log shows a setup code:
 
 ```bash
-docker exec openrsvp openrsvp signin-link you@example.com
+docker logs openrsvp
 ```
 
-Open the link and you're good to go! 🎊 To invite real guests, continue with the [self-hosting guide](#-self-hosting-guide).
+Open http://localhost:8080, enter the code and your email address, and you're good to go! 🎊 To invite real guests, continue with the [self-hosting guide](#-self-hosting-guide).
 
 ### Docker Compose
 
@@ -148,18 +148,20 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 | `DB_DRIVER` | `sqlite` | Database driver (`sqlite` or `postgres`) |
 | `DB_DSN` | `/data/openrsvp.db` | Database connection string |
 | `UPLOADS_DIR` | `/data/uploads` | Directory for uploaded files |
-| `BASE_URL` | `http://localhost:8080` | The address that people type to open the site. Links in emails start with it. With `ENV=production` it must start with `https://` |
+| `BASE_URL` | `http://localhost:8080` | The address that people type to open the site. Links in emails start with it. With `ENV=production` it must start with `https://`, unless `ALLOW_HTTP=true`. An admin who opens the site at another address sees a warning |
+| `ALLOW_HTTP` | `false` | `true` lets people sign in on pages opened over `http://`. Use it on a home network only: others on the same network can read along and use the sign-in. It does not apply to the host of an `https://` `BASE_URL`: that site still refuses to sign people in over `http://`. Requests over `https://` always get secure cookies |
+| `SETUP_CODE` | _(empty)_ | Your own setup code for a new instance, instead of the random one in the log. It needs 20 letters or digits or more. The server does not start with one that is easy to guess, such as words or `123456…`. `openssl rand -hex 16` makes a good one. Once the instance has an owner, it does nothing |
 | `NOTIFICATION_EMAIL_PROVIDER` | `smtp` | Email provider (`smtp`, `sendgrid`, `ses`) |
 | `DEFAULT_RETENTION_DAYS` | `30` | Days after event to auto-delete data. An event you delete before its date is erased this many days after the deletion |
 | `FEEDBACK_GITHUB_TOKEN` | _(empty)_ | GitHub PAT for posting feedback as Issues |
 | `FEEDBACK_GITHUB_REPO` | _(empty)_ | Target repo for Issues, e.g. `owner/repo` |
 | `FEEDBACK_EMAIL` | _(empty)_ | Email address to receive feedback (fallback) |
-| `TRUSTED_PROXIES` | _(empty)_ | Comma-separated CIDR ranges of trusted reverse proxies (e.g. `10.0.0.0/8,172.16.0.0/12`). When set, `X-Forwarded-For` / `X-Real-IP` headers are trusted to determine client IP. When empty (default), only `RemoteAddr` is used, which prevents IP spoofing. **Set this when running behind a reverse proxy (Nginx, Caddy, etc.)** |
+| `TRUSTED_PROXIES` | _(empty)_ | Comma-separated CIDR ranges of trusted reverse proxies (e.g. `10.0.0.0/8,172.16.0.0/12`). When set, `X-Forwarded-For` / `X-Real-IP` headers are trusted to determine client IP. When empty (default), only `RemoteAddr` is used, which prevents IP spoofing. Without it, all visitors behind a proxy count as one, so one of them can use up the sign-in limit for everybody. **Set this when running behind a reverse proxy (Nginx, Caddy, etc.)** |
 | `WEBHOOK_SECRET` | _(empty)_ | Shared secret for the SendGrid and SES delivery webhooks. It must be 32 characters or more. `openssl rand -hex 32` gives 64 characters, which is a good value. Give the provider the webhook URL with `?token=<secret>` appended. While this value is empty, the webhook routes answer `404` for every request. **The token travels in the URL, so reverse-proxy access logs record it. Rotate the secret if you share those logs.** |
 | `MAX_COHOSTS_PER_EVENT` | `10` | Maximum number of co-hosts allowed per event |
 | `NOTIFICATION_WORKERS` | `5` | Number of emails and texts sent at the same time (1 to 100). Mail providers limit parallel connections, so check their limit before you raise it |
-| `ALLOW_SIGNUPS` | `true` | If `true`, any email can create an organizer account with a magic link. If `false`, only existing organizers and the emails in `ADMIN_EMAILS` can sign in. The setup wizard can change this value while the server runs. **If you set `false`, also set `ADMIN_EMAILS`. Otherwise nobody can sign in to a new instance** |
-| `ADMIN_EMAILS` | _(empty)_ | Comma-separated list of instance admin emails (e.g. `admin@example.com,ops@example.com`). Admin status is synced on every page load — add or remove emails and changes take effect immediately without requiring re-login |
+| `ALLOW_SIGNUPS` | `true` | If `true`, any email can create an organizer account with a magic link. If `false`, only existing organizers and the emails in `ADMIN_EMAILS` can sign in. The setup wizard can change this value while the server runs. A new instance can always be opened with the setup code |
+| `ADMIN_EMAILS` | _(empty)_ | Comma-separated list of instance admin emails (e.g. `admin@example.com,ops@example.com`). Admin status is synced on every page load — add or remove emails and changes take effect immediately without requiring re-login. While this is empty, the person who used the setup code is the admin |
 
 ### 📧 Email Providers
 
@@ -238,6 +240,8 @@ All API endpoints are under `/api/v1`. The server also provides:
 |--------|------|-------------|
 | POST | `/api/v1/auth/magic-link` | Request magic link |
 | POST | `/api/v1/auth/verify` | Verify magic link token |
+| GET | `/api/v1/auth/setup` | Whether a new instance waits for the setup code (public) |
+| POST | `/api/v1/auth/setup` | First sign-in with the setup code |
 | POST | `/api/v1/auth/logout` | Logout |
 | GET | `/api/v1/auth/me` | Get current user |
 | GET | `/api/v1/auth/me/export` | Export all your data |
@@ -280,7 +284,8 @@ An RSVP is a party of 1 + `plusOnes` people, of whom `children` are children. Wh
 ```
 
 - The first person is the guest who replies. An empty name means the guest comes; another name is somebody who comes instead. The diet note and the answers of this person are those of the RSVP
-- Everything is optional. `child` counts only when the event has `childCountEnabled`, and `answers` only for questions with `perPerson`
+- `child` counts only when the event has `childCountEnabled`, and `answers` only for questions with `perPerson`
+- When `answers` are sent, for the RSVP or for a person, they must include the required questions, unless the guest declines. A change to an RSVP may leave out what is stored already, and what one of the other people had not answered before
 - To change a party, send the whole list, with the `id` of each person who stays. Without `answers`, a person keeps the stored ones
 - A client that sends only the numbers still works. When a party shrinks, people without a name leave first, then the last ones
 
@@ -494,7 +499,9 @@ docker compose exec openrsvp openrsvp signin-link you@example.com
 
 Only people who can run commands on the server can do this. With `ENV=production`, sign-in links never appear in the log or on a page.
 
-**You are signed out right after signing in, or the page says that it was opened over http://.** With `ENV=production`, browsers keep the session cookie only over HTTPS. Set up a [reverse proxy](#reverse-proxy-nginx) with a certificate, set `BASE_URL` to the `https://` address and open the site there. To try OpenRSVP on your own network without HTTPS, set `ENV=development`. It writes the sign-in links to the log, so do not use it for a site on the internet.
+**Setup code.** A new instance shows a code in its log, and the sign-in page asks for it. The person who enters it becomes the admin. It works once and for an hour, then the log shows a new one. This goes on until somebody uses the code or an admin from `ADMIN_EMAILS` signs in. Other people can sign in with a link meanwhile, and that changes nothing. If you did that yourself, stay signed in, open `/auth/login` and enter the code with the same address. An instance that already has accounts, events or settings never shows a code.
+
+**You are signed out right after signing in, or the page says that it was opened over http://.** With `ENV=production`, browsers keep the session cookie only over HTTPS. Set up a [reverse proxy](#reverse-proxy-nginx) with a certificate, set `BASE_URL` to the `https://` address and open the site there. To use OpenRSVP on your own network without HTTPS, set `ALLOW_HTTP=true`.
 
 **The links in emails lead to the wrong address.** Set `BASE_URL` to the address that you type into the browser, with `https://` at the start and the port if there is one.
 
@@ -561,6 +568,40 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 | Deployment | Docker (multi-stage, single binary) |
 
 ## 📝 Changelog
+
+### v1.10.0 (unreleased)
+
+**Who is coming:**
+- Count adults and children separately. When you turn this on for an event, guests say how many children they bring, and the guest list, the totals, the CSV file and the email to the host show both numbers. By hindseb (#29, issue #28)
+- For weddings and seated dinners, guests can name each person they bring, with a diet or allergy note. Mark a question "for each person", such as the choice of a meal, to ask it for everybody in the party
+- See the guest list by party or by person, and download either as a CSV file. The file by party and the email to the host also have the diet notes and the answers of the others in a party
+- The account export includes the people in each party and all answers
+- The event page shows what each person answered
+
+**Seating planner:**
+- Set up tables for a wedding or dinner and drag people to them, with the mouse, by keyboard or on a phone. Ask for an automatic plan that keeps parties together, respects who should sit together or apart, and says which wishes it could not meet
+- When guests cancel or join, it suggests the fewest moves and leaves what you placed by hand. Everything can be undone
+- Print or download the seating chart, a list by name, place cards and a sheet for the caterer with the allergies at each table
+
+**Guests:**
+- Guests can clear their diet note
+- When a party gets smaller, the next guests on the waitlist move up, as they do when somebody cancels. Nobody moves up by themselves after the event has started
+- A required question with checkboxes now needs at least one choice. Guests who cannot come need not answer required questions, and guests who replied before a question was there can still change to "Can't make it"
+
+**First start without email:**
+- A new instance shows a setup code in its log. Enter it on the sign-in page and you are the admin, before any mail server works. Instances that already have accounts, events or settings never show one
+- `SETUP_CODE` sets that code, for app stores that show a generated password. It needs 20 characters, and the server does not start with one that is easy to guess
+- Without `ADMIN_EMAILS`, the person who used the setup code is the admin
+- If OpenRSVP cannot write to its data folder, the error now says which user needs access
+
+**Home networks:**
+- `ALLOW_HTTP=true` lets people sign in on pages opened over `http://`. It does not apply to the host of an `https://` `BASE_URL`
+- On pages opened over `http://`, messages never appeared and "Copy link" failed. Both work now
+- An admin who opens the site at an address other than `BASE_URL` sees a warning, because links in emails and previews would lead elsewhere
+- Packages for Umbrel, CasaOS, TrueNAS, Unraid, Home Assistant, Runtipi and Coolify are in `deploy/`. They are not in the stores yet
+
+**Also:**
+- The settings page always said "Welcome", even after the setup
 
 ### v1.9.0 (2026-12-25)
 

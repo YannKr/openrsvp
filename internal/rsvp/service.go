@@ -68,8 +68,9 @@ func getEventMutex(eventID string) *sync.Mutex {
 // ValidateAndSaveAnswersFunc validates and saves question answers for an attendee.
 type ValidateAndSaveAnswersFunc func(ctx context.Context, attendeeID, eventID string, answers map[string]string) error
 
-// CheckAnswersFunc validates question answers without saving them.
-type CheckAnswersFunc func(ctx context.Context, eventID string, answers map[string]string) error
+// CheckAnswersFunc validates question answers without saving them. The attendee
+// ID is empty for a new guest, and coming is false for one who declines.
+type CheckAnswersFunc func(ctx context.Context, attendeeID, eventID string, answers map[string]string, coming bool) error
 
 // ListQuestionsFunc returns questions for an event (avoids import cycles).
 type ListQuestionsFunc func(ctx context.Context, eventID string) (any, error)
@@ -82,6 +83,7 @@ type ExportQuestionsData struct {
 	Labels            []string                     // Question labels (for CSV header columns)
 	QuestionIDs       []string                     // Question IDs in order
 	PerPerson         []bool                       // Whether each question is asked for each person in a party
+	Checkboxes        map[string]bool              // IDs of the questions whose answer is a JSON list
 	AnswersByAttendee map[string]map[string]string // attendeeID -> questionID -> answer
 }
 
@@ -482,9 +484,10 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		}
 	}
 
-	// Validate answers before anything is stored.
-	if len(req.Answers) > 0 && s.checkAnswers != nil {
-		if err := s.checkAnswers(ctx, ev.ID, req.Answers); err != nil {
+	// Validate answers before anything is stored. A client that sends none may
+	// not know the questions, and can still reply.
+	if req.Answers != nil && s.checkAnswers != nil {
+		if err := s.checkAnswers(ctx, "", ev.ID, req.Answers, req.RSVPStatus != "declined"); err != nil {
 			return nil, err
 		}
 	}
@@ -653,6 +656,15 @@ func validateChildren(children, plusOnes int) error {
 	return nil
 }
 
+// declines reports whether the guest does not come after an update to status,
+// which is nil when the update leaves it alone.
+func declines(status *string, a *Attendee) bool {
+	if status != nil {
+		return *status == "declined"
+	}
+	return a.RSVPStatus == "declined"
+}
+
 // UpdateByToken applies partial updates to an RSVP identified by its token.
 func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req UpdateRSVPRequest) (*Attendee, error) {
 	a, err := s.store.FindByRSVPToken(ctx, rsvpToken)
@@ -690,7 +702,9 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 		}
 	}
 	// People whom the host named can be changed also when the event does not ask.
-	if !ev.NamedGuestsEnabled && len(a.People) == 0 {
+	// Nobody else comes along with a guest who declines, so nothing is missing.
+	declined := declines(req.RSVPStatus, a)
+	if declined || !ev.NamedGuestsEnabled && len(a.People) == 0 {
 		req.People = nil
 	}
 	party := *a
@@ -757,8 +771,8 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 		return nil, validationErrorf("dietaryNotes must be %d characters or less", maxDietaryNotesLen)
 	}
 
-	if len(req.Answers) > 0 && s.checkAnswers != nil {
-		if err := s.checkAnswers(ctx, a.EventID, req.Answers); err != nil {
+	if req.Answers != nil && s.checkAnswers != nil {
+		if err := s.checkAnswers(ctx, a.ID, a.EventID, req.Answers, !declined); err != nil {
 			return nil, err
 		}
 	}
@@ -940,6 +954,9 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 	if a.EventID != eventID {
 		return nil, fmt.Errorf("attendee does not belong to this event")
 	}
+	if declines(req.RSVPStatus, a) {
+		req.People = nil
+	}
 	// The organizer can name people also when the event does not ask guests to.
 	party := *a
 	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People); err != nil {
@@ -1070,6 +1087,10 @@ func (s *Service) PromoteAttendee(ctx context.Context, eventID, attendeeID strin
 func (s *Service) promoteFromWaitlist(ctx context.Context, eventID string) (*Attendee, error) {
 	ev, err := s.eventService.GetByID(ctx, eventID)
 	if err != nil || ev.MaxCapacity == nil || !ev.WaitlistEnabled {
+		return nil, nil
+	}
+	// After the start, nobody expects to be told that there is a place.
+	if !time.Now().Before(ev.EventDate) {
 		return nil, nil
 	}
 

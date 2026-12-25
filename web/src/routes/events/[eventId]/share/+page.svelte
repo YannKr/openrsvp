@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
+	import { copyText } from '#lib/utils/clipboard.js';
 	import { toast } from '#lib/stores/toast.js';
 	import type { Event, RSVPStats } from '#lib/types/index.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
@@ -53,7 +54,7 @@
 
 	async function copyLink() {
 		try {
-			await navigator.clipboard.writeText(shareUrl);
+			await copyText(shareUrl);
 			copied = true;
 			toast.success('Link copied to clipboard!');
 			setTimeout(() => (copied = false), 2000);

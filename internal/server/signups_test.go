@@ -88,18 +88,20 @@ func TestSetupSignupsSettingAppliesLive(t *testing.T) {
 	}
 }
 
-// With signups off and no ADMIN_EMAILS, only existing organizers can sign
-// in. On a new instance that is nobody, so the server warns at startup.
+// With signups off and no ADMIN_EMAILS, only existing organizers can sign in,
+// so the server warns at startup. On a new instance the setup code works.
 func TestStartupWarnsWhenSignupsOffWithoutAdmins(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		allow  bool
 		admins []string
+		fresh  bool
 		warn   bool
 	}{
-		{"signups off, no admins", false, nil, true},
-		{"signups off, admins set", false, []string{"admin@example.com"}, false},
-		{"signups on", true, nil, false},
+		{"signups off, no admins", false, nil, false, true},
+		{"signups off, admins set", false, []string{"admin@example.com"}, false, false},
+		{"signups on", true, nil, false, false},
+		{"new instance", false, nil, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
@@ -114,7 +116,11 @@ func TestStartupWarnsWhenSignupsOffWithoutAdmins(t *testing.T) {
 				AllowSignups:         tc.allow,
 				AdminEmails:          tc.admins,
 			}
-			srv := New(cfg, testutil.NewTestDB(t), zerolog.New(&buf))
+			db := testutil.NewTestDB(t)
+			if !tc.fresh {
+				createSession(t, db, "old@example.com")
+			}
+			srv := New(cfg, db, zerolog.New(&buf))
 			t.Cleanup(func() {
 				srv.securityMw.AuthRateLimiter.Stop()
 				srv.securityMw.RSVPRateLimiter.Stop()

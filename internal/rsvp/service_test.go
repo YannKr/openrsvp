@@ -1262,7 +1262,7 @@ func createPublishedEventWithCapacityAndWaitlist(t *testing.T, eventSvc *event.S
 	wl := true
 	ev, err := eventSvc.Create(ctx, orgID, event.CreateEventRequest{
 		Title:           "Test Event",
-		EventDate:       "2026-06-15T14:00:00Z",
+		EventDate:       "2036-06-15T14:00:00Z",
 		MaxCapacity:     &capacity,
 		WaitlistEnabled: &wl,
 	})
