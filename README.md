@@ -53,7 +53,7 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
 
 ### Prerequisites
 
-- Go 1.26+ (when `GOTOOLCHAIN=auto`, the default, the `toolchain go1.27.4` directive downloads the patched compiler)
+- Go 1.26+ (when `GOTOOLCHAIN=auto`, the default, the `toolchain go1.27.5` directive downloads the patched compiler)
 - Node.js 24+
 - Make
 
@@ -458,6 +458,9 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 ## 📝 Changelog
 
 ### v1.8.6 (2026-12-25)
+
+**Security:**
+- The build used go1.27.4, which carries six advisories in the standard library that the code reaches (GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052). They let a request use too much memory or CPU, among other things. The toolchain, the Docker build image and the `govulncheck` job now use go1.27.5, and the scan reports no findings that the code reaches
 
 **Reliable sending:**
 - Large guest lists lost invitations. At most 100 emails were in progress at once and the rest were dropped, while the import reported every guest as invited. Of 500 guests, as few as 100 got an email. Every message now goes through an outbox in the database, stored in the same transaction as the action that causes it
