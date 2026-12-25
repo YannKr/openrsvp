@@ -96,7 +96,7 @@ func TestPeopleIgnoredWhenDisabled(t *testing.T) {
 	assert.Empty(t, a.People)
 	assert.Equal(t, 2, a.PlusOnes)
 	assert.Equal(t, 1, a.Children)
-	assert.Equal(t, []Person{{Name: "Anna"}, {Name: "Guest of Anna"}, {Name: "Guest of Anna", Child: true}}, a.Everyone())
+	assert.Equal(t, []Person{{ID: a.ID + ":0", Name: "Anna"}, {ID: a.ID + ":1", Name: "Guest of Anna"}, {ID: a.ID + ":2", Name: "Guest of Anna", Child: true}}, a.Everyone())
 }
 
 func TestUndescribedPartyStaysANumber(t *testing.T) {
@@ -109,6 +109,24 @@ func TestUndescribedPartyStaysANumber(t *testing.T) {
 	// Here the guest is the child, which the numbers alone cannot say.
 	b := reply(t, svc, ev, "Tom", Person{Child: true}, Person{})
 	assert.Equal(t, []string{"*", ""}, names(b))
+}
+
+// A seating plan refers to people by their ID, also before they have a name.
+func TestPeopleKeepTheirIDWhenTheyGetAName(t *testing.T) {
+	svc, ev := setupParties(t, nil)
+	a := reply(t, svc, ev, "Anna", Person{}, Person{}, Person{})
+	require.Empty(t, a.People)
+	before := a.Everyone()
+	_, err := svc.UpdateByToken(context.Background(), a.RSVPToken, UpdateRSVPRequest{People: []Person{{}, {Name: "Ben"}, {}, {Name: "Eva"}}})
+	require.NoError(t, err)
+	after := stored(t, svc, a.ID).People
+	for i, p := range before {
+		assert.Equal(t, p.ID, after[i].ID)
+	}
+	// Later people get an ID that nobody had.
+	_, err = svc.UpdateByToken(context.Background(), a.RSVPToken, UpdateRSVPRequest{People: []Person{after[0], after[1], {Name: "Fay"}}})
+	require.NoError(t, err)
+	assert.NotContains(t, []string{after[2].ID, after[3].ID}, stored(t, svc, a.ID).People[2].ID)
 }
 
 // A parent can reply for a child and not come along.

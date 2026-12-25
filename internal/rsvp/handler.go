@@ -481,7 +481,7 @@ func (h *Handler) handleListByEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	attendees, err := h.service.ListByEvent(r.Context(), eventID)
+	attendees, _, err := h.service.ListWithAnswers(r.Context(), eventID)
 	if err != nil {
 		ref := errcode.Ref()
 		h.logger.Error().Err(err).Str("error_ref", ref).Str("event_id", eventID).Msg("failed to list attendees by event")

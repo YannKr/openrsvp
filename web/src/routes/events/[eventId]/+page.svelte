@@ -7,7 +7,7 @@
 	import { currentEvent } from '#lib/stores/events.js';
 	import { formatDateTime, toISOLocal } from '#lib/utils/dates.js';
 	import { currentUser } from '#lib/stores/auth.js';
-	import type { Event, Attendee, RSVPStats, Reminder, CoHost, EventComment, EmailStats } from '#lib/types/index.js';
+	import type { Event, Attendee, RSVPStats, Reminder, CoHost, EventComment, EventQuestion, EmailStats } from '#lib/types/index.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -22,7 +22,7 @@
 	import { onMount } from 'svelte';
 	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
 	import PartyEditor from '#lib/components/PartyEditor.svelte';
-	import { newMember, partyLabel, partyMembers, partyNames, partyPayload, type PartyMember } from '#lib/utils/party.js';
+	import { answersText, newMember, partyLabel, partyMembers, partyNames, partyPayload, type PartyMember } from '#lib/utils/party.js';
 
 	let showCancelModal = $state(false);
 	let notifyOnCancel = $state(true);
@@ -46,6 +46,7 @@
 	let cohostEmail = $state('');
 	let addingCohost = $state(false);
 	let eventComments: EventComment[] = $state([]);
+	let questions: EventQuestion[] = $state([]);
 	let emailStats = $state<EmailStats | null>(null);
 
 	const eventId = $derived(page.params.eventId);
@@ -70,7 +71,7 @@
 
 		(async () => {
 			try {
-				const [eventResult, attendeeResult, statsResult, remindersResult, cohostsResult, commentsResult, emailStatsResult] = await Promise.all([
+				const [eventResult, attendeeResult, statsResult, remindersResult, cohostsResult, commentsResult, emailStatsResult, questionsResult] = await Promise.all([
 					api.get<{ data: Event }>(`/events/${eventId}`),
 					api.get<{ data: Attendee[] }>(`/rsvp/event/${eventId}`).catch(() => ({ data: [] })),
 					api.get<{ data: RSVPStats }>(`/rsvp/event/${eventId}/stats`).catch(() => ({
@@ -79,7 +80,8 @@
 					api.get<{ data: Reminder[] }>(`/reminders/event/${eventId}`).catch(() => ({ data: [] })),
 					api.get<{ data: CoHost[] }>(`/events/${eventId}/cohosts`).catch(() => ({ data: [] })),
 					api.get<{ data: EventComment[] }>(`/comments/event/${eventId}`).catch(() => ({ data: [] })),
-					api.get<{ data: EmailStats }>(`/notifications/event/${eventId}/stats`).catch(() => ({ data: null }))
+					api.get<{ data: EmailStats }>(`/notifications/event/${eventId}/stats`).catch(() => ({ data: null })),
+					api.get<{ data: EventQuestion[] }>(`/events/${eventId}/questions`).catch(() => ({ data: [] }))
 				]);
 				event = eventResult.data;
 				$currentEvent = event;
@@ -89,6 +91,7 @@
 				cohosts = cohostsResult.data;
 				eventComments = commentsResult.data;
 				emailStats = emailStatsResult.data;
+				questions = questionsResult.data;
 			} catch (err: unknown) {
 				const apiErr = err as { message?: string };
 				toast.error(apiErr.message || 'Failed to load event');
@@ -338,7 +341,7 @@
 				children: event?.childCountEnabled ? editAttendee.childCount : undefined,
 				...(nameMembers ? partyPayload(editMembers, false) : {})
 			});
-			attendees = attendees.map((a) => (a.id === editingAttendeeId ? result.data : a));
+			attendees = attendees.map((a) => (a.id === editingAttendeeId ? { ...result.data, answers: a.answers } : a));
 			editingAttendeeId = null;
 			toast.success('Attendee updated');
 			// Re-fetch stats to reflect changes in status/plus-ones.
@@ -378,7 +381,7 @@
 		promotingAttendeeId = attendeeId;
 		try {
 			const result = await api.post<{ data: Attendee }>(`/rsvp/event/${eventId}/${attendeeId}/promote`);
-			attendees = attendees.map((a) => (a.id === attendeeId ? result.data : a));
+			attendees = attendees.map((a) => (a.id === attendeeId ? { ...result.data, answers: a.answers } : a));
 			toast.success('Attendee promoted from waitlist');
 			// Re-fetch stats
 			try {
@@ -494,6 +497,7 @@
 				<Button variant="outline" size="sm" href="/events/{eventId}/invite">Design Invite</Button>
 				<Button variant="outline" size="sm" href="/events/{eventId}/share">Share</Button>
 				<Button variant="outline" size="sm" href="/events/{eventId}/messages">Send Message</Button>
+				<Button variant="outline" size="sm" href="/events/{eventId}/seating">Seating Plan</Button>
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 				<div
 					class="relative inline-flex"
@@ -930,6 +934,9 @@
 										<p class="text-xs text-neutral-500 break-words">
 											{i === 0 && person.name === attendee.name ? attendee.email || attendee.phone || 'No contact info' : `with ${attendee.name}`}
 										</p>
+										{#if answersText(questions, person.answers)}
+											<p class="mt-0.5 text-xs text-neutral-700 break-words">{answersText(questions, person.answers)}</p>
+										{/if}
 									</div>
 									{#if person.dietaryNotes}
 										<span class="text-xs text-neutral-700 break-words min-w-0" title="Diet or allergies">{person.dietaryNotes}</span>
@@ -1004,11 +1011,14 @@
 									<p class="text-xs text-neutral-500 break-words">
 										{attendee.email || attendee.phone || 'No contact info'}
 									</p>
+									{#if answersText(questions, attendee.answers)}
+										<p class="mt-0.5 text-xs text-neutral-700 break-words">{answersText(questions, attendee.answers)}</p>
+									{/if}
 									{#if attendee.people?.length}
 										<ul class="mt-1.5 space-y-0.5 border-l-2 border-neutral-200 pl-3">
 											{#each partyNames(attendee).slice(attendee.people[0].name ? 0 : 1) as person (person.key)}
 												<li class="text-xs text-neutral-700 break-words">
-													{person.name}{#if person.child && event.childCountEnabled}<span class="text-neutral-500">, child</span>{/if}{#if person.dietaryNotes}<span class="text-neutral-500">&nbsp;&middot; {person.dietaryNotes}</span>{/if}
+													{person.name}{#if person.child && event.childCountEnabled}<span class="text-neutral-500">, child</span>{/if}{#if person.dietaryNotes}<span class="text-neutral-500">&nbsp;&middot; {person.dietaryNotes}</span>{/if}{#if person.id !== attendee.people?.[0].id && answersText(questions, person.answers)}<span class="text-neutral-500">&nbsp;&middot; {answersText(questions, person.answers)}</span>{/if}
 												</li>
 											{/each}
 										</ul>
