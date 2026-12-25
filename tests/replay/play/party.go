@@ -23,6 +23,9 @@ type Party struct {
 	People []Person  `json:"people"`
 	Texts  []string  `json:"texts"` // titles, places and the like, see Mask
 	Steps  []Step    `json:"steps"`
+	// Times at which a reminder may be due. During a long wait the server is awake
+	// only then, see passTime.
+	Awake []time.Time `json:"awake"`
 }
 
 type Person struct{ Name, Email, Phone string }
@@ -196,6 +199,7 @@ func New(seed int64) *Party {
 func (w *writer) create(key string, h *host) *event {
 	e := &event{key: key, host: h, title: pick(w, titles) + " " + key + fmt.Sprint(w.r.IntN(90)+10), invited: map[string]bool{}, keptDays: 30}
 	e.date = w.Start.Add(time.Duration(2+w.r.IntN(30))*day + time.Duration(w.r.IntN(96))*15*minute).Truncate(15 * minute)
+	w.expectReminders(e)
 	zone := pick(w, zones)
 	body := m{"title": e.title, "description": pick(w, said), "location": pick(w, places), "timezone": zone, "eventDate": e.date.Format(time.RFC3339)}
 	maybe := func(p float64, field string, value any) {
@@ -232,6 +236,11 @@ func (w *writer) create(key string, h *host) *event {
 	w.add(Step{Say: "an app builds a link preview of the draft", Call: "GET /i/{" + key + ".share}", Refused: true})
 	w.publish(e)
 	return e
+}
+
+// expectReminders adds the times of the reminders that every party gets.
+func (w *writer) expectReminders(e *event) {
+	w.Awake = append(w.Awake, e.date.Add(-7*day), e.date.Add(-3*day))
 }
 
 func (w *writer) publish(e *event) {
@@ -414,6 +423,7 @@ func (w *writer) happening(e *event) {
 		e.reminders++
 		rem := fmt.Sprintf("%s.rem%d", e.key, e.reminders)
 		when := e.date.Add(-time.Duration(w.r.IntN(60)) * time.Hour)
+		w.Awake = append(w.Awake, when)
 		w.as(helper, "plans a reminder", "POST /api/v1/reminders/event/"+id, m{"remindAt": when.Format(time.RFC3339),
 			"targetGroup": pick(w, []string{"all", "attending", "maybe", "pending"}), "message": pick(w, append(said, ""))}, rem, "data.id")
 		w.as(stranger, "tries to change that reminder", "PUT /api/v1/reminders/{"+rem+"}", m{"message": "Party is off"})
@@ -446,6 +456,7 @@ func (w *writer) happening(e *event) {
 		if earliest := w.Start.Add(w.now + day); e.date.Before(earliest) {
 			e.date = earliest.Truncate(time.Hour)
 		}
+		w.expectReminders(e)
 		w.as(h, "moves the party", e.url("PUT", ""), m{"eventDate": e.date.Format(time.RFC3339)})
 	case n < 89:
 		w.as(h, "cancels the party", e.url("POST", "/cancel"), m{"notifyAttendees": w.chance(0.7)})

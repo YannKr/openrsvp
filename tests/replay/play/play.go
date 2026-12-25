@@ -80,7 +80,7 @@ func (p *player) note(what string, lines []string) {
 }
 
 // passTime moves the clock to t. The server sleeps through a long wait, except
-// for half a minute around each planned reminder and the last seconds. Its jobs
+// for half a minute around each possible reminder and the last seconds. Its jobs
 // run at every start, and the one for reminders every 30 seconds.
 func (p *player) passTime(t time.Time) {
 	if time.Until(t) < 4*minute {
@@ -90,23 +90,21 @@ func (p *player) passTime(t time.Time) {
 		return
 	}
 	before := p.snapshot()
-	const early = 5 * time.Second
 	stops := []time.Time{t}
-	for _, r := range before["reminders"] {
-		due, err := time.Parse(time.RFC3339, r["remind_at"])
-		if due = due.Add(28 * time.Second); err == nil && r["status"] == "scheduled" && due.Before(t) && time.Until(due) > 0 {
+	for _, due := range p.party.Awake {
+		if due = due.Add(28 * time.Second); due.Before(t) && time.Until(due) > 0 {
 			stops = append(stops, due)
 		}
 	}
 	slices.SortFunc(stops, time.Time.Compare)
-	for i, stop := range stops {
-		wake := time.Until(stop) - early
-		if i < len(stops)-1 {
-			wake -= 28 * time.Second
+	for _, stop := range stops {
+		wake := stop.Add(-33 * time.Second)
+		if stop.Equal(t) {
+			wake = stop.Add(-5 * time.Second)
 		}
-		if wake > 0 {
+		if time.Until(wake) > 0 {
 			p.site.Pause()
-			time.Sleep(wake)
+			time.Sleep(time.Until(wake))
 			p.site.Start()
 		}
 		time.Sleep(time.Until(stop))
