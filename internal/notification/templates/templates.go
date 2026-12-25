@@ -80,6 +80,7 @@ type organizerRSVPNotificationData struct {
 	GuestEmail   string
 	GuestPhone   string
 	PlusOnes     int
+	Party        string
 	DashboardURL string
 	Colors       EmailColors
 }
@@ -212,8 +213,9 @@ func RenderRetentionWarning(eventTitle, expiresAt, dashboardURL string) (html, p
 }
 
 // RenderOrganizerRSVPNotification renders the organizer RSVP notification email
-// and returns the HTML body and a plain text fallback.
-func RenderOrganizerRSVPNotification(eventTitle, eventDate, guestName, rsvpStatus, guestEmail, guestPhone string, plusOnes int, dashboardURL string) (html, plain string, err error) {
+// and returns the HTML body and a plain text fallback. When party is not empty
+// (for example "2 adults, 1 child"), it replaces the additional guests line.
+func RenderOrganizerRSVPNotification(eventTitle, eventDate, guestName, rsvpStatus, guestEmail, guestPhone string, plusOnes int, party, dashboardURL string) (html, plain string, err error) {
 	label := displayStatus(rsvpStatus)
 	data := organizerRSVPNotificationData{
 		EventTitle:   eventTitle,
@@ -223,6 +225,7 @@ func RenderOrganizerRSVPNotification(eventTitle, eventDate, guestName, rsvpStatu
 		GuestEmail:   guestEmail,
 		GuestPhone:   guestPhone,
 		PlusOnes:     plusOnes,
+		Party:        party,
 		DashboardURL: dashboardURL,
 		Colors:       DefaultEmailColors(),
 	}
@@ -244,7 +247,9 @@ func RenderOrganizerRSVPNotification(eventTitle, eventDate, guestName, rsvpStatu
 	if guestPhone != "" {
 		sb.WriteString(fmt.Sprintf("Phone: %s\n", guestPhone))
 	}
-	if plusOnes > 0 {
+	if party != "" {
+		sb.WriteString(fmt.Sprintf("Party: %s\n", party))
+	} else if plusOnes > 0 {
 		sb.WriteString(fmt.Sprintf("Additional Guests: +%d\n", plusOnes))
 	}
 	sb.WriteString(fmt.Sprintf("\nView your event dashboard:\n%s\n", dashboardURL))

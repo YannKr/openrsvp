@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/yannkr/openrsvp/internal/calendar"
 	"github.com/yannkr/openrsvp/internal/errcode"
+	"github.com/yannkr/openrsvp/internal/event"
 )
 
 // OrganizerFromCtx extracts the organizer ID from the request context.
@@ -242,6 +244,9 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// One row for each RSVP, or with rows=people one for each person.
+	perPerson := r.URL.Query().Get("rows") == "people"
+
 	attendees, err := h.service.ListByEvent(r.Context(), eventID)
 	if err != nil {
 		ref := errcode.Ref()
@@ -271,6 +276,9 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filename := fmt.Sprintf("%s-guests-%s.csv", slugify(ev.Title), status)
+	if perPerson {
+		filename = fmt.Sprintf("%s-people-%s.csv", slugify(ev.Title), status)
+	}
 
 	// Fetch question data for CSV export.
 	exportData, err := h.service.GetExportQuestions(r.Context(), eventID)
@@ -289,9 +297,22 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte{0xEF, 0xBB, 0xBF})
 
 	writer := csv.NewWriter(w)
+	defer writer.Flush()
+	if perPerson {
+		writePeopleCSV(writer, ev, attendees, exportData)
+		return
+	}
 
 	// Build header with optional question columns.
 	header := []string{"Name", "Email", "Phone", "RSVP Status", "Dietary Notes", "Plus Ones", "RSVP Date"}
+	if ev.ChildCountEnabled {
+		header = append(header, "Adults", "Children")
+	}
+	// The diet notes and the answers of the others would otherwise be missing without a hint.
+	othersColumn := ev.NamedGuestsEnabled || slices.ContainsFunc(attendees, func(a *Attendee) bool { return a.OthersLabel(nil) != "" })
+	if othersColumn {
+		header = append(header, "Others in Party")
+	}
 	if exportData != nil {
 		// Question labels are user input, so defang them like data cells.
 		for _, label := range exportData.Labels {
@@ -322,6 +343,16 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 			strconv.Itoa(a.PlusOnes),
 			a.CreatedAt.Format("2006-01-02 15:04:05"),
 		}
+		if ev.ChildCountEnabled {
+			adults := 1 + a.PlusOnes - a.Children
+			if a.RSVPStatus == "declined" {
+				adults = 0
+			}
+			row = append(row, strconv.Itoa(adults), strconv.Itoa(a.Children))
+		}
+		if othersColumn {
+			row = append(row, DefangCSVCell(a.OthersLabel(exportData)))
+		}
 
 		// Append question answer columns.
 		if exportData != nil {
@@ -337,8 +368,62 @@ func (h *Handler) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 
 		_ = writer.Write(row)
 	}
+}
 
-	writer.Flush()
+// writePeopleCSV writes one row for each person: 1 + PlusOnes for each party, so
+// the rows of the attending parties add up to the headcount. The contact details
+// stand only in the row of the guest who replied, so that a mailing from this
+// file reaches each of them once.
+func writePeopleCSV(writer *csv.Writer, ev *event.Event, attendees []*Attendee, questions *ExportQuestionsData) {
+	header := []string{"Name", "Party", "RSVP Status", "Dietary Notes", "Email", "Phone", "RSVP Date"}
+	if ev.ChildCountEnabled {
+		header = append(header, "Adult or Child")
+	}
+	if questions != nil {
+		for _, label := range questions.Labels {
+			header = append(header, DefangCSVCell(label))
+		}
+	}
+	_ = writer.Write(header)
+
+	for _, a := range attendees {
+		for i, p := range a.Everyone() {
+			email, phone, answers := "", "", p.Answers
+			if i == 0 {
+				if a.Email != nil {
+					email = *a.Email
+				}
+				if a.Phone != nil {
+					phone = *a.Phone
+				}
+				if questions != nil {
+					answers = questions.AnswersByAttendee[a.ID]
+				}
+			}
+			row := []string{
+				DefangCSVCell(p.Name),
+				DefangCSVCell(a.Name),
+				DefangCSVCell(a.RSVPStatus),
+				DefangCSVCell(p.DietaryNotes),
+				DefangCSVCell(email),
+				DefangCSVCell(phone),
+				a.CreatedAt.Format("2006-01-02 15:04:05"),
+			}
+			if ev.ChildCountEnabled {
+				kind := "Adult"
+				if p.Child {
+					kind = "Child"
+				}
+				row = append(row, kind)
+			}
+			if questions != nil {
+				for _, id := range questions.QuestionIDs {
+					row = append(row, DefangCSVCell(answers[id]))
+				}
+			}
+			_ = writer.Write(row)
+		}
+	}
 }
 
 func (h *Handler) handleUpdateAttendee(w http.ResponseWriter, r *http.Request) {

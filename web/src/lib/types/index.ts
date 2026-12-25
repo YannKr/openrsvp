@@ -21,6 +21,8 @@ export interface Event {
 	contactRequirement: 'email' | 'phone' | 'email_or_phone' | 'email_and_phone';
 	showHeadcount: boolean;
 	showGuestList: boolean;
+	childCountEnabled: boolean;
+	namedGuestsEnabled: boolean;
 	status: 'draft' | 'published' | 'cancelled' | 'archived';
 	shareToken: string;
 	rsvpDeadline?: string;
@@ -51,6 +53,8 @@ export interface EventSeries {
 	contactRequirement: 'email' | 'phone' | 'email_or_phone' | 'email_and_phone';
 	showHeadcount: boolean;
 	showGuestList: boolean;
+	childCountEnabled: boolean;
+	namedGuestsEnabled: boolean;
 	rsvpDeadlineOffsetHours?: number;
 	maxCapacity?: number;
 	createdAt: string;
@@ -72,6 +76,16 @@ export interface InviteCard {
 	updatedAt: string;
 }
 
+/** One of the people in a party. The first one is the guest who replied. */
+export interface Person {
+	id?: string;
+	/** Empty for the first person when the guest comes, and for somebody unnamed. */
+	name: string;
+	child: boolean;
+	dietaryNotes: string;
+	answers?: Record<string, string>;
+}
+
 export interface Attendee {
 	id: string;
 	eventId: string;
@@ -83,6 +97,9 @@ export interface Attendee {
 	contactMethod: 'email' | 'sms';
 	dietaryNotes: string;
 	plusOnes: number;
+	children: number;
+	/** Missing when only the numbers are known. */
+	people?: Person[];
 	createdAt: string;
 	updatedAt: string;
 }
@@ -114,13 +131,19 @@ export interface Reminder {
 export interface RSVPStats {
 	attending: number;
 	attendingHeadcount: number;
+	attendingAdults: number;
+	attendingChildren: number;
 	maybe: number;
 	maybeHeadcount: number;
+	maybeAdults: number;
+	maybeChildren: number;
 	declined: number;
 	pending: number;
 	waitlisted: number;
 	total: number;
 	totalHeadcount: number;
+	totalAdults: number;
+	totalChildren: number;
 }
 
 export interface PublicEvent {
@@ -138,6 +161,8 @@ export interface PublicEvent {
 	atCapacity: boolean;
 	waitlistEnabled: boolean;
 	commentsEnabled: boolean;
+	childCountEnabled: boolean;
+	namedGuestsEnabled: boolean;
 }
 
 export interface PublicAttendance {
@@ -180,6 +205,7 @@ export interface EventQuestion {
 	type: 'text' | 'select' | 'checkbox';
 	options: string[];
 	required: boolean;
+	perPerson: boolean;
 	sortOrder: number;
 	createdAt: string;
 	updatedAt: string;

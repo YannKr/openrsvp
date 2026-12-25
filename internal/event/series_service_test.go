@@ -512,3 +512,31 @@ func TestListSeriesByOrganizer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, seriesList, 2)
 }
+
+func TestSeriesChildCountEnabled(t *testing.T) {
+	seriesSvc, _, eventStore, _, authStore := setupSeries(t)
+	org := createTestOrganizer(t, authStore)
+	ctx := context.Background()
+
+	enabled := true
+	series, err := seriesSvc.CreateSeries(ctx, org.ID, CreateSeriesRequest{
+		Title:             "Playgroup",
+		StartDate:         "2036-06-01",
+		EventTime:         "10:00",
+		RecurrenceRule:    "weekly",
+		ChildCountEnabled: &enabled,
+	})
+	require.NoError(t, err)
+	assert.True(t, series.ChildCountEnabled)
+
+	disabled := false
+	updated, err := seriesSvc.UpdateSeries(ctx, series.ID, org.ID, UpdateSeriesRequest{ChildCountEnabled: &disabled})
+	require.NoError(t, err)
+	assert.False(t, updated.ChildCountEnabled)
+
+	events, err := eventStore.FindFutureBySeriesID(ctx, series.ID)
+	require.NoError(t, err)
+	for _, ev := range events {
+		assert.False(t, ev.ChildCountEnabled)
+	}
+}

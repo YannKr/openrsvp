@@ -30,12 +30,12 @@ func (s *SeriesStore) Create(ctx context.Context, es *EventSeries) error {
 	}
 
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO event_series (id, organizer_id, title, description, location, timezone, event_time, duration_minutes, recurrence_rule, recurrence_end, max_occurrences, series_status, retention_days, contact_requirement, show_headcount, show_guest_list, rsvp_deadline_offset_hours, max_capacity, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO event_series (id, organizer_id, title, description, location, timezone, event_time, duration_minutes, recurrence_rule, recurrence_end, max_occurrences, series_status, retention_days, contact_requirement, show_headcount, show_guest_list, child_count_enabled, named_guests_enabled, rsvp_deadline_offset_hours, max_capacity, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		es.ID, es.OrganizerID, es.Title, es.Description, es.Location, es.Timezone,
 		es.EventTime, es.DurationMinutes, es.RecurrenceRule, recurrenceEnd,
 		es.MaxOccurrences, es.SeriesStatus, es.RetentionDays, es.ContactRequirement,
-		boolToInt(es.ShowHeadcount), boolToInt(es.ShowGuestList),
+		boolToInt(es.ShowHeadcount), boolToInt(es.ShowGuestList), boolToInt(es.ChildCountEnabled), boolToInt(es.NamedGuestsEnabled),
 		es.RSVPDeadlineOffsetHours, es.MaxCapacity, now, now,
 	)
 	if err != nil {
@@ -52,7 +52,7 @@ func (s *SeriesStore) Create(ctx context.Context, es *EventSeries) error {
 // FindByID retrieves an event series by its ID.
 func (s *SeriesStore) FindByID(ctx context.Context, id string) (*EventSeries, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, organizer_id, title, description, location, timezone, event_time, duration_minutes, recurrence_rule, recurrence_end, max_occurrences, series_status, retention_days, contact_requirement, show_headcount, show_guest_list, rsvp_deadline_offset_hours, max_capacity, created_at, updated_at
+		`SELECT id, organizer_id, title, description, location, timezone, event_time, duration_minutes, recurrence_rule, recurrence_end, max_occurrences, series_status, retention_days, contact_requirement, show_headcount, show_guest_list, child_count_enabled, named_guests_enabled, rsvp_deadline_offset_hours, max_capacity, created_at, updated_at
 		 FROM event_series WHERE id = ?`, id,
 	)
 	return scanSeries(row)
@@ -61,7 +61,7 @@ func (s *SeriesStore) FindByID(ctx context.Context, id string) (*EventSeries, er
 // FindByOrganizerID retrieves all event series belonging to an organizer.
 func (s *SeriesStore) FindByOrganizerID(ctx context.Context, organizerID string) ([]*EventSeries, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, organizer_id, title, description, location, timezone, event_time, duration_minutes, recurrence_rule, recurrence_end, max_occurrences, series_status, retention_days, contact_requirement, show_headcount, show_guest_list, rsvp_deadline_offset_hours, max_capacity, created_at, updated_at
+		`SELECT id, organizer_id, title, description, location, timezone, event_time, duration_minutes, recurrence_rule, recurrence_end, max_occurrences, series_status, retention_days, contact_requirement, show_headcount, show_guest_list, child_count_enabled, named_guests_enabled, rsvp_deadline_offset_hours, max_capacity, created_at, updated_at
 		 FROM event_series WHERE organizer_id = ? ORDER BY created_at DESC`, organizerID,
 	)
 	if err != nil {
@@ -87,7 +87,7 @@ func (s *SeriesStore) FindByOrganizerID(ctx context.Context, organizerID string)
 // FindAllActive retrieves all active event series.
 func (s *SeriesStore) FindAllActive(ctx context.Context) ([]*EventSeries, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, organizer_id, title, description, location, timezone, event_time, duration_minutes, recurrence_rule, recurrence_end, max_occurrences, series_status, retention_days, contact_requirement, show_headcount, show_guest_list, rsvp_deadline_offset_hours, max_capacity, created_at, updated_at
+		`SELECT id, organizer_id, title, description, location, timezone, event_time, duration_minutes, recurrence_rule, recurrence_end, max_occurrences, series_status, retention_days, contact_requirement, show_headcount, show_guest_list, child_count_enabled, named_guests_enabled, rsvp_deadline_offset_hours, max_capacity, created_at, updated_at
 		 FROM event_series WHERE series_status = 'active'`,
 	)
 	if err != nil {
@@ -132,12 +132,12 @@ func (s *SeriesStore) Update(ctx context.Context, es *EventSeries) error {
 	}
 
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE event_series SET title = ?, description = ?, location = ?, timezone = ?, event_time = ?, duration_minutes = ?, recurrence_rule = ?, recurrence_end = ?, max_occurrences = ?, series_status = ?, retention_days = ?, contact_requirement = ?, show_headcount = ?, show_guest_list = ?, rsvp_deadline_offset_hours = ?, max_capacity = ?, updated_at = ?
+		`UPDATE event_series SET title = ?, description = ?, location = ?, timezone = ?, event_time = ?, duration_minutes = ?, recurrence_rule = ?, recurrence_end = ?, max_occurrences = ?, series_status = ?, retention_days = ?, contact_requirement = ?, show_headcount = ?, show_guest_list = ?, child_count_enabled = ?, named_guests_enabled = ?, rsvp_deadline_offset_hours = ?, max_capacity = ?, updated_at = ?
 		 WHERE id = ?`,
 		es.Title, es.Description, es.Location, es.Timezone,
 		es.EventTime, es.DurationMinutes, es.RecurrenceRule, recurrenceEnd,
 		es.MaxOccurrences, es.SeriesStatus, es.RetentionDays, es.ContactRequirement,
-		boolToInt(es.ShowHeadcount), boolToInt(es.ShowGuestList),
+		boolToInt(es.ShowHeadcount), boolToInt(es.ShowGuestList), boolToInt(es.ChildCountEnabled), boolToInt(es.NamedGuestsEnabled),
 		es.RSVPDeadlineOffsetHours, es.MaxCapacity, now, es.ID,
 	)
 	if err != nil {
@@ -171,13 +171,13 @@ func scanSeries(row *sql.Row) (*EventSeries, error) {
 	var createdAt, updatedAt string
 	var recurrenceEnd sql.NullString
 	var durationMinutes, maxOccurrences, rsvpDeadlineOffset, maxCapacity sql.NullInt64
-	var showHeadcount, showGuestList int
+	var showHeadcount, showGuestList, childCountEnabled, namedGuestsEnabled int
 
 	err := row.Scan(
 		&es.ID, &es.OrganizerID, &es.Title, &es.Description, &es.Location, &es.Timezone,
 		&es.EventTime, &durationMinutes, &es.RecurrenceRule, &recurrenceEnd,
 		&maxOccurrences, &es.SeriesStatus, &es.RetentionDays, &es.ContactRequirement,
-		&showHeadcount, &showGuestList,
+		&showHeadcount, &showGuestList, &childCountEnabled, &namedGuestsEnabled,
 		&rsvpDeadlineOffset, &maxCapacity, &createdAt, &updatedAt,
 	)
 	if err != nil {
@@ -187,7 +187,7 @@ func scanSeries(row *sql.Row) (*EventSeries, error) {
 		return nil, fmt.Errorf("scan event series: %w", err)
 	}
 
-	return parseSeriesFields(&es, durationMinutes, recurrenceEnd, maxOccurrences, rsvpDeadlineOffset, maxCapacity, showHeadcount, showGuestList, createdAt, updatedAt)
+	return parseSeriesFields(&es, durationMinutes, recurrenceEnd, maxOccurrences, rsvpDeadlineOffset, maxCapacity, showHeadcount, showGuestList, childCountEnabled, namedGuestsEnabled, createdAt, updatedAt)
 }
 
 // scanSeriesRow scans a single row from sql.Rows into an EventSeries.
@@ -196,28 +196,30 @@ func scanSeriesRow(rows *sql.Rows) (*EventSeries, error) {
 	var createdAt, updatedAt string
 	var recurrenceEnd sql.NullString
 	var durationMinutes, maxOccurrences, rsvpDeadlineOffset, maxCapacity sql.NullInt64
-	var showHeadcount, showGuestList int
+	var showHeadcount, showGuestList, childCountEnabled, namedGuestsEnabled int
 
 	err := rows.Scan(
 		&es.ID, &es.OrganizerID, &es.Title, &es.Description, &es.Location, &es.Timezone,
 		&es.EventTime, &durationMinutes, &es.RecurrenceRule, &recurrenceEnd,
 		&maxOccurrences, &es.SeriesStatus, &es.RetentionDays, &es.ContactRequirement,
-		&showHeadcount, &showGuestList,
+		&showHeadcount, &showGuestList, &childCountEnabled, &namedGuestsEnabled,
 		&rsvpDeadlineOffset, &maxCapacity, &createdAt, &updatedAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("scan event series row: %w", err)
 	}
 
-	return parseSeriesFields(&es, durationMinutes, recurrenceEnd, maxOccurrences, rsvpDeadlineOffset, maxCapacity, showHeadcount, showGuestList, createdAt, updatedAt)
+	return parseSeriesFields(&es, durationMinutes, recurrenceEnd, maxOccurrences, rsvpDeadlineOffset, maxCapacity, showHeadcount, showGuestList, childCountEnabled, namedGuestsEnabled, createdAt, updatedAt)
 }
 
 // parseSeriesFields parses nullable fields and timestamps into the EventSeries struct.
-func parseSeriesFields(es *EventSeries, durationMinutes sql.NullInt64, recurrenceEnd sql.NullString, maxOccurrences, rsvpDeadlineOffset, maxCapacity sql.NullInt64, showHeadcount, showGuestList int, createdAt, updatedAt string) (*EventSeries, error) {
+func parseSeriesFields(es *EventSeries, durationMinutes sql.NullInt64, recurrenceEnd sql.NullString, maxOccurrences, rsvpDeadlineOffset, maxCapacity sql.NullInt64, showHeadcount, showGuestList, childCountEnabled, namedGuestsEnabled int, createdAt, updatedAt string) (*EventSeries, error) {
 	var err error
 
 	es.ShowHeadcount = showHeadcount != 0
 	es.ShowGuestList = showGuestList != 0
+	es.ChildCountEnabled = childCountEnabled != 0
+	es.NamedGuestsEnabled = namedGuestsEnabled != 0
 
 	if durationMinutes.Valid {
 		v := int(durationMinutes.Int64)
