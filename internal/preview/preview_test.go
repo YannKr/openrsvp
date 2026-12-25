@@ -150,7 +150,7 @@ func TestInvitePagePreview(t *testing.T) {
 func TestPreviewEscapesOrganizerText(t *testing.T) {
 	f := setup(t)
 	f.event(func(ev *event.Event) {
-		ev.Title = `"/><script>alert(1)</script> $1 ${0} & 'co'` + "\n\x00</title>"
+		ev.Title = `"/><script>alert(1)</script> $1 ${0} & 'co'` + "\n\x07</title>"
 		ev.Location = `<img src=x onerror=alert(2)>"`
 	})
 	body := f.get("/i/share123").Body.String()
