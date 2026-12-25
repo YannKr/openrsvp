@@ -82,7 +82,17 @@
 	}
 
 	let previewElement = $state<HTMLElement>();
-	const cardDate = $derived(event ? formatDateTime(event.eventDate, event.timezone) : '');
+	const cardDate = $derived.by(() => {
+		const e = event as Event | null;
+		return e?.eventDate ? formatDateTime(e.eventDate, e.timezone) : '';
+	});
+
+	// The bar at the bottom of a phone pushes the feedback button up.
+	onMount(() => {
+		const root = document.documentElement.style;
+		root.setProperty('--bottom-bar', matchMedia('(min-width: 64rem)').matches ? '0px' : '4rem');
+		return () => root.removeProperty('--bottom-bar');
+	});
 
 	// Background image
 	let backgroundImageUrl = $state('');

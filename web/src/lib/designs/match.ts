@@ -290,10 +290,14 @@ export function createMatcher(catalog: Design[]) {
 		const themes: Theme[] = [];
 		const add = (at: number, length: number, words: string[], said: string) => {
 			const same = themes.find((t) => t.at < at + length && at < t.at + t.said.split(' ').length);
-			if (same) same.words = [...new Set([...same.words, ...words])];
-			else if (!themes.some((t) => t.words.some((w) => words.includes(w)))) themes.push({ at, words, said });
+			if (same) {
+				same.words = [...new Set([...same.words, ...words])];
+				if (length > same.said.split(' ').length) [same.at, same.said] = [at, said];
+			} else if (!themes.some((t) => t.words.some((w) => words.includes(w)))) {
+				themes.push({ at, words, said });
+			}
 		};
-		for (const hit of scan(meanings, taken)) add(hit.at, hit.length, [...new Set([hit.word, hit.value])], hit.length === 1 && hit.word === tokens[hit.at] ? hit.word : hit.word);
+		for (const hit of scan(meanings, taken)) add(hit.at, hit.length, [...new Set([hit.word, hit.value])], hit.word);
 		const usable = { get: (word: string) => (fillers.has(word) || numbers.has(word) || (occasions.has(word) && !things.has(word)) ? undefined : (designWords.get(word) ?? (things.has(word) ? new Set<Design>() : undefined))) };
 		for (const hit of scan(usable, taken)) {
 			// A colour is a thing as well only when it is named as one: "roses".
