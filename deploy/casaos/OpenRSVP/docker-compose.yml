@@ -1,7 +1,7 @@
 name: openrsvp
 services:
   openrsvp:
-    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:REPLACE_WITH_DIGEST
+    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:854e52706813b4da188ab8bacc1a3122effe986b81131bdb022e8870c0f58e1b
     container_name: openrsvp
     # CasaOS creates the data folder as root. Give it to the user of the image,
     # then run OpenRSVP as that user.
