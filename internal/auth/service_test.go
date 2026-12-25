@@ -50,6 +50,25 @@ func TestRequestMagicLink(t *testing.T) {
 	assert.Equal(t, "test@example.com", org.Email)
 }
 
+// A slow mail server is no failure: the email can still arrive.
+func TestRequestMagicLinkSlowMailServer(t *testing.T) {
+	svc, _ := setupAuth(t)
+	svc.emailWait = 20 * time.Millisecond
+	release, sent := make(chan struct{}), make(chan struct{})
+	svc.SetEmailSender(func(context.Context, string, string, string, string) error {
+		<-release
+		close(sent)
+		return nil
+	})
+	require.ErrorIs(t, svc.RequestMagicLink(context.Background(), "slow@example.com"), ErrEmailDelayed)
+	close(release)
+	select {
+	case <-sent:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the email must still be sent")
+	}
+}
+
 func TestRequestMagicLinkExistingUser(t *testing.T) {
 	svc, store := setupAuth(t)
 	ctx := context.Background()

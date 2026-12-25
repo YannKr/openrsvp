@@ -81,6 +81,11 @@ func (h *Handler) handleMagicLink(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrInvalidEmail):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid email address"})
 		return
+	case errors.Is(err, ErrEmailDelayed):
+		writeJSON(w, http.StatusOK, MagicLinkResponse{
+			Message: "Your sign-in link is on its way, but the mail server is slow today. Give it a few minutes before you ask for another one.",
+		})
+		return
 	case errors.Is(err, ErrEmailNotSent):
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"error":   "email_not_sent",
