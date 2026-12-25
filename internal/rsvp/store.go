@@ -166,6 +166,14 @@ func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFun
 		if updated, err := result.RowsAffected(); err != nil || updated == 0 {
 			return err
 		}
+		// Only who is coming holds places on the sign-up lists. This comes after
+		// the change of the status, so that a sign-up at the same moment is gone
+		// too or finds the new status.
+		if a.RSVPStatus != "attending" {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM signups WHERE attendee_id = ?", a.ID); err != nil {
+				return err
+			}
+		}
 		return savePeople(ctx, tx, a, now)
 	}, also)
 	if err != nil {

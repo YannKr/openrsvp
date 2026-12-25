@@ -29,6 +29,7 @@ import (
 	"github.com/yannkr/openrsvp/internal/scheduler"
 	"github.com/yannkr/openrsvp/internal/seating"
 	"github.com/yannkr/openrsvp/internal/security"
+	"github.com/yannkr/openrsvp/internal/signup"
 	"github.com/yannkr/openrsvp/internal/stats"
 	"github.com/yannkr/openrsvp/internal/suppression"
 	"github.com/yannkr/openrsvp/internal/webhook"
@@ -48,6 +49,7 @@ type Server struct {
 	messageHandler        *message.Handler
 	questionHandler       *question.Handler
 	seatingHandler        *seating.Handler
+	signupHandler         *signup.Handler
 	feedbackHandler       *feedback.Handler
 	reminderHandler       *scheduler.Handler
 	commentHandler        *comment.Handler
@@ -234,6 +236,40 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		return seatingGuests(ctx, rsvpService, eventID)
 	})
 	seatingHandler := seating.NewHandler(seatingService, authMiddleware, seating.OrganizerFromCtx(organizerFromCtx), seating.EventOwnershipChecker(checkEventOwner), logger)
+
+	// Wire up sign-up lists.
+	signupGuest := func(ev *event.Event, a *rsvp.Attendee) *signup.Guest {
+		return &signup.Guest{
+			ID: a.ID, EventID: ev.ID, ShowNames: ev.ShowGuestList,
+			EventEnded: ev.Status != "published" || time.Now().After(lastUseful(ev)),
+		}
+	}
+	signupService := signup.NewService(db, func(ctx context.Context, rsvpToken string) (*signup.Guest, error) {
+		a, err := rsvpStore.FindByRSVPToken(ctx, rsvpToken)
+		if err != nil {
+			return nil, err
+		}
+		if a == nil {
+			return nil, signup.ErrNotFound
+		}
+		ev, err := eventService.GetByID(ctx, a.EventID)
+		if err != nil {
+			return nil, err
+		}
+		return signupGuest(ev, a), nil
+	})
+	rsvpService.SetSignupLists(func(ctx context.Context, ev *event.Event, a *rsvp.Attendee) (any, error) {
+		guest := signupGuest(ev, a)
+		if a.RSVPStatus == "declined" || guest.EventEnded {
+			return nil, nil
+		}
+		lists, err := signupService.ForGuest(ctx, guest)
+		if err != nil || len(lists) == 0 {
+			return nil, err
+		}
+		return lists, nil
+	}, signupService.Has)
+	signupHandler := signup.NewHandler(signupService, authMiddleware, signup.OrganizerFromCtx(organizerFromCtx), signup.EventOwnershipChecker(checkEventOwner), logger)
 
 	// Wire up comment/guestbook layer.
 	commentStore := comment.NewStore(db)
@@ -644,6 +680,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			"/api/v1/auth/setup",
 			"/api/v1/comments/public/",
 			"/api/v1/feedback/public",         // unauthenticated guest bug reports
+			"/api/v1/signup-lists/public/",    // with the personal link of a guest
 			"/api/v1/unsubscribe",             // token-based email opt-out (no session)
 			"/api/v1/notifications/webhooks/", // inbound SendGrid/SES delivery events
 		},
@@ -781,8 +818,14 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	reminderStore := scheduler.NewReminderStore(db)
 	reminderHandler := scheduler.NewHandler(reminderStore, authMiddleware, scheduler.OrganizerFromCtx(organizerFromCtx), scheduler.EventOwnershipChecker(checkEventOwner), logger)
 
-	// Copy invite card design when an event is duplicated.
+	// Copy the invite card design and the sign-up lists when an event is duplicated.
 	eventService.SetOnDuplicate(func(ctx context.Context, srcEventID, newEventID string) {
+		if err := signupService.Copy(ctx, srcEventID, newEventID); err != nil {
+			logger.Error().Err(err).
+				Str("src_event_id", srcEventID).
+				Str("new_event_id", newEventID).
+				Msg("failed to copy sign-up lists during duplication")
+		}
 		card, err := inviteService.GetByEventID(ctx, srcEventID)
 		if err != nil || card == nil {
 			return
@@ -942,6 +985,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 
 	sched := scheduler.New(logger)
 	reminderJob := scheduler.NewReminderJob(reminderStore, db, notifService, cfg.BaseURL, logger)
+	reminderJob.SetSignUps(signupService.Lines)
 	cleanupJob := scheduler.NewCleanupJob(db, logger)
 
 	// Wire retention warning notifications into the cleanup job.
@@ -1072,6 +1116,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		messageHandler:        messageHandler,
 		questionHandler:       questionHandler,
 		seatingHandler:        seatingHandler,
+		signupHandler:         signupHandler,
 		feedbackHandler:       feedbackHandler,
 		reminderHandler:       reminderHandler,
 		commentHandler:        commentHandler,

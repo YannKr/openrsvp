@@ -78,6 +78,13 @@ type ListQuestionsFunc func(ctx context.Context, eventID string) (any, error)
 // GetAnswersFunc returns answers for an attendee (avoids import cycles).
 type GetAnswersFunc func(ctx context.Context, attendeeID string) (any, error)
 
+// SignupListsFunc returns the sign-up lists of an event as one guest may see
+// them, or nil when there are none (avoids import cycles).
+type SignupListsFunc func(ctx context.Context, ev *event.Event, attendee *Attendee) (any, error)
+
+// HasSignupListsFunc reports whether an event has sign-up lists.
+type HasSignupListsFunc func(ctx context.Context, eventID string) (bool, error)
+
 // ExportQuestionsData holds structured data for CSV export of custom questions.
 type ExportQuestionsData struct {
 	Labels            []string                     // Question labels (for CSV header columns)
@@ -107,6 +114,8 @@ type Service struct {
 	listQuestions           ListQuestionsFunc
 	getAnswers              GetAnswersFunc
 	getExportQuestions      GetExportQuestionsFunc
+	signupLists             SignupListsFunc
+	hasSignupLists          HasSignupListsFunc
 	onImportInvite          PrepareEmailFunc
 	logger                  zerolog.Logger
 	notifSem                chan struct{} // bounds concurrent notification goroutines
@@ -185,6 +194,11 @@ func (s *Service) SetGetExportQuestions(fn GetExportQuestionsFunc) {
 	s.getExportQuestions = fn
 }
 
+// SetSignupLists registers the functions that read sign-up lists for guests.
+func (s *Service) SetSignupLists(lists SignupListsFunc, has HasSignupListsFunc) {
+	s.signupLists, s.hasSignupLists = lists, has
+}
+
 // GetExportQuestions returns question data for CSV export. Returns nil if no
 // question export function has been wired.
 func (s *Service) GetExportQuestions(ctx context.Context, eventID string) (*ExportQuestionsData, error) {
@@ -237,6 +251,8 @@ type PublicInviteData struct {
 	Invite     *invite.InviteCard `json:"invite"`
 	Attendance *PublicAttendance  `json:"attendance,omitempty"`
 	Questions  any                `json:"questions,omitempty"`
+	// HasSignupLists tells a guest who replies that the own page has more to do.
+	HasSignupLists bool `json:"hasSignupLists,omitempty"`
 }
 
 // GetPublicInvite retrieves event and invite card data by share token for the
@@ -309,6 +325,10 @@ func (s *Service) GetPublicInvite(ctx context.Context, shareToken string) (*Publ
 		if err == nil && questions != nil {
 			data.Questions = questions
 		}
+	}
+	if s.hasSignupLists != nil {
+		has, err := s.hasSignupLists(ctx, ev.ID)
+		data.HasSignupLists = err == nil && has
 	}
 
 	return data, nil
@@ -546,6 +566,7 @@ type RsvpWithEvent struct {
 	WaitlistPosition *int               `json:"waitlistPosition,omitempty"`
 	Questions        any                `json:"questions,omitempty"`
 	Answers          any                `json:"answers,omitempty"`
+	SignupLists      any                `json:"signupLists,omitempty"`
 }
 
 // GetByToken retrieves an attendee by their RSVP token.
@@ -637,6 +658,15 @@ func (s *Service) GetByTokenWithEvent(ctx context.Context, rsvpToken string) (*R
 		answers, err := s.getAnswers(ctx, a.ID)
 		if err == nil && answers != nil {
 			result.Answers = answers
+		}
+	}
+	if s.signupLists != nil {
+		lists, err := s.signupLists(ctx, ev, a)
+		if err != nil {
+			// The guest can still see and change the reply.
+			s.logger.Error().Err(err).Str("event_id", ev.ID).Msg("failed to read the sign-up lists")
+		} else if lists != nil {
+			result.SignupLists = lists
 		}
 	}
 

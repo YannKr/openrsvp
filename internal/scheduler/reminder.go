@@ -21,7 +21,11 @@ type ReminderJob struct {
 	notifService *notification.Service
 	baseURL      string
 	logger       zerolog.Logger
+	signUps      SignUpsFunc
 }
+
+// SignUpsFunc returns what each guest of an event signed up for, by guest ID.
+type SignUpsFunc func(ctx context.Context, eventID string) (map[string][]string, error)
 
 // NewReminderJob creates a new ReminderJob.
 func NewReminderJob(store *ReminderStore, db database.DB, notifService *notification.Service, baseURL string, logger zerolog.Logger) *ReminderJob {
@@ -33,6 +37,9 @@ func NewReminderJob(store *ReminderStore, db database.DB, notifService *notifica
 		logger:       logger,
 	}
 }
+
+// SetSignUps registers the function that reads the sign-up lists.
+func (j *ReminderJob) SetSignUps(fn SignUpsFunc) { j.signUps = fn }
 
 // Name returns the job identifier.
 func (j *ReminderJob) Name() string {
@@ -95,9 +102,17 @@ func (j *ReminderJob) processReminder(ctx context.Context, reminder *Reminder) e
 		return fmt.Errorf("find target attendees: %w", err)
 	}
 
+	var signUps map[string][]string
+	if j.signUps != nil {
+		if signUps, err = j.signUps(ctx, reminder.EventID); err != nil {
+			// The reminder is still useful without them.
+			j.logger.Error().Err(err).Str("event_id", reminder.EventID).Msg("failed to read the sign-up lists for a reminder")
+		}
+	}
+
 	var messages []*notification.Outgoing
 	for _, attendee := range attendees {
-		channel, msg := j.buildMessage(reminder, attendee, ev)
+		channel, msg := j.buildMessage(reminder, attendee, ev, signUps[attendee.id])
 		if msg == nil {
 			continue
 		}
@@ -221,8 +236,8 @@ func (j *ReminderJob) lookupEvent(ctx context.Context, eventID string) (*eventIn
 
 // buildMessage composes the reminder for a single attendee on their preferred
 // channel (email if available, then SMS). It returns nil when there is no way
-// to reach them.
-func (j *ReminderJob) buildMessage(reminder *Reminder, attendee attendeeTarget, ev *eventInfo) (notification.Channel, *notification.Message) {
+// to reach them. signUps is what the guest signed up for.
+func (j *ReminderJob) buildMessage(reminder *Reminder, attendee attendeeTarget, ev *eventInfo, signUps []string) (notification.Channel, *notification.Message) {
 	message := reminder.Message
 	if message == "" {
 		message = "You have an upcoming event. Don't forget!"
@@ -242,7 +257,7 @@ func (j *ReminderJob) buildMessage(reminder *Reminder, attendee attendeeTarget, 
 			inviteURL = j.baseURL + "/r/" + attendee.rsvpToken
 		}
 
-		htmlBody, plainBody, err := templates.RenderEventReminder(ev.title, eventDate, location, message, inviteURL)
+		htmlBody, plainBody, err := templates.RenderEventReminder(ev.title, eventDate, location, message, inviteURL, signUps...)
 		if err != nil {
 			j.logger.Error().Err(err).Str("reminder_id", reminder.ID).Msg("failed to render reminder template, falling back to plain text")
 			htmlBody = message

@@ -58,6 +58,7 @@ type eventReminderData struct {
 	EventDate  string
 	Location   string
 	Message    string
+	SignUps    []string
 	InviteURL  string
 	Colors     EmailColors
 }
@@ -157,13 +158,15 @@ func RenderRSVPConfirmation(eventTitle, eventDate, location, rsvpStatus, modifyU
 }
 
 // RenderEventReminder renders the event reminder email template and returns
-// the HTML body and a plain text fallback.
-func RenderEventReminder(eventTitle, eventDate, location, message, inviteURL string) (html, plain string, err error) {
+// the HTML body and a plain text fallback. signUps is what the guest signed up
+// for, one line each.
+func RenderEventReminder(eventTitle, eventDate, location, message, inviteURL string, signUps ...string) (html, plain string, err error) {
 	data := eventReminderData{
 		EventTitle: eventTitle,
 		EventDate:  eventDate,
 		Location:   location,
 		Message:    message,
+		SignUps:    signUps,
 		InviteURL:  inviteURL,
 		Colors:     DefaultEmailColors(),
 	}
@@ -180,6 +183,13 @@ func RenderEventReminder(eventTitle, eventDate, location, message, inviteURL str
 	sb.WriteString(fmt.Sprintf("Location: %s\n\n", location))
 	if message != "" {
 		sb.WriteString(fmt.Sprintf("Message from the organizer:\n%s\n\n", message))
+	}
+	if len(signUps) > 0 {
+		sb.WriteString("You signed up for:\n")
+		for _, line := range signUps {
+			sb.WriteString("- " + line + "\n")
+		}
+		sb.WriteString("\n")
 	}
 	sb.WriteString(fmt.Sprintf("View your invitation:\n%s\n", inviteURL))
 
