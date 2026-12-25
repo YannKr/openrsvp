@@ -6,6 +6,7 @@
 	import { smsEnabled, loadAppConfig } from '#lib/stores/config.js';
 	import { currentUser } from '#lib/stores/auth.js';
 	import { formatDateTime, isInPast } from '#lib/utils/dates.js';
+	import { sayMoved } from '#lib/signup/moved.js';
 	import { getTimezoneOptions, getTimezoneLabel } from '#lib/utils/timezones.js';
 	import type { EventSeries, Event } from '#lib/types/index.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
@@ -161,6 +162,7 @@
 			series = result.data;
 			editing = false;
 			toast.success('Series updated');
+			sayMoved(result.data.movedTasks);
 		} catch (err: unknown) {
 			const apiErr = err as { message?: string };
 			toast.error(apiErr.message || 'Failed to update series');

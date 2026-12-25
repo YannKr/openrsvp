@@ -43,7 +43,7 @@ test('a guest signs up, changes it and withdraws', async ({ page }) => {
 	await expect(row(page, 'Drinks')).toContainText('2 of 3 still open');
 	await page.getByRole('button', { name: 'Withdraw from Drinks' }).click();
 	await expect(page.getByRole('button', { name: 'Sign up for Drinks' })).toBeVisible();
-	expect(calls).toEqual([['PUT', { quantity: 3, note: 'lemonade' }], ['PUT', { quantity: 1, note: 'lemonade' }], ['DELETE', null]]);
+	expect(calls).toEqual([['PUT', { quantity: 3, note: 'lemonade', change: false }], ['PUT', { quantity: 1, note: 'lemonade', change: true }], ['DELETE', null]]);
 });
 
 test('who is too late reads why and sees what is left', async ({ page }) => {
@@ -62,6 +62,47 @@ test('who is too late reads why and sees what is left', async ({ page }) => {
 	await expect(row(page, 'Drinks').getByRole('alert')).toHaveText('Too late.');
 	await expect(row(page, 'Drinks')).toContainText('2 of 3 still open');
 	await expect(page.getByRole('button', { name: 'Sign me up' })).toBeVisible();
+});
+
+test('text stays while another item is open', async ({ page }) => {
+	const mine = { mine: { quantity: 1, note: 'apple' } };
+	await openGuestPage(page, '/r/tok', 'light', { data: { signupLists: guestLists(guestItem('Cake', 3, 2, mine), guestItem('Drinks', 3, 3)) } });
+	const note = page.getByLabel(/^Note/);
+	await page.getByRole('button', { name: 'Sign up for Drinks' }).click();
+	await page.getByRole('button', { name: /one more/ }).click();
+	await note.fill('a long text');
+	await page.getByRole('button', { name: 'Change Cake' }).click();
+	await expect(note).toHaveValue('apple');
+	await note.fill('cherry');
+	await page.getByRole('button', { name: 'Sign up for Drinks' }).click();
+	await expect(note).toHaveValue('a long text');
+	await expect(page.getByRole('spinbutton')).toHaveValue('2');
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await page.getByRole('button', { name: 'Sign up for Drinks' }).click();
+	await expect(note).toHaveValue('');
+	await page.getByRole('button', { name: 'Change Cake' }).click();
+	await expect(note).toHaveValue('cherry');
+});
+
+test('a guest whom the host took off is told, and signs up again on purpose', async ({ page }) => {
+	const data = { signupLists: guestLists(guestItem('Cake', 3, 2, { mine: { quantity: 1, note: 'apple' } })) };
+	await openGuestPage(page, '/r/tok', 'light', { data });
+	const sent: { change: boolean }[] = [];
+	await page.route('**/signup-lists/public/**', (route) => {
+		const body = route.request().postDataJSON();
+		sent.push(body);
+		if (body.change) return route.fulfill({ status: 409, json: { error: 'conflict', message: 'You are no longer signed up for "Cake".' } });
+		return route.fulfill({ json: { data: guestLists(guestItem('Cake', 3, 2, { mine: body })) } });
+	});
+	data.signupLists = guestLists(guestItem('Cake', 3, 3));
+	await page.getByRole('button', { name: 'Change Cake' }).click();
+	await page.getByLabel(/^Note/).fill('cherry');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByRole('alert')).toContainText('You are no longer signed up');
+	await expect(page.getByLabel(/^Note/)).toHaveValue('cherry');
+	await page.getByRole('button', { name: 'Sign me up' }).click();
+	await expect(row(page, 'Cake')).toContainText("You're signed up: cherry");
+	expect(sent.map((s) => s.change)).toEqual([true, false]);
 });
 
 test('only who is coming can sign up, and leaving frees the places', async ({ page }) => {
@@ -122,6 +163,7 @@ async function openHost(page: Page, lists: object[], answer?: () => { status: nu
 		const at = new URL(request.url()).pathname;
 		if (at.endsWith('/auth/me')) return route.fulfill({ json: { data: { id: 'o', email: 'host@example.com', name: '', timezone: 'UTC' } } });
 		if (at.endsWith('/events/e1')) return route.fulfill({ json: { data: { id: 'e1', title: 'Fair', eventDate: '2031-06-14T13:00:00Z', endDate: '2031-06-14T16:00:00Z', timezone: 'Europe/Brussels' } } });
+		if (at.endsWith('/questions')) return route.fulfill({ json: { data: [] } });
 		if (at.endsWith('/rsvp/event/e1')) return route.fulfill({ json: { data: guests } });
 		if (at.includes('/signup-lists/')) {
 			if (request.method() !== 'GET') {
@@ -180,7 +222,7 @@ test('the editor does not go below what is taken, and shows a refusal', async ({
 });
 
 test('the host signs a guest up, takes one off, moves and deletes lists', async ({ page }) => {
-	const food = { id: 'l1', title: 'Food', version: 1, items: [item('Drinks', 3, [by('Ana', { sameTimeAs: ['Setup'] })])] };
+	const food = { id: 'l1', title: 'Food', version: 1, items: [item('Drinks', 3, [by('Ana', { sameTimeAs: ['Setup'], note: 'lemonade' })])] };
 	const calls = await openHost(page, [food, { id: 'l2', title: 'Helpers', version: 1, items: [item('Setup', 1, [by('Ana')])] }]);
 	await expect(page.getByText('At the same time as Setup')).toBeVisible();
 	await page.getByRole('button', { name: 'Sign up a guest for Drinks' }).click();
@@ -188,16 +230,61 @@ test('the host signs a guest up, takes one off, moves and deletes lists', async 
 	await expect(page.getByRole('combobox').getByRole('option')).toHaveText(['Ben']);
 	await page.getByRole('button', { name: 'Sign up', exact: true }).click();
 	await page.getByRole('button', { name: 'Take Ana off Drinks' }).click();
+	const ask = page.getByRole('dialog', { name: 'Take Ana off Drinks?' });
+	await expect(ask).toContainText('The note "lemonade" is lost.');
+	await expect(ask).toContainText('The guest gets no message about it.');
+	await ask.getByRole('button', { name: 'Keep' }).click();
+	expect(calls).toHaveLength(1);
+	await page.getByRole('button', { name: 'Take Ana off Drinks' }).click();
+	await ask.getByRole('button', { name: 'Take off' }).click();
+	await expect(ask).toHaveCount(0);
 	await page.getByRole('button', { name: 'Move Helpers up' }).click();
 	await page.getByRole('button', { name: 'Delete Food' }).click();
 	await expect(page.getByRole('dialog')).toContainText('The sign-ups on it are lost');
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete list' }).click();
 	await expect.poll(() => calls).toEqual([
-		['PUT', '/items/Drinks/guests/Ben', { quantity: 1, note: '' }],
+		['PUT', '/items/Drinks/guests/Ben', { quantity: 1, note: '', change: false }],
 		['DELETE', '/items/Drinks/guests/Ana', null],
 		['PUT', '/order', { lists: ['l2', 'l1'] }],
 		['DELETE', '/lists/l1', null]
 	]);
+});
+
+test('the text of the host stays, and a guest who left does not come back unnoticed', async ({ page }) => {
+	const drinks = item('Drinks', 5, [by('Ana', { note: 'lemonade' })]);
+	const lists = [{ id: 'l1', title: 'Food', version: 1, items: [drinks, item('Salad', 2)] }];
+	let refuse = true;
+	const calls = await openHost(page, lists, () => {
+		if (!refuse) return;
+		refuse = false;
+		lists[0].items[0] = item('Drinks', 5);
+		return { status: 409, json: { error: 'conflict', message: 'This guest is no longer signed up.' } };
+	});
+	const note = page.getByLabel(/^Note/);
+	await page.getByRole('button', { name: 'Change Ana for Drinks' }).click();
+	await note.fill('water');
+	await page.getByRole('button', { name: 'Sign up a guest for Salad' }).click();
+	await expect(note).toHaveValue('');
+	await page.getByRole('button', { name: 'Change Ana for Drinks' }).click();
+	await expect(note).toHaveValue('water');
+	await page.getByRole('button', { name: 'Save Ana' }).click();
+	await expect(page.getByRole('alert')).toHaveText('This guest is no longer signed up.');
+	await expect(note).toHaveValue('water');
+	await expect(page.getByRole('combobox')).toHaveValue('Ana');
+	await page.getByRole('button', { name: 'Sign up', exact: true }).click();
+	await expect.poll(() => calls).toEqual([['PUT', '/items/Drinks/guests/Ana', { quantity: 1, note: 'water', change: false }]]);
+});
+
+test('the host hears what became of the times when the event moves', async ({ page }) => {
+	await openHost(page, []);
+	const event = { id: 'e1', title: 'Fair', description: '', location: '', eventDate: '2031-06-14T13:00:00Z', timezone: 'Europe/Brussels', retentionDays: 30, contactRequirement: 'email' };
+	await page.route('**/api/v1/events/e1', (route) =>
+		route.fulfill({ json: { data: { ...event, movedTasks: route.request().method() === 'PUT' ? { minutes: -90, moved: 2, check: ['Set up', 'Tent'] } : undefined } } })
+	);
+	await page.goto('/events/e1/edit');
+	await page.getByRole('button', { name: 'Save Changes' }).click();
+	await expect(page.getByText('The times on your sign-up lists moved 1 hour 30 minutes earlier too.')).toBeVisible();
+	await expect(page.getByText('it would be on another day: Set up, Tent.')).toBeVisible();
 });
 
 test('the printed list has a line for each open place', async ({ page }) => {

@@ -51,6 +51,24 @@ export interface GuestSignupItem {
 	others?: { name: string; quantity: number }[];
 }
 
+/** What somebody typed into a sign-up form. It stays while other forms are open. */
+export interface Entry {
+	quantity: number;
+	note: string;
+	/** What the form started with. */
+	was: { quantity: number; note: string };
+	/** The form changes a sign-up. If that is gone, the server does not bring it back. */
+	change: boolean;
+}
+
+/** Makes the entry for a form that opens, and keeps one that somebody typed into. */
+export function openEntry(entries: Record<string, Entry>, key: string, current?: { quantity: number; note: string }) {
+	const kept = entries[key];
+	if (kept && (kept.quantity !== kept.was.quantity || kept.note !== kept.was.note)) return;
+	const was = { quantity: current?.quantity ?? 1, note: current?.note ?? '' };
+	entries[key] = { ...was, was, change: !!current };
+}
+
 /** A list in the editor. */
 export interface Draft {
 	id?: string;

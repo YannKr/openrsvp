@@ -1,30 +1,27 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import type { ApiError } from '#lib/types/index.js';
+	import type { Entry } from '#lib/signup/types.js';
 	import Stepper from './Stepper.svelte';
 
 	interface Props {
 		name: string;
 		/** The most that can be taken. */
 		max: number;
-		quantity?: number;
-		note?: string;
+		entry: Entry;
 		/** Who reads the note. */
 		noteHelp?: string;
 		submit: string;
-		save: (quantity: number, note: string) => Promise<void>;
+		save: () => Promise<void>;
 		cancel: () => void;
 	}
-	let { name, max, quantity = 1, note = '', noteHelp = '', submit, save, cancel }: Props = $props();
+	let { name, max, entry = $bindable(), noteHelp = '', submit, save, cancel }: Props = $props();
 
-	let count = $state(untrack(() => quantity));
-	let text = $state(untrack(() => note));
 	let saving = $state(false);
 	let error = $state('');
 
 	// Others take places while this is open.
 	$effect(() => {
-		if (count > max && max > 0) count = max;
+		if (entry.quantity > max && max > 0) entry.quantity = max;
 	});
 
 	async function go(e: SubmitEvent) {
@@ -32,7 +29,7 @@
 		saving = true;
 		error = '';
 		try {
-			await save(count, text);
+			await save();
 		} catch (err) {
 			error = (err as ApiError).message || 'That did not work. Please try again.';
 		} finally {
@@ -44,7 +41,7 @@
 <form onsubmit={go} class="mt-3 space-y-3">
 	{#if max > 1}
 		<div class="flex items-center gap-3">
-			<Stepper bind:value={count} {max} label="How many of {name}" />
+			<Stepper bind:value={entry.quantity} {max} label="How many of {name}" />
 			<span class="text-sm text-neutral-600">of {max}</span>
 		</div>
 	{/if}
@@ -53,7 +50,7 @@
 		<input
 			type="text"
 			maxlength={500}
-			bind:value={text}
+			bind:value={entry.note}
 			placeholder="For example: potato salad, no nuts"
 			class="block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2.5 text-base text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary"
 		/>

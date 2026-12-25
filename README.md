@@ -310,6 +310,8 @@ The planner runs on the server and needs no other service. It keeps this order: 
 
 Lists of things to bring or tasks to do, each with an optional time on the day of the event and how many are needed. An event has none unless the host adds one. There are never more sign-ups than places: whoever is too late gets `409` with the reason. Only guests who are attending can sign up. Any other reply, and removing the guest, frees their places. Guests see how many places are left, and names only if the event shows its guest list. Notes are for the hosts.
 
+Guests can sign up, change it and withdraw until the event ends, also after the RSVP deadline. The end is the end date or, without one, a day after the start. When the event gets another time of day, the times on its lists move by as much. A time that would end up on another day stays. The answer to `PUT /api/v1/events/:eventId` says so in `movedTasks`: `minutes`, how many times `moved`, and the names to `check`.
+
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/v1/signup-lists/event/:eventId` | All lists with who took what. Each change below answers with the same |
@@ -317,9 +319,9 @@ Lists of things to bring or tasks to do, each with an optional time on the day o
 | PUT | `/api/v1/signup-lists/event/:eventId/lists/:listId` | Replace a list. Items keep their `id`, in the order you send them. `version` is the one that was read; `409` means that somebody else saved in between |
 | DELETE | `/api/v1/signup-lists/event/:eventId/lists/:listId` | Delete a list with its sign-ups |
 | PUT | `/api/v1/signup-lists/event/:eventId/order` | Reorder the lists: `{"lists": [ids]}` |
-| PUT, DELETE | `/api/v1/signup-lists/event/:eventId/items/:itemId/guests/:attendeeId` | Sign a guest up with `quantity` and `note`, or take them off |
+| PUT, DELETE | `/api/v1/signup-lists/event/:eventId/items/:itemId/guests/:attendeeId` | Sign a guest up with `quantity` and `note`, or take them off. With `"change": true`, `PUT` only changes a sign-up that is still there, and answers `409` otherwise |
 | GET | `/api/v1/signup-lists/event/:eventId/export` | One row per sign-up as CSV, and one for each item that is still open |
-| PUT, DELETE | `/api/v1/signup-lists/public/:rsvpToken/items/:itemId` | Public. A guest signs up or withdraws. The lists are in `signupLists` of `GET /api/v1/rsvp/public/token/:rsvpToken` |
+| PUT, DELETE | `/api/v1/signup-lists/public/:rsvpToken/items/:itemId` | Public. A guest signs up or withdraws, with the same fields. The lists are in `signupLists` of `GET /api/v1/rsvp/public/token/:rsvpToken` |
 
 ### 🎨 Invite Cards
 
@@ -595,11 +597,15 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 **Sign-up lists:**
 - Ask guests what they bring or where they help, such as "Salad, 2" or "Set up, 9 to 10 am, 3 people". Start with a ready-made list for a potluck, a school party or a bake sale and change it. Events without a list look as before
-- Guests who are coming sign up on their own page, with a number and a note for the host, and can change it or withdraw. There are never more sign-ups than places. Somebody with two tasks at the same time gets a friendly note
+- Guests who are coming sign up on their own page, with a number and a note for the host, and can change it or withdraw until the event ends, also after the RSVP deadline. There are never more sign-ups than places. Somebody with two tasks at the same time gets a friendly note
 - When a guest changes the reply to anything but "Attending", is removed or goes on the waitlist, their places are free again
+- When you move the event to another time of day, the times on its lists move along. OpenRSVP names those that you have to check yourself
 - See who took what and what is still open, sign guests up or take them off, and print the lists or download them as a CSV file
 - The reminder email names what the guest signed up for
 - Guests see the names of others on a list only if the event shows its guest list. A copy of an event has its lists without the people, and the account export includes them
+
+**Also:**
+- The character NUL in a text no longer causes a server error with PostgreSQL. It is taken out
 
 ### v1.10.0 (2026-12-25)
 

@@ -4,7 +4,7 @@
 	import { api } from '#lib/api/client.js';
 	import { toast } from '#lib/stores/toast.js';
 	import type { ApiError, Attendee, Event } from '#lib/types/index.js';
-	import { editList, listNames, readyMade, type Draft, type SignupItem, type SignupList, type SignUp } from '#lib/signup/types.js';
+	import { editList, listNames, openEntry, readyMade, type Draft, type Entry, type SignupItem, type SignupList, type SignUp } from '#lib/signup/types.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Modal from '#lib/components/ui/Modal.svelte';
@@ -24,7 +24,11 @@
 	let draft = $state<Draft | null>(null);
 	let choosing = $state(false); // another ready-made list
 	/** The item that gets a guest from the host, and who. */
-	let adding = $state<{ item: string; guest: string; change?: SignUp } | null>(null);
+	let adding = $state<{ item: string; guest: string; key: string } | null>(null);
+	const entries = $state<Record<string, Entry>>({});
+	/** Who is about to be taken off. */
+	let leaving = $state<{ item: SignupItem; by: SignUp } | null>(null);
+	let confirmLeave = $state(false);
 	let removing = $state<SignupList | null>(null);
 	let confirmRemove = $state(false);
 
@@ -98,18 +102,36 @@
 		change(api.put(`/signup-lists/event/${eventId}/order`, { lists: ids }));
 	}
 
-	async function signUp(item: SignupItem, guest: string, quantity: number, note: string) {
+	function show(item: SignupItem, guest: string, by?: SignUp) {
+		const key = `${item.id} ${by?.attendeeId ?? ''}`;
+		openEntry(entries, key, by);
+		adding = { item: item.id, guest, key };
+	}
+
+	function close(key: string) {
+		adding = null;
+		delete entries[key];
+	}
+
+	async function signUp(item: SignupItem, guest: string, key: string) {
+		const { quantity, note, change } = entries[key];
 		try {
-			lists = (await api.put<{ data: SignupList[] }>(`/signup-lists/event/${eventId}/items/${item.id}/guests/${guest}`, { quantity, note })).data;
-			adding = null;
+			lists = (await api.put<{ data: SignupList[] }>(`/signup-lists/event/${eventId}/items/${item.id}/guests/${guest}`, { quantity, note, change })).data;
+			close(key);
 		} catch (err) {
-			load();
+			await load();
+			// The host knows now, so the next click signs the guest up on purpose.
+			if (!lists.some((l) => l.items.some((i) => i.id === item.id && i.signUps.some((s) => s.attendeeId === guest)))) entries[key].change = false;
 			throw err;
 		}
 	}
 
 	async function remove() {
 		if (removing && (await change(api.delete(`/signup-lists/event/${eventId}/lists/${removing.id}`)))) confirmRemove = false;
+	}
+
+	async function takeOff() {
+		if (leaving && (await change(api.delete(`/signup-lists/event/${eventId}/items/${leaving.item.id}/guests/${leaving.by.attendeeId}`)))) confirmLeave = false;
 	}
 
 	async function download() {
@@ -199,8 +221,8 @@
 														<p class="min-w-0 flex-1 break-words">
 															{by.name}{#if by.quantity > 1}<span class="font-semibold">&nbsp;&times; {by.quantity}</span>{/if}{#if by.note}<span class="text-neutral-600">&nbsp;&middot; {by.note}</span>{/if}
 														</p>
-														<button type="button" class={icon} aria-label="Change {by.name} for {item.name}" onclick={() => (adding = { item: item.id, guest: by.attendeeId, change: by })}>Change</button>
-														<button type="button" class="{icon} text-lg" aria-label="Take {by.name} off {item.name}" onclick={() => change(api.delete(`/signup-lists/event/${eventId}/items/${item.id}/guests/${by.attendeeId}`))}>&times;</button>
+														<button type="button" class={icon} aria-label="Change {by.name} for {item.name}" onclick={() => show(item, by.attendeeId, by)}>Change</button>
+														<button type="button" class="{icon} text-lg" aria-label="Take {by.name} off {item.name}" onclick={() => { leaving = { item, by }; confirmLeave = true; }}>&times;</button>
 													</div>
 													{#if by.sameTimeAs}<p class="pb-1 text-neutral-600 break-words">At the same time as {listNames(by.sameTimeAs)}</p>{/if}
 												</li>
@@ -209,26 +231,26 @@
 									{/if}
 									{#if adding?.item === item.id}
 										{@const target = adding}
-										{#if !target.change}
+										{@const current = item.signUps.find((s) => s.attendeeId === target.guest)}
+										{#if !entries[target.key].change}
 											<label class="mt-3 block text-sm text-neutral-700">Guest
 												<select bind:value={target.guest} class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2.5 text-base text-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary">
 													{#each free(item) as guest (guest.id)}<option value={guest.id}>{guest.name}</option>{/each}
 												</select>
 											</label>
 										{/if}
-										{#key target.change}
+										{#key target.key}
 											<SignUpForm
 												name={item.name}
-												max={left + (target.change?.quantity ?? 0)}
-												quantity={target.change?.quantity}
-												note={target.change?.note}
-												submit={target.change ? `Save ${target.change.name}` : 'Sign up'}
-												save={(quantity, note) => signUp(item, target.guest, quantity, note)}
-												cancel={() => (adding = null)}
+												max={left + (current?.quantity ?? 0)}
+												bind:entry={entries[target.key]}
+												submit={current && entries[target.key].change ? `Save ${current.name}` : 'Sign up'}
+												save={() => signUp(item, target.guest, target.key)}
+												cancel={() => close(target.key)}
 											/>
 										{/key}
 									{:else if left > 0 && free(item).length > 0}
-										<button type="button" class="{icon} -ml-2 text-primary" aria-label="Sign up a guest for {item.name}" onclick={() => (adding = { item: item.id, guest: free(item)[0].id })}>+ Sign up a guest</button>
+										<button type="button" class="{icon} -ml-2 text-primary" aria-label="Sign up a guest for {item.name}" onclick={() => show(item, free(item)[0].id)}>+ Sign up a guest</button>
 									{/if}
 								</li>
 							{/each}
@@ -256,5 +278,17 @@
 	{#snippet actions()}
 		<Button variant="outline" class="min-h-11" onclick={() => (confirmRemove = false)}>Keep it</Button>
 		<Button variant="danger" class="min-h-11" onclick={remove}>Delete list</Button>
+	{/snippet}
+</Modal>
+
+<Modal bind:open={confirmLeave} title="Take {leaving?.by.name} off {leaving?.item.name}?">
+	<p class="text-neutral-700 break-words">
+		{leaving && leaving.by.quantity > 1 ? 'The places are' : 'The place is'} free for others again.
+		{#if leaving?.by.note}The note "{leaving.by.note}" is lost.{/if}
+		The guest gets no message about it.
+	</p>
+	{#snippet actions()}
+		<Button variant="outline" class="min-h-11" onclick={() => (confirmLeave = false)}>Keep</Button>
+		<Button variant="danger" class="min-h-11" onclick={takeOff}>Take off</Button>
 	{/snippet}
 </Modal>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { api } from '#lib/api/client.js';
 	import type { ApiError } from '#lib/types/index.js';
-	import { listNames, people, type GuestSignupItem, type GuestSignupList } from '#lib/signup/types.js';
+	import { listNames, openEntry, people, type Entry, type GuestSignupItem, type GuestSignupList } from '#lib/signup/types.js';
 	import SignUpForm from './SignUpForm.svelte';
 
 	// The sign-up lists on a guest's own page.
@@ -17,23 +17,38 @@
 
 	const coming = $derived(status === 'attending');
 	let open = $state<string | null>(null);
+	const entries = $state<Record<string, Entry>>({});
 	let withdrawing = $state<string | null>(null);
 	/** What did not work, next to the item it is about, or at the top when that is gone. */
 	let error = $state({ item: '', text: '' });
 
 	const path = (item: GuestSignupItem) => `/signup-lists/public/${token}/items/${item.id}`;
 
-	async function signUp(item: GuestSignupItem, quantity: number, note: string) {
+	function show(item: GuestSignupItem) {
+		openEntry(entries, item.id, item.mine);
+		open = item.id;
+		error = { item: '', text: '' };
+	}
+
+	function close(item: GuestSignupItem) {
+		open = null;
+		delete entries[item.id];
+	}
+
+	async function signUp(item: GuestSignupItem) {
+		const { quantity, note, change } = entries[item.id];
 		error = { item: '', text: '' };
 		try {
-			lists = (await api.put<{ data: GuestSignupList[] }>(path(item), { quantity, note })).data;
-			open = null;
+			lists = (await api.put<{ data: GuestSignupList[] }>(path(item), { quantity, note, change })).data;
+			close(item);
 		} catch (err) {
 			const { status } = err as ApiError;
 			if (status === 404 || status === 409) await reload();
 			const now = lists.flatMap((l) => l.items).find((i) => i.id === item.id);
+			// The guest knows now, so the next click signs up on purpose.
+			if (!now?.mine) entries[item.id].change = false;
 			if (now && (now.left > 0 || now.mine)) throw err; // The form shows it.
-			open = null;
+			close(item);
 			error = { item: now?.id ?? '', text: (err as ApiError).message ?? '' };
 		}
 	}
@@ -80,19 +95,18 @@
 							{#if item.others}<p class="text-sm text-neutral-600 break-words">{people(item.others)}</p>{/if}
 						</div>
 						{#if coming && !item.mine && item.left > 0 && open !== item.id}
-							<button type="button" onclick={() => { open = item.id; error = { item: '', text: '' }; }} aria-label="Sign up for {item.name}" class="min-h-11 flex-none rounded-md border border-primary px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary-lighter focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">Sign up</button>
+							<button type="button" onclick={() => show(item)} aria-label="Sign up for {item.name}" class="min-h-11 flex-none rounded-md border border-primary px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary-lighter focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">Sign up</button>
 						{/if}
 					</div>
 					{#if open === item.id}
 						<SignUpForm
 							name={item.name}
 							max={item.left + (item.mine?.quantity ?? 0)}
-							quantity={item.mine?.quantity}
-							note={item.mine?.note}
+							bind:entry={entries[item.id]}
 							noteHelp="for the host"
 							submit={item.mine ? 'Save' : 'Sign me up'}
-							save={(quantity, note) => signUp(item, quantity, note)}
-							cancel={() => (open = null)}
+							save={() => signUp(item)}
+							cancel={() => close(item)}
 						/>
 					{:else if item.mine}
 						<div class="mt-2 rounded-md border border-success/30 bg-success-light/40 px-3 py-2">
@@ -101,7 +115,7 @@
 									<span class="font-semibold">You're signed up{item.mine.quantity > 1 ? ` for ${item.mine.quantity}` : ''}</span>{#if item.mine.note}: {item.mine.note}{/if}
 								</p>
 								<div class="-mx-2 flex">
-									<button type="button" onclick={() => { open = item.id; error = { item: '', text: '' }; }} aria-label="Change {item.name}" class="min-h-11 rounded-md px-2 text-sm font-medium text-primary hover:text-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">Change</button>
+									<button type="button" onclick={() => show(item)} aria-label="Change {item.name}" class="min-h-11 rounded-md px-2 text-sm font-medium text-primary hover:text-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">Change</button>
 									<button type="button" onclick={() => withdraw(item)} disabled={withdrawing === item.id} aria-label="Withdraw from {item.name}" class="min-h-11 rounded-md px-2 text-sm font-medium text-neutral-700 hover:text-neutral-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50">Withdraw</button>
 								</div>
 							</div>
