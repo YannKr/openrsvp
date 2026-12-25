@@ -211,6 +211,7 @@ func deleteUnusedOrganizer(ctx context.Context, tx database.Tx, id string) error
 		AND NOT EXISTS (SELECT 1 FROM sessions WHERE organizer_id = o.id)
 		AND NOT EXISTS (SELECT 1 FROM magic_links WHERE organizer_id = o.id AND used_at IS NOT NULL)
 		AND NOT EXISTS (SELECT 1 FROM events WHERE organizer_id = o.id)
+		AND NOT EXISTS (SELECT 1 FROM sealed_events WHERE organizer_id = o.id)
 		AND NOT EXISTS (SELECT 1 FROM event_series WHERE organizer_id = o.id)
 		AND NOT EXISTS (SELECT 1 FROM event_cohosts WHERE organizer_id = o.id OR added_by = o.id)`
 	// The links go first, because they refer to the account. If somebody else

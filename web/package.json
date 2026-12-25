@@ -11,6 +11,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test:guest": "playwright test -c playwright.guest.config.ts",
+		"test:sealed": "playwright test -c playwright.sealed.config.ts",
 		"test:visual": "playwright test",
 		"test:visual:update": "playwright test --update-snapshots",
 		"designs": "node scripts/build-designs.mjs",

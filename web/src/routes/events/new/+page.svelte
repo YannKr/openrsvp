@@ -222,6 +222,11 @@
 						error={errors.timezone || ''}
 						required
 					/>
+
+					<p class="text-xs text-neutral-500">
+						Should this server not be able to read the guest list?
+						<a href="/events/sealed/new" class="underline underline-offset-2 hover:text-primary">Create a sealed event</a> (experimental).
+					</p>
 				</div>
 
 			{:else if step === 2}

@@ -27,6 +27,7 @@ import (
 	"github.com/yannkr/openrsvp/internal/question"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 	"github.com/yannkr/openrsvp/internal/scheduler"
+	"github.com/yannkr/openrsvp/internal/sealed"
 	"github.com/yannkr/openrsvp/internal/seating"
 	"github.com/yannkr/openrsvp/internal/security"
 	"github.com/yannkr/openrsvp/internal/stats"
@@ -48,6 +49,7 @@ type Server struct {
 	messageHandler        *message.Handler
 	questionHandler       *question.Handler
 	seatingHandler        *seating.Handler
+	sealedHandler         *sealed.Handler
 	feedbackHandler       *feedback.Handler
 	reminderHandler       *scheduler.Handler
 	commentHandler        *comment.Handler
@@ -643,12 +645,18 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			"/api/v1/auth/verify",
 			"/api/v1/auth/setup",
 			"/api/v1/comments/public/",
+			"/api/v1/sealed/public/",
 			"/api/v1/feedback/public",         // unauthenticated guest bug reports
 			"/api/v1/unsubscribe",             // token-based email opt-out (no session)
 			"/api/v1/notifications/webhooks/", // inbound SendGrid/SES delivery events
 		},
 		IsProduction: cfg.Env == "production",
 	})
+
+	// Sealed events stand alone: they get neither the event service nor a way
+	// to send anything.
+	sealedStore := sealed.NewStore(db)
+	sealedHandler := sealed.NewHandler(sealedStore, authMiddleware, organizerFromCtx, logger)
 
 	// Wire up message layer.
 	messageStore := message.NewStore(db)
@@ -988,6 +996,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 
 	sched.Register(reminderJob)
 	sched.Register(cleanupJob)
+	sched.Register(sealed.NewCleanupJob(sealedStore, logger))
 
 	// Copy invite card when a new series occurrence is generated.
 	seriesService.SetOnCreateOccurrence(func(ctx context.Context, seriesID, occurrenceID string) {
@@ -1072,6 +1081,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		messageHandler:        messageHandler,
 		questionHandler:       questionHandler,
 		seatingHandler:        seatingHandler,
+		sealedHandler:         sealedHandler,
 		feedbackHandler:       feedbackHandler,
 		reminderHandler:       reminderHandler,
 		commentHandler:        commentHandler,

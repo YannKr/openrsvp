@@ -17,6 +17,8 @@
 		/** The host edits the party of a guest. */
 		host?: boolean;
 		idPrefix: string;
+		/** Turned off by a page that checks the lengths itself: a field with a limit cuts what is pasted. */
+		limited?: boolean;
 	}
 
 	let {
@@ -27,7 +29,8 @@
 		questions = [],
 		countChildren,
 		host = false,
-		idPrefix
+		idPrefix,
+		limited = true
 	}: Props = $props();
 
 	// Another name in the first place is somebody who comes instead of the guest.
@@ -86,7 +89,7 @@
 							<input
 								id="{idPrefix}-name-{member.key}"
 								type="text"
-								maxlength={200}
+								maxlength={limited ? 200 : undefined}
 								autocomplete="off"
 								bind:value={member.name}
 								placeholder={i === 0 ? 'Who comes instead?' : 'Name, if you know it'}
@@ -126,9 +129,9 @@
 				<div class={host ? 'sm:flex-1 sm:min-w-52' : ''}>
 					<label for="{idPrefix}-diet-{member.key}" class="sr-only">Diet or allergies of {title}</label>
 					{#if i === 0}
-						<input id="{idPrefix}-diet-{member.key}" type="text" maxlength={500} bind:value={dietaryNotes} placeholder="Diet or allergies (optional)" class={inputClass} />
+						<input id="{idPrefix}-diet-{member.key}" type="text" maxlength={limited ? 500 : undefined} bind:value={dietaryNotes} placeholder="Diet or allergies (optional)" class={inputClass} />
 					{:else}
-						<input id="{idPrefix}-diet-{member.key}" type="text" maxlength={500} bind:value={member.dietaryNotes} placeholder="Diet or allergies (optional)" class={inputClass} />
+						<input id="{idPrefix}-diet-{member.key}" type="text" maxlength={limited ? 500 : undefined} bind:value={member.dietaryNotes} placeholder="Diet or allergies (optional)" class={inputClass} />
 					{/if}
 				</div>
 

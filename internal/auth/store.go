@@ -332,6 +332,19 @@ func (s *Store) ExportOrganizerData(ctx context.Context, organizerID string) (*E
 		return nil, fmt.Errorf("export series: %w", err)
 	}
 
+	// Sealed events come as they are stored, because only the host's browser can
+	// open them. The hash of a guest's edit token is of no use to the host.
+	doc.SealedEvents, err = queryRowsByOrganizer(ctx, s.db,
+		"SELECT * FROM sealed_events WHERE organizer_id = ? ORDER BY created_at", organizerID)
+	if err != nil {
+		return nil, fmt.Errorf("export sealed events: %w", err)
+	}
+	doc.SealedReplies, err = queryRowsByOrganizer(ctx, s.db,
+		"SELECT event_id, slot, seq, reply FROM sealed_replies WHERE event_id IN (SELECT id FROM sealed_events WHERE organizer_id = ?) ORDER BY event_id, slot", organizerID)
+	if err != nil {
+		return nil, fmt.Errorf("export sealed replies: %w", err)
+	}
+
 	if len(eventIDs) > 0 {
 		in, args := inClause(eventIDs)
 
@@ -415,6 +428,8 @@ func (s *Store) DeleteOrganizerCascade(ctx context.Context, organizerID string) 
 		// event series owned by the organizer (events.series_id is ON DELETE
 		// SET NULL, and the events are already gone above).
 		{"DELETE FROM event_series WHERE organizer_id = ?", []any{organizerID}},
+		{"DELETE FROM sealed_replies WHERE event_id IN (SELECT id FROM sealed_events WHERE organizer_id = ?)", []any{organizerID}},
+		{"DELETE FROM sealed_events WHERE organizer_id = ?", []any{organizerID}},
 		// auth records tied directly to the organizer
 		{"DELETE FROM magic_links WHERE organizer_id = ?", []any{organizerID}},
 		{"DELETE FROM sessions WHERE organizer_id = ?", []any{organizerID}},
