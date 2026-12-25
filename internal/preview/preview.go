@@ -19,6 +19,7 @@ import (
 
 	"github.com/yannkr/openrsvp/internal/event"
 	"github.com/yannkr/openrsvp/internal/invite"
+	"github.com/yannkr/openrsvp/internal/notification/templates"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 )
 
@@ -134,20 +135,7 @@ func (h *Handler) load(ctx context.Context, ev *event.Event) (*party, error) {
 
 // formatWhen writes the start in the event's own time zone.
 func formatWhen(t time.Time, timezone string) string {
-	loc, err := time.LoadLocation(timezone)
-	if timezone == "" || err != nil {
-		loc = time.UTC
-	}
-	t = t.In(loc)
-	zone, _ := t.Zone()
-	if strings.HasPrefix(zone, "+") || strings.HasPrefix(zone, "-") {
-		// A zone without an abbreviation, such as "-03" or "+0545".
-		zone = "GMT" + zone[:1] + strings.TrimPrefix(zone[1:], "0")
-		if len(zone) > len("GMT+00") {
-			zone = zone[:len(zone)-2] + ":" + zone[len(zone)-2:]
-		}
-	}
-	return t.Format("Monday, January 2, 2006 at 3:04 PM ") + zone
+	return templates.FormatEventDate(t, timezone, "Monday, January 2, 2006 at 3:04 PM MST")
 }
 
 func (h *Handler) meta(p *party, pageURL, pageTitle string) meta {
