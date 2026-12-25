@@ -1,0 +1,146 @@
+{
+  "id": "mushroom-dusk",
+  "name": "Mushroom at dusk",
+  "occasions": [
+    "kids-birthday",
+    "birthday",
+    "any"
+  ],
+  "words": [
+    "fairy",
+    "fairies",
+    "mushroom",
+    "toadstool",
+    "garden",
+    "enchanted",
+    "forest",
+    "magic",
+    "magical",
+    "lantern",
+    "firefly",
+    "dusk",
+    "evening",
+    "night",
+    "woodland",
+    "wings",
+    "elf",
+    "pixie",
+    "snail",
+    "fern",
+    "whimsical",
+    "cottage",
+    "kid",
+    "girl",
+    "boy",
+    "midsummer",
+    "hada",
+    "bosque encantado",
+    "seta",
+    "jardín",
+    "fée",
+    "champignon",
+    "jardin",
+    "fee",
+    "pilz",
+    "elfe",
+    "zauberwald",
+    "garten"
+  ],
+  "look": "Two fairies hang lanterns under a giant glowing toadstool house at dusk, with fireflies, ferns and a snail.",
+  "colorways": [
+    {
+      "name": "Red cap",
+      "d": [
+        "#171B38",
+        "#8C2C45",
+        "#FFC467",
+        "#2B5A60",
+        "#C9798A",
+        "#FFF0D9"
+      ],
+      "ink": "#FFF0D9",
+      "accent": "#FFCF80",
+      "paper": "#8C2C45"
+    },
+    {
+      "name": "Blue hour",
+      "d": [
+        "#0F2036",
+        "#2C5488",
+        "#FFD07A",
+        "#36604F",
+        "#6E9DB5",
+        "#FBF3E0"
+      ],
+      "ink": "#FBF3E0",
+      "accent": "#FFD88F",
+      "paper": "#2C5488"
+    },
+    {
+      "name": "Golden cap",
+      "d": [
+        "#2C1B33",
+        "#EDB25A",
+        "#FFD98C",
+        "#4A6248",
+        "#C7705C",
+        "#FFF4DF"
+      ],
+      "ink": "#2C1B33",
+      "accent": "#8A2338",
+      "paper": "#EDB25A"
+    },
+    {
+      "name": "Violet",
+      "d": [
+        "#1C1536",
+        "#5A3C86",
+        "#FFC98A",
+        "#2F5A6B",
+        "#D486A6",
+        "#FFF1EA"
+      ],
+      "ink": "#FFF1EA",
+      "accent": "#FFD3A0",
+      "paper": "#5A3C86"
+    }
+  ],
+  "text": {
+    "box": [
+      88,
+      126,
+      324,
+      212
+    ],
+    "align": "center",
+    "paper": true,
+    "heading": {
+      "font": "cormorant",
+      "weight": 700,
+      "italic": true,
+      "case": "none",
+      "max": 24
+    },
+    "title": {
+      "font": "cormorant",
+      "weight": 700,
+      "case": "none",
+      "max": 50
+    },
+    "details": {
+      "font": "jakarta",
+      "weight": 600,
+      "case": "none",
+      "max": 15
+    }
+  },
+  "wide": {
+    "box": [
+      140,
+      90,
+      464,
+      284
+    ],
+    "align": "center"
+  }
+}
