@@ -145,17 +145,17 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 | Variable | Description |
 |----------|-------------|
 | `SMTP_HOST` | SMTP server hostname |
-| `SMTP_PORT` | SMTP server port (default: `587`) |
-| `SMTP_USERNAME` | SMTP username |
+| `SMTP_PORT` | SMTP server port (default: `587`). Port `465` uses TLS from the start. Other ports use STARTTLS when the server offers it |
+| `SMTP_USERNAME` | SMTP username. The login is only sent over TLS, except to `localhost` |
 | `SMTP_PASSWORD` | SMTP password |
-| `SMTP_FROM` | Sender email address |
+| `SMTP_FROM` | Sender email address, with an optional name: `Party <party@example.com>` |
 
 **SendGrid** (`NOTIFICATION_EMAIL_PROVIDER=sendgrid`):
 
 | Variable | Description |
 |----------|-------------|
 | `SENDGRID_API_KEY` | SendGrid API key (`SG.xxxxx`) |
-| `SENDGRID_FROM` | Sender email address |
+| `SENDGRID_FROM` | Sender email address, with an optional name: `Party <party@example.com>` |
 
 **AWS SES** (`NOTIFICATION_EMAIL_PROVIDER=ses`):
 
@@ -164,7 +164,7 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 | `SES_REGION` | AWS region (e.g. `us-east-1`) |
 | `SES_USERNAME` | SES SMTP username |
 | `SES_PASSWORD` | SES SMTP password |
-| `SES_FROM` | Sender email address |
+| `SES_FROM` | Sender email address, with an optional name: `Party <party@example.com>` |
 
 ### 📱 SMS Providers (Optional)
 

@@ -253,7 +253,7 @@ func boolToInt(b bool) int {
 }
 
 // captureSMTP is a minimal SMTP server that accepts one message and records
-// the DATA payload, sufficient to exercise net/smtp.SendMail.
+// the DATA payload, sufficient to exercise a whole Send.
 type captureSMTP struct {
 	ln   net.Listener
 	addr string
