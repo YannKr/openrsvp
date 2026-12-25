@@ -8,6 +8,9 @@ export interface Organizer {
 	updatedAt: string;
 }
 
+/** What happens when a guest answers an email in their own words. */
+export type EmailReplies = 'off' | 'ask' | 'auto';
+
 export interface Event {
 	id: string;
 	organizerId: string;
@@ -23,6 +26,8 @@ export interface Event {
 	showGuestList: boolean;
 	childCountEnabled: boolean;
 	namedGuestsEnabled: boolean;
+	emailReplies: EmailReplies;
+	replyQuestion: boolean;
 	status: 'draft' | 'published' | 'cancelled' | 'archived';
 	shareToken: string;
 	rsvpDeadline?: string;
@@ -55,6 +60,8 @@ export interface EventSeries {
 	showGuestList: boolean;
 	childCountEnabled: boolean;
 	namedGuestsEnabled: boolean;
+	emailReplies: EmailReplies;
+	replyQuestion: boolean;
 	rsvpDeadlineOffsetHours?: number;
 	maxCapacity?: number;
 	createdAt: string;
@@ -102,6 +109,47 @@ export interface Attendee {
 	people?: Person[];
 	createdAt: string;
 	updatedAt: string;
+}
+
+/** What one guest wrote by email and the host has not dealt with. */
+export interface OpenReply {
+	id: string;
+	attendee: Attendee;
+	/** Oldest first. */
+	mails: { text: string; quoted?: string; sender?: string; receivedAt: string }[];
+	reasons: string[];
+	problem?: string;
+	asked?: 'coming' | 'count';
+	health: boolean;
+	/** Empty when it is not clear whether the guest comes. */
+	status: string;
+	/** Where the language model runs that read it, if one did. */
+	model?: string;
+	suggestion: {
+		rsvpStatus: string;
+		plusOnes: number;
+		children: number;
+		people?: Person[];
+		dietaryNotes: string;
+		answers?: Record<string, string>;
+	};
+}
+
+export interface RepliesOverview {
+	enabled: boolean;
+	model: string;
+	keepDays: number;
+	mailbox: { checkedAt?: string; failing: boolean };
+	open: OpenReply[];
+	done: {
+		id: string;
+		attendeeId: string;
+		name: string;
+		status: 'settled' | 'accepted' | 'dismissed';
+		entered?: string;
+		text?: string;
+		receivedAt: string;
+	}[];
 }
 
 export interface Message {

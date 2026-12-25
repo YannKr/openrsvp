@@ -7,7 +7,8 @@
 	import { currentUser } from '#lib/stores/auth.js';
 	import { formatDateTime, isInPast } from '#lib/utils/dates.js';
 	import { getTimezoneOptions, getTimezoneLabel } from '#lib/utils/timezones.js';
-	import type { EventSeries, Event } from '#lib/types/index.js';
+	import type { EventSeries, Event, EmailReplies } from '#lib/types/index.js';
+	import EmailRepliesSetting from '#lib/components/EmailRepliesSetting.svelte';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -41,6 +42,8 @@
 	let editShowGuestList = $state(false);
 	let editChildCountEnabled = $state(false);
 	let editNamedGuestsEnabled = $state(false);
+	let editEmailReplies: EmailReplies = $state('off');
+	let editReplyQuestion = $state(false);
 	let editRsvpDeadlineOffsetHours = $state('');
 	let editMaxCapacity = $state('');
 	let editErrors: Record<string, string> = $state({});
@@ -110,6 +113,8 @@
 		editShowGuestList = series.showGuestList;
 		editChildCountEnabled = series.childCountEnabled;
 		editNamedGuestsEnabled = series.namedGuestsEnabled;
+		editEmailReplies = series.emailReplies ?? 'off';
+		editReplyQuestion = series.replyQuestion ?? false;
 		editRsvpDeadlineOffsetHours = series.rsvpDeadlineOffsetHours != null ? String(series.rsvpDeadlineOffsetHours) : '';
 		editMaxCapacity = series.maxCapacity != null ? String(series.maxCapacity) : '';
 		editErrors = {};
@@ -151,7 +156,9 @@
 				showHeadcount: editShowHeadcount,
 				showGuestList: editShowGuestList,
 				childCountEnabled: editChildCountEnabled,
-				namedGuestsEnabled: editNamedGuestsEnabled
+				namedGuestsEnabled: editNamedGuestsEnabled,
+				emailReplies: editEmailReplies,
+				replyQuestion: editReplyQuestion
 			};
 			if (editDurationMinutes) body.durationMinutes = parseInt(editDurationMinutes);
 			if (editRsvpDeadlineOffsetHours) body.rsvpDeadlineOffsetHours = parseInt(editRsvpDeadlineOffsetHours);
@@ -318,6 +325,8 @@
 							<p class="text-xs text-neutral-400">Guests can name each person they bring, with a diet or allergy note. Good for seated dinners and weddings.</p>
 						</div>
 					</label>
+
+					<EmailRepliesSetting bind:mode={editEmailReplies} bind:question={editReplyQuestion} />
 
 					<fieldset class="pt-2">
 						<legend class="text-sm font-medium text-neutral-700 mb-3">Guest Visibility</legend>
