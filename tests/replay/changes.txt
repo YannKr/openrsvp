@@ -6,3 +6,18 @@
 #
 # After a release, name it here and start with an empty list.
 compare with v1.11.0
+
+The RSVP link and the deletion warning go through the outbox, so they are in the log and have the pixel
+    GET /api/v1/notifications/event/{id}: *
+    GET /api/v1/notifications/event/{id}/stats: *
+    GET /api/v1/admin/stats: *
+    GET /api/v1/auth/me/export: json.notificationLog*
+    rows of notification_log: *
+    rows of notification_outbox: *
+    email to a host: Data Retention Notice — *: header Date changed
+    email to a host: Data Retention Notice — *: html, 1 lines gone and 1 new: *track/open*
+    email to a guest: Your RSVP Link — *: header Date changed
+    email to a guest: Your RSVP Link — *: html, 1 lines gone and 1 new: *track/open*
+
+A restart does not send the deletion warning again
+    email to a host: Data Retention Notice — *: missing
