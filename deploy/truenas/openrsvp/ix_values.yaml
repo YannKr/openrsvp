@@ -1,7 +1,7 @@
 images:
   image:
     repository: ghcr.io/yannkr/openrsvp
-    tag: "1.11.0@sha256:a91d1e2cce2ff982a21da035e3bd4cec83be4b99ed1f26c5862898a951993d84" # openrsvp
+    tag: "1.11.1@sha256:703396b99b1785c20f6ae3c1c0dff770727ceb255db5a18485cda026830a4e41" # openrsvp
   container_utils_image:
     repository: ghcr.io/truenas/containers/container-utils
     tag: "1.1.2@sha256:6ddfdc314af9d18cfacb836ad266ef0ed91fecaa3686b20be72e464972860c08"
