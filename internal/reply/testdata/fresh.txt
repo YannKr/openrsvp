@@ -1,0 +1,153 @@
+# 150 more made-up replies, in the format of replies.txt. They were written after
+# the reader and only to measure it: it is not tuned to them, and the test prints
+# totals. Made up means that they show bugs, not how well it does with real guests.
+en | yes 2 | Put me down for two, please.
+en | yes | rsvp yes from me :)
+en | no | Gutted to be missing this, I'm on shift all day. Give the birthday girl a squeeze from me.
+en | yes 5 | Dear both, the five of us accept your kind invitation with great pleasure. The Hendersons
+en | ? | Did you mean the 12th or the 13th? The card says Saturday but the 13th is a Sunday.
+en | yes 3/1 ! | See you there, all three of us. Little one is coeliac so we'll pack her own sandwiches.
+en | no | We regret that a prior engagement prevents us from attending.
+en | maybe | Fifty-fifty at the moment, depends if the car gets fixed.
+en | yes | yesss finally a party
+en | ? | Dave's driving the kids over, I'll pick them up at six.
+en | yes ? | You had me at bouncy castle. We're there.
+en | no ! | Doc says I have to rest my back for a fortnight so I'll sit this one out.
+en | yes 2 | Yep! Me and Priyanka.
+en | ? | I thought this was next month?!
+en | no | hey hun soz cant do that wknd xx
+de | yes 2 | Bitte zwei Plätze für uns reservieren.
+de | yes | Ich freu mich wie Bolle, bis Samstag!
+de | no | An dem Tag heiratet meine Cousine, daher müssen wir leider passen.
+de | yes 5 | Familie Schuster nimmt die Einladung dankend an und erscheint mit fünf Personen.
+de | ? | Gilt die Einladung auch für Opa?
+de | yes 3/1 ! | Zu dritt kommen wir vorbei. Der Kleine bekommt von Erdbeeren Ausschlag.
+de | no | Hiermit sage ich höflich ab.
+de | maybe | Kommt drauf an, ob ich Urlaub kriege.
+de | yes | jaaa endlich mal wieder feiern
+de | ? | Oma bringt die Kinder, ich hole sie um sechs ab.
+de | yes ? | Hüpfburg? Da sagen wir nicht nein!
+de | no ! | Habe mir den Fuß gebrochen, wird also nix.
+de | yes 2 | Jo, der Kevin und ich.
+de | ? | War das nicht erst im März?
+de | no | sry schaff ich ned
+fr | yes 2 | Mettez-nous deux couverts !
+fr | yes | Trop hâte, à samedi !!
+fr | no | Ce jour-là ma cousine se marie, nous devrons donc passer notre tour.
+fr | yes 5 | La famille Morel accepte avec joie votre invitation et sera présente au nombre de cinq.
+fr | ? | Est-ce que papi est invité lui aussi ?
+fr | yes 3/1 ! | On passe à trois. Le petit fait des plaques avec les fraises.
+fr | no | Je vous prie de bien vouloir m'excuser, un engagement antérieur me retient.
+fr | maybe | Ça dépend si j'ai mon samedi.
+fr | yes | ouiii enfin une fête
+fr | ? | Mamie dépose les enfants, je les récupère à 18 h.
+fr | yes ? | Un château gonflable ? On ne dit pas non !
+fr | no ! | Je me suis cassé le pied, ce sera pour une autre fois.
+fr | yes 2 | Ouais, Kevin et moi.
+fr | ? | C'était pas en mars ?
+fr | no | dsl jpeux pas ce wkd
+es | yes 2 | Guárdanos dos sitios, porfa.
+es | yes | ¡Qué ganas, nos vemos el sábado!
+es | no | Ese día se casa mi prima, así que nos lo perdemos.
+es | yes 5 | La familia Ortega acepta encantada su invitación y acudirá con cinco personas.
+es | ? | ¿El abuelo también está invitado?
+es | yes 3/1 ! | Nos pasamos los tres. Al peque le salen ronchas con las fresas.
+es | no | Lamento comunicarle que un compromiso previo me impide asistir.
+es | maybe | Depende de si libro el sábado.
+es | yes | siii por fin una fiesta
+es | ? | La abuela lleva a los niños y yo los recojo a las seis.
+es | yes ? | ¿Castillo hinchable? ¡A eso no decimos que no!
+es | no ! | Me he roto el pie, así que otra vez será.
+es | yes 2 | Sip, Kevin y yo.
+es | ? | ¿No era en marzo?
+es | no | sorry tía no puedo ese finde
+it | yes 2 | Tieni due posti per noi!
+it | yes | Non vedo l'ora, a sabato!
+it | no | Quel giorno si sposa mia cugina, quindi dobbiamo saltare.
+it | yes 5 | La famiglia Conti accetta con gioia il vostro invito e sarà presente in cinque.
+it | ? | È invitato anche il nonno?
+it | yes 3/1 ! | Passiamo in tre. Al piccolo le fragole fanno venire le bolle.
+it | no | Con rammarico devo declinare per un impegno precedente.
+it | maybe | Dipende se mi danno il sabato libero.
+it | yes | siii finalmente una festa
+it | ? | La nonna porta i bambini, io li riprendo alle sei.
+it | yes ? | Il castello gonfiabile? Non si dice di no!
+it | no ! | Mi sono rotto il piede, sarà per un'altra volta.
+it | yes 2 | Sì dai, io e Kevin.
+it | ? | Ma non era a marzo?
+it | no | scusa nn riesco quel weekend
+pt | yes 2 | Guarda dois lugares para nós!
+pt | yes | Mal posso esperar, até sábado!
+pt | no | Nesse dia casa-se a minha prima, por isso temos de faltar.
+pt | yes 5 | A família Sousa aceita com alegria o vosso convite e estará presente com cinco pessoas.
+pt | ? | O avô também está convidado?
+pt | yes 3/1 ! | Passamos aí os três. O pequeno fica com manchas quando come morangos.
+pt | no | Lamento informar que um compromisso anterior me impede de comparecer.
+pt | maybe | Depende se tiver folga no sábado.
+pt | yes | simmm finalmente uma festa
+pt | ? | A avó leva os miúdos e eu vou buscá-los às seis.
+pt | yes ? | Castelo insuflável? A isso não dizemos que não!
+pt | no ! | Parti o pé, fica para outra vez.
+pt | yes 2 | Bora, eu e o Kevin.
+pt | ? | Não era em março?
+pt | no | desculpa miga n dá esse fds
+nl | yes 2 | Hou maar twee plekjes voor ons vrij!
+nl | yes | Kan niet wachten, tot zaterdag!
+nl | no | Die dag trouwt mijn nicht, dus we moeten verstek laten gaan.
+nl | yes 5 | De familie Bakker neemt de uitnodiging graag aan en komt met vijf personen.
+nl | ? | Is opa ook uitgenodigd?
+nl | yes 3/1 ! | We wippen met zijn drietjes langs. De jongste krijgt bultjes van aardbeien.
+nl | no | Tot mijn spijt moet ik wegens een eerdere afspraak bedanken voor de eer.
+nl | maybe | Hangt ervan af of ik vrij krijg.
+nl | yes | jaaa eindelijk weer een feestje
+nl | ? | Oma brengt de kinderen, ik haal ze om zes uur op.
+nl | yes ? | Een springkussen? Daar zeggen we geen nee tegen!
+nl | no ! | Ik heb mijn voet gebroken, dus het wordt niks.
+nl | yes 2 | Yes, Kevin en ik.
+nl | ? | Was dat niet pas in maart?
+nl | no | sorry lukt niet dat wknd
+pl | yes 2 | Poprosimy dwa miejsca dla nas.
+pl | yes | Już nie mogę się doczekać, do soboty!
+pl | no | Tego dnia moja kuzynka bierze ślub, więc nas nie będzie.
+pl | yes 5 | Rodzina Kowalskich z radością przyjmuje zaproszenie i stawi się w pięć osób.
+pl | ? | Czy dziadek też jest zaproszony?
+pl | yes 3/1 ! | Wpadniemy w trójkę. Mały dostaje wysypki po truskawkach.
+pl | no | Z żalem muszę odmówić z powodu wcześniejszych zobowiązań.
+pl | maybe | Zależy, czy dostanę wolną sobotę.
+pl | yes | taaak nareszcie impreza
+pl | ? | Babcia przywiezie dzieci, a ja je odbiorę o szóstej.
+pl | yes ? | Dmuchany zamek? Takim rzeczom się nie odmawia!
+pl | no ! | Złamałem nogę, więc nic z tego.
+pl | yes 2 | No jasne, ja i Kevin.
+pl | ? | Czy to nie miało być w marcu?
+pl | no | sorki nie wyrobie sie w ten wknd
+sv | yes 2 | Håll två platser åt oss!
+sv | yes | Längtar redan, vi ses på lördag!
+sv | no | Den dagen gifter sig min kusin, så vi får avstå.
+sv | yes 5 | Familjen Lindqvist tackar ja till inbjudan och kommer fem personer.
+sv | ? | Är morfar också bjuden?
+sv | yes 3/1 ! | Vi tittar förbi alla tre. Minstingen får utslag av jordgubbar.
+sv | no | Jag måste tyvärr avböja på grund av ett tidigare åtagande.
+sv | maybe | Det beror på om jag får ledigt.
+sv | yes | jaaa äntligen fest
+sv | ? | Mormor kör barnen, jag hämtar dem klockan sex.
+sv | yes ? | Hoppborg? Det säger vi inte nej till!
+sv | no ! | Jag har brutit foten så det blir inget.
+sv | yes 2 | Japp, Kevin och jag.
+sv | ? | Var det inte i mars?
+sv | no | sry funkar inte den helgen
+tr | yes 2 | Bize iki kişilik yer ayırın lütfen.
+tr | yes | Sabırsızlıkla bekliyorum, cumartesi görüşürüz!
+tr | no | O gün kuzenim evleniyor, o yüzden katılamıyoruz.
+tr | yes 5 | Yılmaz ailesi davetinizi sevinçle kabul ediyor, beş kişi olarak orada olacağız.
+tr | ? | Dedem de davetli mi?
+tr | yes 3/1 ! | Üçümüz uğrayacağız. Küçüğün çilekten vücudu kızarıyor.
+tr | no | Önceden verilmiş bir sözüm nedeniyle maalesef gelemeyeceğimi bildirmek isterim.
+tr | maybe | Cumartesi izin alabilirsem belli olur.
+tr | yes | eveeet sonunda bir parti
+tr | ? | Çocukları babaannesi getirecek, ben altıda alırım.
+tr | yes ? | Şişme kale mi? Buna hayır denmez!
+tr | no ! | Ayağımı kırdım, başka sefere artık.
+tr | yes 2 | Olur, Kevin ve ben.
+tr | ? | Mart'ta değil miydi?
+tr | no | kusura bakma o hafta sonu olmuyor

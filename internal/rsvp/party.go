@@ -194,12 +194,13 @@ func (a *Attendee) OthersLabel(questions *ExportQuestionsData) string {
 
 // changeParty applies a change to the party of a: the people in it, or only
 // their number and the number of children. Nil means that it was not sent, and
-// people decide over the numbers. It changes nothing when it returns an error.
-func (s *Service) changeParty(ctx context.Context, ev *event.Event, a *Attendee, plusOnes, children *int, people []Person) error {
+// people decide over the numbers. byHost lets required questions stay open. It
+// changes nothing when it returns an error.
+func (s *Service) changeParty(ctx context.Context, ev *event.Event, a *Attendee, plusOnes, children *int, people []Person, byHost bool) error {
 	changed := *a
 	if len(people) > 0 {
 		var err error
-		if changed.People, err = s.checkPeople(ctx, ev, a, people); err != nil {
+		if changed.People, err = s.checkPeople(ctx, ev, a, people, byHost); err != nil {
 			return err
 		}
 		changed.PlusOnes = len(people) - 1
@@ -235,7 +236,7 @@ func (s *Service) changeParty(ctx context.Context, ev *event.Event, a *Attendee,
 
 // checkPeople cleans up the people sent for the party of a, and carries over
 // what a client cannot see or did not send.
-func (s *Service) checkPeople(ctx context.Context, ev *event.Event, a *Attendee, people []Person) ([]Person, error) {
+func (s *Service) checkPeople(ctx context.Context, ev *event.Event, a *Attendee, people []Person, byHost bool) ([]Person, error) {
 	if len(people) > 1+maxPlusOnes {
 		return nil, validationErrorf("a party can have at most %d people", 1+maxPlusOnes)
 	}
@@ -308,7 +309,7 @@ func (s *Service) checkPeople(ctx context.Context, ev *event.Event, a *Attendee,
 
 	if s.checkPersonAnswers != nil {
 		var err error
-		if answers, err = s.checkPersonAnswers(ctx, ev.ID, answers, storedAnswers, ev.NamedGuestsEnabled); err != nil {
+		if answers, err = s.checkPersonAnswers(ctx, ev.ID, answers, storedAnswers, ev.NamedGuestsEnabled && !byHost); err != nil {
 			return nil, err
 		}
 	}

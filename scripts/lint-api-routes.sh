@@ -46,6 +46,7 @@ extract_routes() {
   extract_routes seating   /seating
   extract_routes signup    /signup-lists
   extract_routes message   /messages
+  extract_routes reply     /replies
   extract_routes scheduler /reminders
   extract_routes feedback     /feedback
   extract_routes comment      /comments

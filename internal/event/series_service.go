@@ -89,6 +89,13 @@ func (s *SeriesService) CreateSeries(ctx context.Context, organizerID string, re
 	if req.NamedGuestsEnabled != nil {
 		namedGuestsEnabled = *req.NamedGuestsEnabled
 	}
+	emailReplies := false
+	if req.EmailReplies != nil {
+		if err := checkReplies(*req.EmailReplies, s.eventService.repliesEnabled); err != nil {
+			return nil, err
+		}
+		emailReplies = *req.EmailReplies
+	}
 
 	var recurrenceEnd *time.Time
 	if req.RecurrenceEnd != nil && *req.RecurrenceEnd != "" {
@@ -122,6 +129,7 @@ func (s *SeriesService) CreateSeries(ctx context.Context, organizerID string, re
 		ShowGuestList:           showGuestList,
 		ChildCountEnabled:       childCountEnabled,
 		NamedGuestsEnabled:      namedGuestsEnabled,
+		EmailReplies:            emailReplies,
 		RSVPDeadlineOffsetHours: req.RSVPDeadlineOffsetHours,
 		MaxCapacity:             req.MaxCapacity,
 	}
@@ -333,6 +341,12 @@ func (s *SeriesService) UpdateSeries(ctx context.Context, seriesID, organizerID 
 	if req.NamedGuestsEnabled != nil {
 		series.NamedGuestsEnabled = *req.NamedGuestsEnabled
 	}
+	if req.EmailReplies != nil && *req.EmailReplies != series.EmailReplies {
+		if err := checkReplies(*req.EmailReplies, s.eventService.repliesEnabled); err != nil {
+			return nil, err
+		}
+		series.EmailReplies = *req.EmailReplies
+	}
 	if req.RSVPDeadlineOffsetHours != nil {
 		series.RSVPDeadlineOffsetHours = req.RSVPDeadlineOffsetHours
 	}
@@ -381,6 +395,7 @@ func (s *SeriesService) updateFutureOccurrences(ctx context.Context, series *Eve
 		ev.ShowGuestList = series.ShowGuestList
 		ev.ChildCountEnabled = series.ChildCountEnabled
 		ev.NamedGuestsEnabled = series.NamedGuestsEnabled
+		ev.EmailReplies = series.EmailReplies
 		ev.MaxCapacity = series.MaxCapacity
 		ev.WaitlistEnabled = series.MaxCapacity != nil
 
@@ -548,6 +563,7 @@ func (s *SeriesService) buildOccurrenceFromSeries(series *EventSeries, eventDate
 		ShowGuestList:      series.ShowGuestList,
 		ChildCountEnabled:  series.ChildCountEnabled,
 		NamedGuestsEnabled: series.NamedGuestsEnabled,
+		EmailReplies:       series.EmailReplies,
 		RSVPDeadline:       rsvpDeadline,
 		MaxCapacity:        series.MaxCapacity,
 		WaitlistEnabled:    waitlistEnabled,

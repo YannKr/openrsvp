@@ -42,6 +42,10 @@ func (s *Store) GetInstanceStats(ctx context.Context) (*InstanceStats, error) {
 		return nil, fmt.Errorf("notification stats: %w", err)
 	}
 
+	if err := s.loadSuggestionStats(ctx, &stats.Suggestions); err != nil {
+		return nil, fmt.Errorf("suggestion stats: %w", err)
+	}
+
 	return stats, nil
 }
 
@@ -190,6 +194,35 @@ func (s *Store) loadNotificationStats(ctx context.Context, out *NotificationStat
 			out.Bounced += count
 		case "complained":
 			out.Complained += count
+		}
+	}
+	return rows.Err()
+}
+
+func (s *Store) loadSuggestionStats(ctx context.Context, out *SuggestionStats) error {
+	rows, err := s.db.QueryContext(ctx, "SELECT outcome, SUM(count) FROM reply_scores GROUP BY outcome")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var outcome string
+		var count int
+		if err := rows.Scan(&outcome, &count); err != nil {
+			return err
+		}
+		switch outcome {
+		case "unchanged":
+			out.Unchanged = count
+		case "completed":
+			out.Completed = count
+		case "corrected":
+			out.Corrected = count
+		case "dismissed":
+			out.Dismissed = count
+		case "empty":
+			out.Empty = count
 		}
 	}
 	return rows.Err()

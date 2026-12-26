@@ -55,6 +55,12 @@
 		{ label: 'Failed', value: stats.notifications.failed, color: 'text-error' },
 	] : []);
 
+	const suggestionsUsed = $derived.by(() => {
+		if (!stats?.suggestions) return 0;
+		const { unchanged, completed, corrected, dismissed } = stats.suggestions;
+		return unchanged + completed + corrected + dismissed;
+	});
+
 	const featureItems = $derived(stats ? [
 		{ label: 'Waitlist', value: stats.features.waitlistEvents },
 		{ label: 'Comments', value: stats.features.commentsEnabledEvents },
@@ -181,6 +187,12 @@
 					{/each}
 				</div>
 			</div>
+
+			{#if suggestionsUsed > 0}
+				<p class="mt-6 text-xs text-neutral-500">
+					Answers by email: hosts accepted {stats.suggestions.unchanged} of {suggestionsUsed} suggestions unchanged, filled in what was empty in {stats.suggestions.completed}, corrected {stats.suggestions.corrected} and closed {stats.suggestions.dismissed}. For {stats.suggestions.empty} answers there was no suggestion.
+				</p>
+			{/if}
 		{/if}
 	</div>
 </AppShell>

@@ -151,6 +151,12 @@ func (s *Store) Update(ctx context.Context, a *Attendee) error {
 // UpdateWith persists changes to an attendee and runs also in the same
 // transaction. also may be nil.
 func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFunc) error {
+	return s.updateOnly(ctx, a, nil, also)
+}
+
+// updateOnly is UpdateWith for an attendee that is still the same as was. Else it
+// changes nothing and returns ErrChanged. was may be nil.
+func (s *Store) updateOnly(ctx context.Context, a, was *Attendee, also database.TxFunc) error {
 	a.settleParty()
 	now := time.Now().UTC().Format(time.RFC3339)
 
@@ -158,13 +164,22 @@ func (s *Store) UpdateWith(ctx context.Context, a *Attendee, also database.TxFun
 		if err := database.LockEvent(ctx, s.db, tx, a.EventID); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx,
-			`UPDATE attendees SET name = ?, email = ?, phone = ?, rsvp_status = ?, contact_method = ?, dietary_notes = ?, plus_ones = ?, children = ?, updated_at = ?
-		 WHERE id = ?`,
-			a.Name, a.Email, a.Phone, a.RSVPStatus, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.Children, now, a.ID,
-		)
+		query := `UPDATE attendees SET name = ?, email = ?, phone = ?, rsvp_status = ?, contact_method = ?, dietary_notes = ?, plus_ones = ?, children = ?, updated_at = ?
+		 WHERE id = ?`
+		args := []any{a.Name, a.Email, a.Phone, a.RSVPStatus, a.ContactMethod, a.DietaryNotes, a.PlusOnes, a.Children, now, a.ID}
+		if was != nil {
+			// The time has only seconds, so what people change most is compared too.
+			query += ` AND updated_at = ? AND rsvp_status = ? AND plus_ones = ? AND children = ? AND dietary_notes = ?`
+			args = append(args, was.UpdatedAt.UTC().Format(time.RFC3339), was.RSVPStatus, was.PlusOnes, was.Children, was.DietaryNotes)
+		}
+		result, err := tx.ExecContext(ctx, query, args...)
 		if err != nil {
 			return err
+		}
+		if was != nil {
+			if updated, err := result.RowsAffected(); err != nil || updated == 0 {
+				return errors.Join(err, ErrChanged)
+			}
 		}
 		// Somebody can have removed the guest meanwhile.
 		if updated, err := result.RowsAffected(); err != nil || updated == 0 {

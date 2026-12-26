@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -84,6 +85,9 @@ type Config struct {
 	// NotificationWorkers is the number of emails and texts sent at once.
 	NotificationWorkers int
 
+	// Replies lets guests answer an email in their own words.
+	Replies RepliesConfig
+
 	// Email Tracking
 	EmailOpenTrackingEnabled  bool
 	EmailClickTrackingEnabled bool
@@ -98,6 +102,63 @@ type Config struct {
 	DefaultTimezone string
 	AllowSignups    bool
 	SupportEmail    string
+}
+
+// RepliesConfig says where the answers of guests arrive and what reads them. The
+// feature is off while Address is empty.
+type RepliesConfig struct {
+	// Address is what guests answer to, with {token} where the secret of each
+	// guest goes.
+	Address      string
+	IMAPHost     string
+	IMAPPort     int
+	IMAPUsername string
+	IMAPPassword string
+	IMAPFolder   string
+	IMAPDelete   bool
+	CheckEvery   time.Duration
+	KeepDays     int
+	// A language model, if ModelProvider is not empty.
+	ModelProvider string
+	ModelURL      string
+	ModelName     string
+	ModelKey      string
+	// TLS is for tests, which have a certificate of their own.
+	TLS *tls.Config
+}
+
+// loadReplies reads the settings for answers by email.
+func loadReplies() (RepliesConfig, error) {
+	c := RepliesConfig{
+		Address:       strings.TrimSpace(getEnv("REPLY_ADDRESS", "")),
+		IMAPHost:      strings.TrimSpace(getEnv("IMAP_HOST", "")),
+		IMAPUsername:  getEnv("IMAP_USERNAME", ""),
+		IMAPPassword:  getEnv("IMAP_PASSWORD", ""),
+		IMAPFolder:    getEnv("IMAP_FOLDER", "INBOX"),
+		IMAPDelete:    getEnv("IMAP_DELETE", "false") == "true",
+		ModelProvider: strings.ToLower(strings.TrimSpace(getEnv("REPLY_MODEL_PROVIDER", ""))),
+		ModelURL:      strings.TrimSpace(getEnv("REPLY_MODEL_URL", "")),
+		ModelName:     strings.TrimSpace(getEnv("REPLY_MODEL_NAME", "")),
+		ModelKey:      getEnv("REPLY_MODEL_KEY", ""),
+	}
+	var err error
+	if c.KeepDays, err = strconv.Atoi(getEnv("REPLY_KEEP_DAYS", "14")); err != nil || c.KeepDays < 1 || c.KeepDays > 365 {
+		return c, fmt.Errorf("invalid REPLY_KEEP_DAYS: must be a number from 1 to 365")
+	}
+	if c.Address == "" {
+		// Replies that came while it was on are still erased in time.
+		return RepliesConfig{KeepDays: c.KeepDays}, nil
+	}
+	if c.IMAPHost == "" || c.IMAPUsername == "" || c.IMAPPassword == "" {
+		return c, fmt.Errorf("REPLY_ADDRESS needs a mailbox: set IMAP_HOST, IMAP_USERNAME and IMAP_PASSWORD")
+	}
+	if c.IMAPPort, err = strconv.Atoi(getEnv("IMAP_PORT", "993")); err != nil || c.IMAPPort < 1 || c.IMAPPort > 65535 {
+		return c, fmt.Errorf("invalid IMAP_PORT: must be 993, or 143 for STARTTLS")
+	}
+	if c.CheckEvery, err = time.ParseDuration(getEnv("REPLY_CHECK_EVERY", "1m")); err != nil || c.CheckEvery < 10*time.Second || c.CheckEvery > 24*time.Hour {
+		return c, fmt.Errorf("invalid REPLY_CHECK_EVERY: must be a time from 10s to 24h, such as 1m")
+	}
+	return c, nil
 }
 
 // Load reads environment variables (optionally from .env) and returns a Config.
@@ -195,6 +256,11 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid NOTIFICATION_WORKERS: %d (must be between 1 and 100)", workers)
 	}
 
+	replies, err := loadReplies()
+	if err != nil {
+		return nil, err
+	}
+
 	cfg := &Config{
 		Port: port,
 		Env:  env,
@@ -246,6 +312,7 @@ func Load() (*Config, error) {
 		MaxCoHostsPerEvent: maxCoHosts,
 
 		NotificationWorkers: workers,
+		Replies:             replies,
 
 		EmailOpenTrackingEnabled:  getEnv("EMAIL_OPEN_TRACKING_ENABLED", "true") == "true",
 		EmailClickTrackingEnabled: getEnv("EMAIL_CLICK_TRACKING_ENABLED", "false") == "true",

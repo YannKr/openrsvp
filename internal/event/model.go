@@ -20,6 +20,7 @@ type Event struct {
 	ShowGuestList      bool       `json:"showGuestList"`
 	ChildCountEnabled  bool       `json:"childCountEnabled"`
 	NamedGuestsEnabled bool       `json:"namedGuestsEnabled"`
+	EmailReplies       bool       `json:"emailReplies"` // guests can answer emails in their own words
 	RSVPDeadline       *time.Time `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int       `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    bool       `json:"waitlistEnabled"`
@@ -55,6 +56,7 @@ type CreateEventRequest struct {
 	ShowGuestList      *bool   `json:"showGuestList,omitempty"`
 	ChildCountEnabled  *bool   `json:"childCountEnabled,omitempty"`
 	NamedGuestsEnabled *bool   `json:"namedGuestsEnabled,omitempty"`
+	EmailReplies       *bool   `json:"emailReplies,omitempty"`
 	RSVPDeadline       *string `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int    `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    *bool   `json:"waitlistEnabled,omitempty"`
@@ -124,6 +126,7 @@ type UpdateEventRequest struct {
 	ShowGuestList      *bool   `json:"showGuestList,omitempty"`
 	ChildCountEnabled  *bool   `json:"childCountEnabled,omitempty"`
 	NamedGuestsEnabled *bool   `json:"namedGuestsEnabled,omitempty"`
+	EmailReplies       *bool   `json:"emailReplies,omitempty"`
 	RSVPDeadline       *string `json:"rsvpDeadline,omitempty"`
 	MaxCapacity        *int    `json:"maxCapacity,omitempty"`
 	WaitlistEnabled    *bool   `json:"waitlistEnabled,omitempty"`

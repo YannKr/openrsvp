@@ -1,0 +1,154 @@
+# Held-out made-up replies, in the format of replies.txt. They were written
+# before the reader and kept apart: the test prints only totals for them, so
+# that nobody tunes the reader to single cases. Made up means that they show
+# bugs, not how well the reader does with real guests.
+en | yes 2 | Hi! Thanks for having us. My partner and I are happy to attend.
+en | yes 6/4 | The whole gang is coming: 2 grown-ups, 4 children. See you Saturday!
+en | no | So sorry to miss it, we have another party that day. Happy birthday to Maya!
+en | yes ! | Count me in! I am bringing my inhaler since your cat and I are not friends.
+en | yes 2 ! | Two of us are coming. Sam is veggie and swells up with egg.
+en | ? | Tom said he would come but I have to work, so no idea.
+en | yes | That sounds lovely, I accept with pleasure.
+en | maybe | It's a maybe from me, work is crazy right now.
+en | ? | My number changed, please use 555 0134.
+en | no | No can do, sorry!
+en | ? | Could my sister come instead of me?
+en | yes | I am so there!!!
+en | no | Regretfully I must decline.
+en | yes 3 | Party of three please
+en | yes ? ! | We're coming, but please keep the dog away, Lily gets hives.
+de | yes ? | Hallo ihr Lieben, super Idee, wir sind auf jeden Fall dabei!
+de | yes 4/2 | Gerne! Wir kommen mit 2 Kindern, also 4 Personen.
+de | no | Da sind wir schon verplant, schade. Feiert schön!
+de | yes ! | Komme gern, darf aber keine Milch, sonst geht es mir schlecht.
+de | ? | Mein Mann kommt, ich leider nicht.
+de | maybe | Kann ich dir erst nächste Woche sagen.
+de | yes 2 | Wir beide freuen uns und kommen gern.
+de | no | Bin leider raus.
+de | yes | Klingt super, zähl auf mich!
+de | ? | Ich habe die Adresse nicht mehr, wo ist das?
+de | yes 3/1 ! | Wir sind zu dritt, der Kleine hat Asthma, bitte nicht rauchen.
+de | no | Das wird bei mir leider nichts.
+de | yes 1 | Ich komme allein.
+de | ? | Kann ich meinen Hund mitbringen?
+de | no ! | Ich liege mit Grippe im Bett und kann nicht kommen.
+fr | yes ? | Coucou, trop bien ! On sera là sans faute.
+fr | yes 4/2 | Oui pour nous : deux adultes, deux enfants.
+fr | no | Hélas, ce sera sans nous. Bonne fête !
+fr | yes ! | Je viens avec joie. Je ne tolère pas le lait.
+fr | ? | Mon mari viendra, moi non.
+fr | maybe | Je te confirme ça la semaine prochaine.
+fr | yes 2 | Tous les deux, avec plaisir !
+fr | no | Impossible pour moi, désolé.
+fr | yes | Comptez sur moi !
+fr | ? | Où est-ce que ça se passe exactement ?
+fr | yes 3 ! | On sera trois. Notre fils est asthmatique, évitez les bougies parfumées svp.
+fr | no | Je suis au regret de décliner.
+fr | yes 1 | Je viendrai seule.
+fr | ? | Peut-on amener le chien ?
+fr | no ! | J'ai la grippe, je reste au lit.
+es | yes ? | ¡Hola! Qué ilusión, allí nos vemos.
+es | yes 4/2 | Vamos los cuatro, dos adultos y dos niños.
+es | no | Qué lástima, ese día ya tenemos planes. ¡Feliz cumpleaños!
+es | yes ! | Voy encantada, eso sí, la leche me sienta mal.
+es | ? | Mi marido va, yo no.
+es | maybe | Te lo confirmo la semana que viene.
+es | yes 2 | Vamos los dos, gracias.
+es | no | Imposible, lo siento mucho.
+es | yes | Me apunto
+es | ? | ¿Dónde es exactamente?
+es | yes 3 ! | Seremos tres. Nuestro hijo es asmático, por favor sin humo.
+es | no | Esta vez no va a poder ser.
+es | yes 1 | Iré solo.
+es | ? | ¿Puedo llevar al perro?
+es | no ! | Estoy en cama con gripe, no iré.
+it | yes ? | Ciao! Che bello, ci vediamo lì.
+it | yes 4/2 | Veniamo tutti e quattro, due adulti e due bambini.
+it | no | Che peccato, abbiamo già un impegno. Tanti auguri!
+it | yes ! | Vengo con piacere, però il latte mi fa male.
+it | ? | Mio marito viene, io no.
+it | maybe | Ti confermo la settimana prossima.
+it | yes 2 | Veniamo in due, grazie.
+it | no | Impossibile per me, scusa.
+it | yes | Contaci!
+it | ? | Dov'è esattamente?
+it | yes 3 ! | Saremo in tre. Nostro figlio ha l'asma, per favore niente fumo.
+it | no | Stavolta passo.
+it | yes 1 | Vengo da sola.
+it | ? | Posso portare il cane?
+it | no ! | Ho l'influenza e sono a letto, non vengo.
+pt | yes ? | Olá! Que bom, lá nos vemos.
+pt | yes 4/2 | Vamos os quatro, dois adultos e duas crianças.
+pt | no | Que pena, já temos planos para esse dia. Parabéns!
+pt | yes ! | Vou com prazer, mas o leite faz-me mal.
+pt | ? | O meu marido vai, eu não.
+pt | maybe | Confirmo na próxima semana.
+pt | yes 2 | Vamos os dois, obrigada.
+pt | no | Impossível para mim, desculpa.
+pt | yes | Podes contar comigo!
+pt | ? | Onde é exatamente?
+pt | yes 3 ! | Seremos três. O nosso filho é asmático, por favor sem fumo.
+pt | no | Desta vez não vai dar.
+pt | yes 1 | Vou sozinha.
+pt | ? | Posso levar o cão?
+pt | no ! | Estou de cama com gripe, não vou.
+nl | yes ? | Hoi! Wat leuk, we zijn van de partij.
+nl | yes 4/2 | We komen met zijn vieren, twee volwassenen en twee kinderen.
+nl | no | Wat jammer, we hebben al plannen. Gefeliciteerd!
+nl | yes ! | Ik kom graag, maar van melk word ik beroerd.
+nl | ? | Mijn man komt, ik niet.
+nl | maybe | Ik laat het volgende week weten.
+nl | yes 2 | We komen allebei, bedankt.
+nl | no | Dat gaat mij niet lukken, sorry.
+nl | yes | Reken op mij!
+nl | ? | Waar is het precies?
+nl | yes 3 ! | We zijn met zijn drieën. Onze zoon heeft astma, graag niet roken.
+nl | no | Deze keer sla ik over.
+nl | yes 1 | Ik kom alleen.
+nl | ? | Mag de hond mee?
+nl | no ! | Ik lig met griep in bed, ik kom niet.
+pl | yes ? | Cześć! Super, na pewno wpadniemy.
+pl | yes 4/2 | Będziemy we czwórkę, dwoje dorosłych i dwoje dzieci.
+pl | no | Szkoda, mamy już plany. Wszystkiego najlepszego!
+pl | yes ! | Chętnie przyjdę, ale po mleku źle się czuję.
+pl | ? | Mąż przyjdzie, ja nie.
+pl | maybe | Potwierdzę w przyszłym tygodniu.
+pl | yes 2 | Przyjdziemy oboje, dziękujemy.
+pl | no | Nie dam rady, przykro mi.
+pl | yes | Możesz na mnie liczyć!
+pl | ? | Gdzie to dokładnie jest?
+pl | yes 3 ! | Będziemy w trójkę. Nasz syn ma astmę, prosimy bez dymu.
+pl | no | Tym razem odpuszczam.
+pl | yes 1 | Przyjdę sama.
+pl | ? | Mogę zabrać psa?
+pl | no ! | Leżę w łóżku z grypą, nie przyjdę.
+sv | yes ? | Hej! Vad roligt, vi är med.
+sv | yes 4/2 | Vi kommer alla fyra, två vuxna och två barn.
+sv | no | Vad synd, vi har redan planer. Grattis!
+sv | yes ! | Jag kommer gärna, men jag mår dåligt av mjölk.
+sv | ? | Min man kommer, inte jag.
+sv | maybe | Jag bekräftar nästa vecka.
+sv | yes 2 | Vi kommer båda två, tack.
+sv | no | Det går tyvärr inte för mig.
+sv | yes | Räkna med mig!
+sv | ? | Var är det exakt?
+sv | yes 3 ! | Vi blir tre. Vår son har astma, snälla ingen rök.
+sv | no | Jag står över den här gången.
+sv | yes 1 | Jag kommer ensam.
+sv | ? | Får jag ta med hunden?
+sv | no ! | Jag ligger i sängen med influensa, jag kommer inte.
+tr | yes ? | Merhaba! Ne güzel, orada olacağız.
+tr | yes 4/2 | Dört kişi geliyoruz, iki yetişkin ve iki çocuk.
+tr | no | Ne yazık, o gün başka planımız var. Doğum günün kutlu olsun!
+tr | yes ! | Seve seve gelirim ama süt bana dokunuyor.
+tr | ? | Kocam geliyor, ben gelmiyorum.
+tr | maybe | Haftaya kesinleştiririm.
+tr | yes 2 | İkimiz de geliyoruz, teşekkürler.
+tr | no | Benim için mümkün değil, kusura bakma.
+tr | yes | Beni de sayın!
+tr | ? | Tam olarak nerede?
+tr | yes 3 ! | Üç kişiyiz. Oğlumuz astım hastası, lütfen sigara içilmesin.
+tr | no | Bu sefer gelemeyeceğim.
+tr | yes 1 | Tek başıma geliyorum.
+tr | ? | Köpeğimi getirebilir miyim?
+tr | no ! | Grip oldum, yatıyorum, gelemem.

@@ -67,6 +67,7 @@ func (p *SendGridProvider) Channel() notification.Channel {
 type sendGridRequest struct {
 	Personalizations []sendGridPersonalization `json:"personalizations"`
 	From             sendGridAddress           `json:"from"`
+	ReplyTo          *sendGridAddress          `json:"reply_to,omitempty"`
 	Subject          string                    `json:"subject"`
 	Content          []sendGridContent         `json:"content"`
 	Attachments      []sendGridAttachment      `json:"attachments,omitempty"`
@@ -154,8 +155,19 @@ func (p *SendGridProvider) Send(ctx context.Context, msg *notification.Message) 
 	if msg.ID != "" {
 		payload.CustomArgs = map[string]string{"openrsvp_message_id": msg.ID}
 	}
+	payload.Headers = map[string]string{}
 	if msg.UnsubscribeURL != "" {
-		payload.Headers = map[string]string{"List-Unsubscribe": "<" + stripCRLF(msg.UnsubscribeURL) + ">"}
+		payload.Headers["List-Unsubscribe"] = "<" + stripCRLF(msg.UnsubscribeURL) + ">"
+	}
+	if msg.ReplyTo != "" {
+		payload.ReplyTo = &sendGridAddress{Email: msg.ReplyTo}
+	}
+	if msg.Automatic {
+		payload.Headers["Auto-Submitted"] = "auto-generated"
+	}
+	if msg.InReplyTo != "" {
+		id := "<" + stripCRLF(msg.InReplyTo) + ">"
+		payload.Headers["In-Reply-To"], payload.Headers["References"] = id, id
 	}
 
 	// Add attachments if present.

@@ -3,13 +3,20 @@ import { api } from '#lib/api/client.js';
 
 export const smsEnabled = writable(false);
 
+// Whether this server receives answers by email, and where the language model runs
+// that reads them: the name of a host, 'local', or empty without one.
+export const emailRepliesAvailable = writable(false);
+export const replyModel = writable('');
+
 let loaded = false;
 
 export async function loadAppConfig() {
 	if (loaded) return;
 	try {
-		const result = await api.get<{ data: { smsEnabled: boolean } }>('/config');
+		const result = await api.get<{ data: { smsEnabled: boolean; emailReplies?: boolean; replyModel?: string } }>('/config');
 		smsEnabled.set(result.data.smsEnabled);
+		emailRepliesAvailable.set(result.data.emailReplies ?? false);
+		replyModel.set(result.data.replyModel ?? '');
 		loaded = true;
 	} catch {
 		smsEnabled.set(false);
