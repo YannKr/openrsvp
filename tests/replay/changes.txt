@@ -5,12 +5,4 @@
 # that a party becomes another story there: the rest of it is not compared.
 #
 # After a release, name it here and start with an empty list.
-compare with v1.10.0
-
-Hosts can keep sign-up lists with an event
-    rows of signup_lists: new
-    rows of signup_items: new
-    rows of signups: new
-    GET /api/v1/auth/me/export: json.signupLists added
-    GET /api/v1/auth/me/export: json.signupItems added
-    GET /api/v1/auth/me/export: json.signups added
+compare with v1.11.0
