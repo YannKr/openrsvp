@@ -63,16 +63,21 @@ func findOrganizerByID(ctx context.Context, exec executor, id string) (*Organize
 }
 
 // CreateOrganizer creates a new organizer with the given email. The ID is
-// generated as a UUIDv7.
+// generated as a UUIDv7. When two requests for a new address arrive together,
+// the second gets the account of the first.
 func (s *Store) CreateOrganizer(ctx context.Context, email string) (*Organizer, error) {
 	id := uuid.Must(uuid.NewV7()).String()
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
-		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+		result, err := tx.ExecContext(ctx,
+			"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING",
 			id, email, "", now, now,
-		); err != nil {
+		)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n == 0 {
 			return err
 		}
 		return markNewAccount(ctx, tx, id)
@@ -81,7 +86,7 @@ func (s *Store) CreateOrganizer(ctx context.Context, email string) (*Organizer, 
 		return nil, fmt.Errorf("create organizer: %w", err)
 	}
 
-	return s.FindOrganizerByID(ctx, id)
+	return s.FindOrganizerByEmail(ctx, email)
 }
 
 // UpdateOrganizer updates the name, timezone, and updated_at timestamp for an organizer.

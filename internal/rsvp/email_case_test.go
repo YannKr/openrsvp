@@ -32,8 +32,8 @@ func TestGuestEmailMatchIgnoresCase(t *testing.T) {
 
 	type mail struct{ to, body string }
 	sent := make(chan mail, 4)
-	svc.SetEmailSender(func(_ context.Context, to, _, _, plain string) error {
-		sent <- mail{to, plain}
+	svc.SetQueueLookup(func(_ context.Context, _ string, a *Attendee, _, _, plain string) error {
+		sent <- mail{*a.Email, plain}
 		return nil
 	})
 	expectLink := func(token string) {
