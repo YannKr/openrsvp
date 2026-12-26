@@ -54,7 +54,8 @@ const sanitizeStrictMaxPasses = 5
 // Text that does not converge inside the pass limit gets the escaped form,
 // which is inert. The failure mode is therefore closed.
 func SanitizeStrict(input string) string {
-	s := input
+	// PostgreSQL cannot store NUL in a text, and nobody types one.
+	s := strings.ReplaceAll(input, "\x00", "")
 	for i := 0; i < sanitizeStrictMaxPasses; i++ {
 		out := html.UnescapeString(strictPolicy.Sanitize(s))
 		if out == s {
@@ -129,8 +130,10 @@ func SanitizeMiddleware() func(http.Handler) http.Handler {
 				return
 			}
 
+			// Handlers read the first value and ignore what comes after it, so
+			// that is what has to be clean.
 			var data interface{}
-			if err := json.Unmarshal(body, &data); err != nil {
+			if err := json.NewDecoder(bytes.NewReader(body)).Decode(&data); err != nil {
 				// If the body isn't valid JSON, pass it through unchanged.
 				r.Body = io.NopCloser(bytes.NewReader(body))
 				next.ServeHTTP(w, r)
@@ -160,10 +163,11 @@ func sanitizeValue(v interface{}) interface{} {
 	case string:
 		return SanitizeStrict(val)
 	case map[string]interface{}:
+		out := make(map[string]interface{}, len(val))
 		for k, v2 := range val {
-			val[k] = sanitizeValue(v2)
+			out[strings.ReplaceAll(k, "\x00", "")] = sanitizeValue(v2)
 		}
-		return val
+		return out
 	case []interface{}:
 		for i, v2 := range val {
 			val[i] = sanitizeValue(v2)

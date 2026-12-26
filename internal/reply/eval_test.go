@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// madeUp is a line of testdata/replies.txt or heldout.txt.
+// madeUp is a line of a file in testdata.
 type madeUp struct {
 	line            int
 	language, text  string
@@ -120,18 +120,26 @@ func (s quality) String() string {
 
 func evaluate(t *testing.T, cases []madeUp, report func(madeUp, *Reading, string)) quality {
 	t.Helper()
+	return evaluateWith(t, cases, func(req Request) *Reading {
+		r, err := Builtin{}.Read(context.Background(), req)
+		require.NoError(t, err)
+		return r
+	}, report)
+}
+
+func evaluateWith(t *testing.T, cases []madeUp, read func(Request) *Reading, report func(madeUp, *Reading, string)) quality {
+	t.Helper()
 	s := quality{wrongKinds: map[string]int{}}
 	for _, c := range cases {
 		m, err := parseMail(asMail(c))
 		require.NoError(t, err)
-		r, err := Builtin{}.Read(context.Background(), Request{Text: m.Text, GuestName: "Anna Berg"})
-		require.NoError(t, err)
+		r := read(Request{Text: m.Text, GuestName: "Anna Berg"})
 		s.all++
 		note := ""
 		// What a person reads in "I'll be there" is one, also when the list says
 		// only that the guest comes.
 		said := c.total
-		if c.status == "attending" && !c.unknownTotal && said == 0 {
+		if (c.status == "attending" || c.status == "maybe") && !c.unknownTotal && said == 0 {
 			said = max(r.Total, 1)
 			if r.Total > 1 {
 				said = 1

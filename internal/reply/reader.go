@@ -46,6 +46,8 @@ type Reading struct {
 	Health   bool     `json:"health,omitempty"`
 	Language string   `json:"language,omitempty"` // of the reply, when the built-in reader knows it
 	Model    string   `json:"model,omitempty"`    // the language model that read the reply
+
+	counted int // the people whom a model showed in the words of the reply
 }
 
 // Named is one of the people in a party, as far as the reply describes them.

@@ -83,6 +83,10 @@ type ExportDocument struct {
 	Messages        []map[string]any `json:"messages"`
 	Webhooks        []map[string]any `json:"webhooks"`
 	Reminders       []map[string]any `json:"reminders"`
+	SeatingPlans    []map[string]any `json:"seatingPlans"`
+	SignupLists     []map[string]any `json:"signupLists"`
+	SignupItems     []map[string]any `json:"signupItems"`
+	Signups         []map[string]any `json:"signups"`
 	InviteCards     []map[string]any `json:"inviteCards"`
 	NotificationLog []map[string]any `json:"notificationLog"`
 }

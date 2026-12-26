@@ -8,6 +8,14 @@ export interface Organizer {
 	updatedAt: string;
 }
 
+/** What became of the times on the sign-up lists. */
+export interface MovedTasks {
+	minutes: number;
+	moved: number;
+	/** Names of those that could not move. */
+	check?: string[];
+}
+
 export interface Event {
 	id: string;
 	organizerId: string;
@@ -33,11 +41,15 @@ export interface Event {
 	seriesId?: string;
 	seriesIndex?: number;
 	seriesOverride?: boolean;
+	/** Only in the answer to a change that moved the start. */
+	movedTasks?: MovedTasks;
 	createdAt: string;
 	updatedAt: string;
 }
 
 export interface EventSeries {
+	/** Only in the answer to a change of the timezone. */
+	movedTasks?: MovedTasks;
 	id: string;
 	organizerId: string;
 	title: string;
@@ -102,6 +114,8 @@ export interface Attendee {
 	children: number;
 	/** Missing when only the numbers are known. */
 	people?: Person[];
+	/** The guest's answers by question ID, in the host's list. */
+	answers?: Record<string, string>;
 	createdAt: string;
 	updatedAt: string;
 }

@@ -9,16 +9,21 @@ import (
 // Keep the zone abbreviation (MST in the layout) in guest-facing timestamps so
 // the time is clear.
 func FormatEventDate(instant time.Time, timezone, layout string) string {
-	location, err := time.LoadLocation(timezone)
-	if timezone == "" || err != nil {
-		location = time.UTC
-	}
-	local := instant.In(location)
+	local := InZone(instant, timezone)
 	parts := strings.Split(layout, "MST")
 	for i, part := range parts {
 		parts[i] = local.Format(part)
 	}
 	return strings.Join(parts, zoneName(local))
+}
+
+// InZone returns the instant as the clocks in the timezone of an event show it.
+func InZone(instant time.Time, timezone string) time.Time {
+	location, err := time.LoadLocation(timezone)
+	if timezone == "" || err != nil {
+		location = time.UTC
+	}
+	return instant.In(location)
 }
 
 // zoneName returns the zone abbreviation. Many zones have none and Go gives the

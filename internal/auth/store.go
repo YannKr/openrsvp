@@ -63,16 +63,21 @@ func findOrganizerByID(ctx context.Context, exec executor, id string) (*Organize
 }
 
 // CreateOrganizer creates a new organizer with the given email. The ID is
-// generated as a UUIDv7.
+// generated as a UUIDv7. When two requests for a new address arrive together,
+// the second gets the account of the first.
 func (s *Store) CreateOrganizer(ctx context.Context, email string) (*Organizer, error) {
 	id := uuid.Must(uuid.NewV7()).String()
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
-		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+		result, err := tx.ExecContext(ctx,
+			"INSERT INTO organizers (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING",
 			id, email, "", now, now,
-		); err != nil {
+		)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n == 0 {
 			return err
 		}
 		return markNewAccount(ctx, tx, id)
@@ -81,7 +86,7 @@ func (s *Store) CreateOrganizer(ctx context.Context, email string) (*Organizer, 
 		return nil, fmt.Errorf("create organizer: %w", err)
 	}
 
-	return s.FindOrganizerByID(ctx, id)
+	return s.FindOrganizerByEmail(ctx, email)
 }
 
 // UpdateOrganizer updates the name, timezone, and updated_at timestamp for an organizer.
@@ -346,6 +351,10 @@ func (s *Store) ExportOrganizerData(ctx context.Context, organizerID string) (*E
 			"SELECT * FROM messages WHERE event_id IN " + in:                                                              &doc.Messages,
 			"SELECT * FROM webhooks WHERE event_id IN " + in:                                                              &doc.Webhooks,
 			"SELECT * FROM reminders WHERE event_id IN " + in:                                                             &doc.Reminders,
+			"SELECT * FROM seating_plans WHERE event_id IN " + in:                                                         &doc.SeatingPlans,
+			"SELECT * FROM signup_lists WHERE event_id IN " + in:                                                          &doc.SignupLists,
+			"SELECT * FROM signup_items WHERE list_id IN (SELECT id FROM signup_lists WHERE event_id IN " + in + ")":      &doc.SignupItems,
+			"SELECT * FROM signups WHERE attendee_id IN (SELECT id FROM attendees WHERE event_id IN " + in + ")":          &doc.Signups,
 			"SELECT * FROM invite_cards WHERE event_id IN " + in:                                                          &doc.InviteCards,
 			"SELECT * FROM notification_log WHERE event_id IN " + in:                                                      &doc.NotificationLog,
 		}
@@ -371,6 +380,13 @@ func (s *Store) DeleteOrganizerCascade(ctx context.Context, organizerID string) 
 		return fmt.Errorf("begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// The first lock of everybody who changes sign-ups, see database.LockEvent.
+	if s.db.Dialect() == "postgres" {
+		if _, err := tx.ExecContext(ctx, "SELECT 1 FROM events WHERE organizer_id = ? ORDER BY id FOR NO KEY UPDATE", organizerID); err != nil {
+			return fmt.Errorf("lock events: %w", err)
+		}
+	}
 
 	// Grandchildren / records reachable only through an event the organizer
 	// owns. Scoped via a subselect on events.organizer_id so no other
@@ -399,6 +415,12 @@ func (s *Store) DeleteOrganizerCascade(ctx context.Context, organizerID string) 
 		{"DELETE FROM webhooks WHERE event_id IN " + ev, []any{organizerID}},
 		// event_questions -> events
 		{"DELETE FROM event_questions WHERE event_id IN " + ev, []any{organizerID}},
+		// seating_plans -> events
+		{"DELETE FROM seating_plans WHERE event_id IN " + ev, []any{organizerID}},
+		// signups -> signup_items -> signup_lists -> events
+		{"DELETE FROM signups WHERE item_id IN (SELECT id FROM signup_items WHERE list_id IN (SELECT id FROM signup_lists WHERE event_id IN " + ev + "))", []any{organizerID}},
+		{"DELETE FROM signup_items WHERE list_id IN (SELECT id FROM signup_lists WHERE event_id IN " + ev + ")", []any{organizerID}},
+		{"DELETE FROM signup_lists WHERE event_id IN " + ev, []any{organizerID}},
 		// invite_cards -> events
 		{"DELETE FROM invite_cards WHERE event_id IN " + ev, []any{organizerID}},
 		// attendees -> events

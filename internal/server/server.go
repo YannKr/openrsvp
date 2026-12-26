@@ -29,7 +29,9 @@ import (
 	"github.com/yannkr/openrsvp/internal/reply"
 	"github.com/yannkr/openrsvp/internal/rsvp"
 	"github.com/yannkr/openrsvp/internal/scheduler"
+	"github.com/yannkr/openrsvp/internal/seating"
 	"github.com/yannkr/openrsvp/internal/security"
+	"github.com/yannkr/openrsvp/internal/signup"
 	"github.com/yannkr/openrsvp/internal/stats"
 	"github.com/yannkr/openrsvp/internal/suppression"
 	"github.com/yannkr/openrsvp/internal/webhook"
@@ -48,6 +50,8 @@ type Server struct {
 	inviteHandler         *invite.Handler
 	messageHandler        *message.Handler
 	questionHandler       *question.Handler
+	seatingHandler        *seating.Handler
+	signupHandler         *signup.Handler
 	feedbackHandler       *feedback.Handler
 	reminderHandler       *scheduler.Handler
 	commentHandler        *comment.Handler
@@ -231,6 +235,47 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		return data, nil
 	})
 
+	// Wire up seating plan layer.
+	seatingService := seating.NewService(db, func(ctx context.Context, eventID string) ([]seating.Guest, []seating.Question, error) {
+		return seatingGuests(ctx, rsvpService, eventID)
+	})
+	seatingHandler := seating.NewHandler(seatingService, authMiddleware, seating.OrganizerFromCtx(organizerFromCtx), seating.EventOwnershipChecker(checkEventOwner), logger)
+
+	// Wire up sign-up lists.
+	signupGuest := func(ev *event.Event, a *rsvp.Attendee) *signup.Guest {
+		return &signup.Guest{
+			ID: a.ID, EventID: ev.ID, ShowNames: ev.ShowGuestList,
+			EventEnded: ev.Status != "published" || time.Now().After(lastUseful(ev)),
+		}
+	}
+	signupService := signup.NewService(db, func(ctx context.Context, rsvpToken string) (*signup.Guest, error) {
+		a, err := rsvpStore.FindByRSVPToken(ctx, rsvpToken)
+		if err != nil {
+			return nil, err
+		}
+		if a == nil {
+			return nil, signup.ErrNotFound
+		}
+		ev, err := eventService.GetByID(ctx, a.EventID)
+		if err != nil {
+			return nil, err
+		}
+		return signupGuest(ev, a), nil
+	})
+	rsvpService.SetSignupLists(func(ctx context.Context, ev *event.Event, a *rsvp.Attendee) (any, error) {
+		guest := signupGuest(ev, a)
+		if a.RSVPStatus == "declined" || guest.EventEnded {
+			return nil, nil
+		}
+		lists, err := signupService.ForGuest(ctx, guest)
+		if err != nil || len(lists) == 0 {
+			return nil, err
+		}
+		return lists, nil
+	}, signupService.Has)
+	eventStore.SetBeforeUpdate(signupService.FollowEvent)
+	signupHandler := signup.NewHandler(signupService, authMiddleware, signup.OrganizerFromCtx(organizerFromCtx), signup.EventOwnershipChecker(checkEventOwner), logger)
+
 	// Wire up comment/guestbook layer.
 	commentStore := comment.NewStore(db)
 	commentEventAdapter := &commentEventStoreAdapter{svc: eventService}
@@ -307,20 +352,18 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			"On your own network, ALLOW_HTTP=true lets people sign in without TLS")
 	}
 
-	// Wire email sending into RSVP service (for RSVP lookup magic links).
+	// Guests who lost their RSVP link can ask for it. Asking again within a
+	// minute sends it once.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		rsvpService.SetEmailSender(func(ctx context.Context, to, subject, htmlBody, plainBody string) error {
-			provider, err := notifRegistry.Get(notification.ChannelEmail)
-			if err != nil {
-				return err
-			}
-			_, sendErr := provider.Send(ctx, &notification.Message{
-				To:      to,
-				Subject: subject,
-				Body:    htmlBody,
-				Plain:   plainBody,
+		rsvpService.SetQueueLookup(func(ctx context.Context, eventID string, a *rsvp.Attendee, subject, htmlBody, plainBody string) error {
+			return notifService.Enqueue(ctx, &notification.Outgoing{
+				Key:        fmt.Sprintf("lookup:%s:%d", a.ID, time.Now().Unix()/60),
+				Kind:       notification.KindLookup,
+				EventID:    eventID,
+				AttendeeID: a.ID,
+				Channel:    notification.ChannelEmail,
+				Message:    &notification.Message{To: *a.Email, Subject: subject, Body: htmlBody, Plain: plainBody},
 			})
-			return sendErr
 		})
 	}
 
@@ -640,6 +683,7 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			"/api/v1/auth/setup",
 			"/api/v1/comments/public/",
 			"/api/v1/feedback/public",         // unauthenticated guest bug reports
+			"/api/v1/signup-lists/public/",    // with the personal link of a guest
 			"/api/v1/unsubscribe",             // token-based email opt-out (no session)
 			"/api/v1/notifications/webhooks/", // inbound SendGrid/SES delivery events
 		},
@@ -777,8 +821,14 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 	reminderStore := scheduler.NewReminderStore(db)
 	reminderHandler := scheduler.NewHandler(reminderStore, authMiddleware, scheduler.OrganizerFromCtx(organizerFromCtx), scheduler.EventOwnershipChecker(checkEventOwner), logger)
 
-	// Copy invite card design when an event is duplicated.
+	// Copy the invite card design and the sign-up lists when an event is duplicated.
 	eventService.SetOnDuplicate(func(ctx context.Context, srcEventID, newEventID string) {
+		if err := signupService.Copy(ctx, srcEventID, newEventID); err != nil {
+			logger.Error().Err(err).
+				Str("src_event_id", srcEventID).
+				Str("new_event_id", newEventID).
+				Msg("failed to copy sign-up lists during duplication")
+		}
 		card, err := inviteService.GetByEventID(ctx, srcEventID)
 		if err != nil || card == nil {
 			return
@@ -938,34 +988,25 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 
 	sched := scheduler.New(logger)
 	reminderJob := scheduler.NewReminderJob(reminderStore, db, notifService, cfg.BaseURL, logger)
+	reminderJob.SetSignUps(signupService.Lines)
 	cleanupJob := scheduler.NewCleanupJob(db, logger)
 
 	// Wire retention warning notifications into the cleanup job.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		cleanupJob.SetRetentionNotify(func(ctx context.Context, organizerEmail, eventTitle string, expiresAt time.Time) {
-			expiresStr := expiresAt.Format("January 2, 2006")
-			dashboardURL := cfg.BaseURL + "/events"
-
-			htmlBody, plainBody, err := templates.RenderRetentionWarning(eventTitle, expiresStr, dashboardURL)
+		// The key names the event and the day, so a restart does not repeat it.
+		cleanupJob.SetRetentionNotify(func(ctx context.Context, eventID, organizerEmail, eventTitle string, expiresAt time.Time) error {
+			htmlBody, plainBody, err := templates.RenderRetentionWarning(eventTitle, expiresAt.Format("January 2, 2006"), cfg.BaseURL+"/events")
 			if err != nil {
-				logger.Error().Err(err).Str("event_title", eventTitle).Msg("retention warning: failed to render template")
-				return
+				return err
 			}
-
-			provider, provErr := notifRegistry.Get(notification.ChannelEmail)
-			if provErr != nil {
-				logger.Error().Err(provErr).Msg("retention warning: no email provider")
-				return
-			}
-
-			if _, sendErr := provider.Send(ctx, &notification.Message{
-				To:      organizerEmail,
-				Subject: "Data Retention Notice — " + eventTitle,
-				Body:    htmlBody,
-				Plain:   plainBody,
-			}); sendErr != nil {
-				logger.Error().Err(sendErr).Str("email", organizerEmail).Msg("retention warning: failed to send email")
-			}
+			return notifService.Enqueue(ctx, &notification.Outgoing{
+				Key:      "retention:" + eventID + ":" + expiresAt.UTC().Format(time.DateOnly),
+				Kind:     notification.KindRetention,
+				EventID:  eventID,
+				Channel:  notification.ChannelEmail,
+				Message:  &notification.Message{To: organizerEmail, Subject: "Data Retention Notice — " + eventTitle, Body: htmlBody, Plain: plainBody},
+				Deadline: expiresAt,
+			})
 		})
 	}
 
@@ -1078,6 +1119,8 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 		inviteHandler:         inviteHandler,
 		messageHandler:        messageHandler,
 		questionHandler:       questionHandler,
+		seatingHandler:        seatingHandler,
+		signupHandler:         signupHandler,
 		feedbackHandler:       feedbackHandler,
 		reminderHandler:       reminderHandler,
 		commentHandler:        commentHandler,
@@ -1226,6 +1269,7 @@ func exportQuestions(questions []*question.Question) *rsvp.ExportQuestionsData {
 	for _, q := range questions {
 		data.Labels = append(data.Labels, q.Label)
 		data.QuestionIDs = append(data.QuestionIDs, q.ID)
+		data.PerPerson = append(data.PerPerson, q.PerPerson)
 		data.Checkboxes[q.ID] = q.Type == "checkbox"
 	}
 	return data

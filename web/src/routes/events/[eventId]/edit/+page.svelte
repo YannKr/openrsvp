@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { api } from '#lib/api/client.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { sayMoved } from '#lib/signup/moved.js';
 	import { smsEnabled, loadAppConfig } from '#lib/stores/config.js';
 	import { toISOLocal, datetimeLocalToUTC, utcToDatetimeLocal } from '#lib/utils/dates.js';
 	import { getTimezoneOptions } from '#lib/utils/timezones.js';
@@ -151,8 +152,9 @@
 				body.waitlistEnabled = false;
 			}
 
-			await api.put(`/events/${eventId}`, body);
+			const { data } = await api.put<{ data: Event }>(`/events/${eventId}`, body);
 			toast.success('Event updated successfully');
+			sayMoved(data.movedTasks);
 			goto(`/events/${eventId}`);
 		} catch (err: unknown) {
 			const apiErr = err as { message?: string };

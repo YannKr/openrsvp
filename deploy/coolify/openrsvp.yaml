@@ -7,7 +7,7 @@
 
 services:
   openrsvp:
-    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:REPLACE_WITH_DIGEST
+    image: ghcr.io/yannkr/openrsvp:1.11.1@sha256:703396b99b1785c20f6ae3c1c0dff770727ceb255db5a18485cda026830a4e41
     environment:
       - SERVICE_URL_OPENRSVP_8080
       - ENV=production

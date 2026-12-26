@@ -44,8 +44,9 @@ func validationErrorf(format string, args ...any) error {
 // queued exactly when the change is stored. Nil means that there is no email.
 type PrepareEmailFunc func(ctx context.Context, eventID string, attendee *Attendee) (database.TxFunc, error)
 
-// EmailSender is a function that sends an email.
-type EmailSender func(ctx context.Context, to, subject, htmlBody, plainBody string) error
+// QueueLookupFunc queues the email with the RSVP link that a guest asked for. It
+// goes to the stored address, because a request can spell it differently.
+type QueueLookupFunc func(ctx context.Context, eventID string, attendee *Attendee, subject, htmlBody, plainBody string) error
 
 // capacityMutexPool provides per-event locking for capacity checks to prevent
 // race conditions in the check-then-insert pattern. Uses a fixed-size pool
@@ -78,10 +79,18 @@ type ListQuestionsFunc func(ctx context.Context, eventID string) (any, error)
 // GetAnswersFunc returns answers for an attendee (avoids import cycles).
 type GetAnswersFunc func(ctx context.Context, attendeeID string) (any, error)
 
+// SignupListsFunc returns the sign-up lists of an event as one guest may see
+// them, or nil when there are none (avoids import cycles).
+type SignupListsFunc func(ctx context.Context, ev *event.Event, attendee *Attendee) (any, error)
+
+// HasSignupListsFunc reports whether an event has sign-up lists.
+type HasSignupListsFunc func(ctx context.Context, eventID string) (bool, error)
+
 // ExportQuestionsData holds structured data for CSV export of custom questions.
 type ExportQuestionsData struct {
 	Labels            []string                     // Question labels (for CSV header columns)
 	QuestionIDs       []string                     // Question IDs in order
+	PerPerson         []bool                       // Whether each question is asked for each person in a party
 	Checkboxes        map[string]bool              // IDs of the questions whose answer is a JSON list
 	AnswersByAttendee map[string]map[string]string // attendeeID -> questionID -> answer
 }
@@ -97,7 +106,7 @@ type Service struct {
 	confirmRSVP             PrepareEmailFunc
 	onRSVPCreated           func(ctx context.Context, eventID string, attendee *Attendee)
 	notifyWaitlistPromotion PrepareEmailFunc
-	sendEmail               EmailSender
+	queueLookup             QueueLookupFunc
 	smsEnabled              bool
 	baseURL                 string
 	validateAnswers         ValidateAndSaveAnswersFunc
@@ -106,9 +115,10 @@ type Service struct {
 	listQuestions           ListQuestionsFunc
 	getAnswers              GetAnswersFunc
 	getExportQuestions      GetExportQuestionsFunc
+	signupLists             SignupListsFunc
+	hasSignupLists          HasSignupListsFunc
 	onImportInvite          PrepareEmailFunc
 	logger                  zerolog.Logger
-	notifSem                chan struct{} // bounds concurrent notification goroutines
 }
 
 // NewService creates a new RSVP Service.
@@ -118,7 +128,6 @@ func NewService(store *Store, eventService *event.Service, inviteService *invite
 		eventService:  eventService,
 		inviteService: inviteService,
 		logger:        logger,
-		notifSem:      make(chan struct{}, 100),
 	}
 }
 
@@ -139,10 +148,11 @@ func (s *Service) SetOnRSVPCreated(fn func(ctx context.Context, eventID string, 
 	s.onRSVPCreated = fn
 }
 
-// SetEmailSender sets the email sending function. Called after notification
-// wiring is complete to break the circular dependency.
-func (s *Service) SetEmailSender(fn EmailSender) {
-	s.sendEmail = fn
+// SetQueueLookup registers the function that queues the email with a guest's own
+// RSVP link. Called after notification wiring is complete to break the circular
+// dependency.
+func (s *Service) SetQueueLookup(fn QueueLookupFunc) {
+	s.queueLookup = fn
 }
 
 // SetSMSEnabled sets whether SMS notifications are available. When disabled,
@@ -184,6 +194,11 @@ func (s *Service) SetGetExportQuestions(fn GetExportQuestionsFunc) {
 	s.getExportQuestions = fn
 }
 
+// SetSignupLists registers the functions that read sign-up lists for guests.
+func (s *Service) SetSignupLists(lists SignupListsFunc, has HasSignupListsFunc) {
+	s.signupLists, s.hasSignupLists = lists, has
+}
+
 // GetExportQuestions returns question data for CSV export. Returns nil if no
 // question export function has been wired.
 func (s *Service) GetExportQuestions(ctx context.Context, eventID string) (*ExportQuestionsData, error) {
@@ -201,27 +216,6 @@ func (s *Service) prepareEmail(ctx context.Context, fn PrepareEmailFunc, eventID
 	return fn(ctx, eventID, a)
 }
 
-// asyncNotify runs fn in a goroutine bounded by the notification semaphore.
-// If the semaphore is full, the notification is dropped and a warning is
-// logged. Only the RSVP lookup email uses it: a guest who does not get that one
-// asks again, and every other email goes through the outbox.
-func (s *Service) asyncNotify(fn func()) {
-	select {
-	case s.notifSem <- struct{}{}:
-		go func() {
-			defer func() { <-s.notifSem }()
-			defer func() {
-				if r := recover(); r != nil {
-					s.logger.Error().Interface("panic", r).Msg("recovered from panic in notification goroutine")
-				}
-			}()
-			fn()
-		}()
-	default:
-		s.logger.Warn().Msg("notification semaphore full, dropping notification")
-	}
-}
-
 // PublicAttendance holds the attendance data visible on the public invite page.
 type PublicAttendance struct {
 	Headcount int      `json:"headcount"`
@@ -236,6 +230,8 @@ type PublicInviteData struct {
 	Invite     *invite.InviteCard `json:"invite"`
 	Attendance *PublicAttendance  `json:"attendance,omitempty"`
 	Questions  any                `json:"questions,omitempty"`
+	// HasSignupLists tells a guest who replies that the own page has more to do.
+	HasSignupLists bool `json:"hasSignupLists,omitempty"`
 }
 
 // GetPublicInvite retrieves event and invite card data by share token for the
@@ -308,6 +304,10 @@ func (s *Service) GetPublicInvite(ctx context.Context, shareToken string) (*Publ
 		if err == nil && questions != nil {
 			data.Questions = questions
 		}
+	}
+	if s.hasSignupLists != nil {
+		has, err := s.hasSignupLists(ctx, ev.ID)
+		data.HasSignupLists = err == nil && has
 	}
 
 	return data, nil
@@ -545,6 +545,7 @@ type RsvpWithEvent struct {
 	WaitlistPosition *int               `json:"waitlistPosition,omitempty"`
 	Questions        any                `json:"questions,omitempty"`
 	Answers          any                `json:"answers,omitempty"`
+	SignupLists      any                `json:"signupLists,omitempty"`
 }
 
 // GetByID retrieves an attendee by ID. It returns nil when there is none.
@@ -641,6 +642,15 @@ func (s *Service) GetByTokenWithEvent(ctx context.Context, rsvpToken string) (*R
 		answers, err := s.getAnswers(ctx, a.ID)
 		if err == nil && answers != nil {
 			result.Answers = answers
+		}
+	}
+	if s.signupLists != nil {
+		lists, err := s.signupLists(ctx, ev, a)
+		if err != nil {
+			// The guest can still see and change the reply.
+			s.logger.Error().Err(err).Str("event_id", ev.ID).Msg("failed to read the sign-up lists")
+		} else if lists != nil {
+			result.SignupLists = lists
 		}
 	}
 
@@ -852,6 +862,25 @@ func (s *Service) ListByEvent(ctx context.Context, eventID string) ([]*Attendee,
 	return attendees, nil
 }
 
+// ListWithAnswers retrieves all attendees for a given event with their answers
+// to its questions, which are nil when there are none.
+func (s *Service) ListWithAnswers(ctx context.Context, eventID string) ([]*Attendee, *ExportQuestionsData, error) {
+	attendees, err := s.ListByEvent(ctx, eventID)
+	if err != nil {
+		return nil, nil, err
+	}
+	questions, err := s.GetExportQuestions(ctx, eventID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list answers: %w", err)
+	}
+	if questions != nil {
+		for _, a := range attendees {
+			a.Answers = questions.AnswersByAttendee[a.ID]
+		}
+	}
+	return attendees, questions, nil
+}
+
 // GetStats returns aggregate RSVP statistics for an event.
 func (s *Service) GetStats(ctx context.Context, eventID string) (*RSVPStats, error) {
 	return s.store.GetStats(ctx, eventID)
@@ -1010,6 +1039,15 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 		if !security.ValidatePhone(*req.Phone) {
 			return nil, validationErrorf("invalid phone format: include your country code (e.g. +14155552671)")
 		}
+		if a.Phone == nil || *a.Phone != *req.Phone {
+			other, err := s.store.FindByEventAndPhone(ctx, eventID, *req.Phone)
+			if err != nil {
+				return nil, err
+			}
+			if other != nil && other.ID != a.ID {
+				return nil, validationErrorf("another guest already has this phone number")
+			}
+		}
 	}
 	if req.DietaryNotes != nil && len(*req.DietaryNotes) > maxDietaryNotesLen {
 		return nil, validationErrorf("dietaryNotes must be %d characters or less", maxDietaryNotesLen)
@@ -1163,28 +1201,20 @@ func (s *Service) SendRSVPLookupEmail(ctx context.Context, shareToken, email str
 		// Silently succeed to prevent email enumeration.
 		return nil
 	}
-	// The link goes to the stored address, because the request can spell it
-	// differently.
-	email = *a.Email
-
-	// Send the lookup email asynchronously.
-	if s.sendEmail != nil {
-		sendFn := s.sendEmail
-		rsvpToken := a.RSVPToken
-		evTitle := ev.Title
-		baseURL := s.baseURL
-		s.asyncNotify(func() {
-			modifyURL := baseURL + "/r/" + rsvpToken
-			htmlBody, plainBody, err := templates.RenderRSVPLookup(evTitle, modifyURL)
-			if err != nil {
-				s.logger.Error().Err(err).Msg("rsvp lookup: failed to render template")
-				return
-			}
-			if err := sendFn(context.Background(), email, "Your RSVP Link — "+evTitle, htmlBody, plainBody); err != nil {
-				s.logger.Error().Err(err).Str("to", email).Msg("rsvp lookup: failed to send email")
-			}
-		})
+	if s.queueLookup == nil {
+		return nil
 	}
+	htmlBody, plainBody, err := templates.RenderRSVPLookup(ev.Title, s.baseURL+"/r/"+a.RSVPToken)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("rsvp lookup: failed to render template")
+		return nil
+	}
+	// The answer does not wait, or its timing would tell who is on the list.
+	go func() {
+		if err := s.queueLookup(context.WithoutCancel(ctx), ev.ID, a, "Your RSVP Link — "+ev.Title, htmlBody, plainBody); err != nil {
+			s.logger.Error().Err(err).Str("attendee_id", a.ID).Msg("rsvp lookup: failed to queue email")
+		}
+	}()
 
 	return nil
 }

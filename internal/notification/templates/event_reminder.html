@@ -49,6 +49,14 @@
                 <p style="margin:0;font-size:14px;line-height:22px;color:{{.Colors.Text}};">{{.Message}}</p>
               </div>
               {{end}}
+              {{- if .SignUps}}
+              <div style="margin:0 0 24px;padding:16px;border:1px solid {{.Colors.Border}};border-radius:6px;">
+                <p style="margin:0 0 4px;font-size:12px;font-weight:600;color:{{.Colors.TextSecondary}};text-transform:uppercase;">You signed up for</p>
+                {{- range .SignUps}}
+                <p style="margin:4px 0 0;font-size:14px;line-height:22px;color:{{$.Colors.Text}};">{{.}}</p>
+                {{- end}}
+              </div>
+              {{- end}}
               <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 24px;">
                 <tr>
                   <td style="border-radius:6px;background-color:{{.Colors.Primary}};">

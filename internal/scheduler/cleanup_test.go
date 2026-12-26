@@ -41,12 +41,13 @@ func TestCleanupJobWarnExpiringNotifiesOrganizer(t *testing.T) {
 	var notifiedExpiresAt time.Time
 
 	job := NewCleanupJob(db, logger)
-	job.SetRetentionNotify(func(ctx context.Context, email, title string, expiresAt time.Time) {
+	job.SetRetentionNotify(func(ctx context.Context, _, email, title string, expiresAt time.Time) error {
 		mu.Lock()
 		defer mu.Unlock()
 		notifiedEmail = email
 		notifiedTitle = title
 		notifiedExpiresAt = expiresAt
+		return nil
 	})
 
 	err = job.Run(context.Background())
@@ -86,8 +87,9 @@ func TestCleanupJobWarnExpiringSkipsAlreadyWarned(t *testing.T) {
 
 	notifyCount := 0
 	job := NewCleanupJob(db, logger)
-	job.SetRetentionNotify(func(ctx context.Context, email, title string, expiresAt time.Time) {
+	job.SetRetentionNotify(func(ctx context.Context, _, email, title string, expiresAt time.Time) error {
 		notifyCount++
+		return nil
 	})
 
 	// First run should warn.
@@ -121,8 +123,9 @@ func TestCleanupJobWarnExpiringSkipsNotYetExpiring(t *testing.T) {
 
 	notifyCalled := false
 	job := NewCleanupJob(db, logger)
-	job.SetRetentionNotify(func(ctx context.Context, email, title string, expiresAt time.Time) {
+	job.SetRetentionNotify(func(ctx context.Context, _, email, title string, expiresAt time.Time) error {
 		notifyCalled = true
+		return nil
 	})
 
 	err = job.Run(context.Background())

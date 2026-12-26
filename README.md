@@ -7,8 +7,10 @@ A self-hosted, privacy-first alternative to Evite. Create beautiful event invita
 - 🎨 **Illustrated Invitations** — 26 drawn designs in 103 color versions. Describe your party in a sentence to find one. Each opens from an envelope, prints at 5×7 inches and shows up in link previews. 10 classic templates take your own photo
 - 🔐 **Passwordless Auth** — Magic link sign-in, no passwords to manage
 - 📋 **Easy RSVPs** — Guests respond with one click, no account needed. Track dietary needs and plus-ones, with separate totals for adults and children if you need them. For seated dinners and weddings, guests can name each person they bring, with a diet or allergy note and the meal
+- 🪑 **Seating Plan** — Set up tables and let the planner seat up to 2,000 people in seconds: it keeps parties together and chosen people apart, and says which wishes it could not meet. Move anyone by touch, mouse or keyboard, take back every step, and print a chart, a list by name, place cards and a caterer sheet
+- 🥗 **Sign-up Lists** — Ask for what to bring or who helps when, starting with a ready-made list. Guests sign up on their own page, never more than you need, and their reminder email names it
 - 📬 **Notifications** — Pluggable email (SMTP, SendGrid, SES) and SMS (Twilio, Vonage, SNS) providers
-- 💌 **Answers by Email** — Guests can answer an invitation in their own words. You see a filled-in answer next to them, and accept or correct it. Off until you set up a mailbox
+- 💌 **Answers by Email (experimental)** — Guests can answer an invitation in their own words. You see a filled-in answer next to them, and accept or correct it. Off until you set up a mailbox
 - 💬 **Messaging** — Two-way communication between organizers and attendees
 - ⏰ **Scheduled Reminders** — Automatic event reminders to guests
 - 📝 **Guestbook** — Attendees can leave comments on event pages, delete their own, with organizer moderation
@@ -108,6 +110,8 @@ make build
 
 ### 🗄️ Database & Migrations
 
+`make replay` plays a few hundred invented parties against the last release and your version, and shows every difference that people would notice, for example before you merge a dependency update. See [tests/replay](tests/replay/README.md).
+
 The full test suite runs against both SQLite and PostgreSQL in CI. Migrations live in per-dialect directories, `internal/database/migrations/sqlite` and `internal/database/migrations/postgres`, because some schema changes (for example CHECK-constraint edits) differ between the two engines. When you add a migration, add it to both directories. Each one runs in a single transaction together with its version number, so it must not contain `BEGIN`, `COMMIT`, or a statement that cannot run inside a transaction.
 
 ### 📁 Project Structure
@@ -128,6 +132,8 @@ openrsvp/
 │   ├── notification/              # Email/SMS provider interface + implementations
 │   ├── reply/                     # Answers by email: mailbox, readers, rules
 │   ├── scheduler/                 # Background jobs (reminders, cleanup)
+│   ├── seating/                   # Seating plans and the planner
+│   ├── signup/                    # Sign-up lists: what to bring, who helps
 │   ├── security/                  # Rate limiting, honeypot, CSRF, sanitization
 │   ├── stats/                     # Instance admin statistics (aggregate-only)
 │   └── server/                    # HTTP server, router, embedded frontend
@@ -199,7 +205,7 @@ With Docker Compose, use `docker compose exec openrsvp openrsvp test-email you@e
 | `SES_PASSWORD` | SES SMTP password |
 | `SES_FROM` | Sender email address, with an optional name: `Party <party@example.com>` |
 
-### 💌 Answers by Email (Optional)
+### 💌 Answers by Email (Optional, Experimental)
 
 Guests can answer an invitation in their own words, such as "Yes, there will be 3 of us". This is off until you set up a mailbox here **and** the host turns it on for an event.
 
@@ -225,7 +231,17 @@ Test the mailbox with `docker exec openrsvp openrsvp test-mailbox`. A mailbox of
 
 **Who fills in the form.** The built-in reader works without any other service. It knows phrases in English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Swedish and Turkish, and prefers no suggestion to a wrong one. That shows: of 150 made-up answers in free wording, written after the reader, it filled in 13, 12 of them right, and one yes as a no. It left 137 empty, and 5 of 20 allergies and illnesses had no mark. Answers that say one plain thing, such as "Yes, there will be 3 of us", do much better. Made-up answers show bugs and say little about real guests, so the server counts how often hosts accept a suggestion unchanged or correct it. The admin page shows the counts. They hold no text.
 
-You can add a language model, on your own server or elsewhere. It may understand more, and costs what you pay for it:
+You can add a language model, on your own server or elsewhere. It fills in far more. This is how some did with 100 made-up answers that neither the program nor its prompt was written with (December 2026). In 80 of them the guest says yes, no or maybe:
+
+| Model | Right, of 80 | Wrong, of 100 | Number of people right, of 32 parties of 2 or more | Allergy or illness without a mark, of 20 | Price of 1,000 answers |
+|-------|---|---|---|---|---|
+| Claude Haiku 5.5 | 76 | 1 | 31 | 0 | $0.45 |
+| GPT-5.6 Luna | 78 | 0 | 30 | 1 | $0.45 |
+| Gemini 3.5 Flash-Lite | 79 | 1 | 25 | 1 | $0.55 |
+| Mistral Small 3.2 (24B), which can run at home | 65 | 0 | 24 | 0 | |
+| Ministral 8B, which runs on a small computer | 50 | 0 | 19 | 1 | |
+
+They leave the rest empty. To try yours, see `internal/reply/model_eval_test.go`.
 
 | Variable | Description |
 |----------|-------------|
@@ -234,7 +250,7 @@ You can add a language model, on your own server or elsewhere. It may understand
 | `REPLY_MODEL_NAME` | The name of the model |
 | `REPLY_MODEL_KEY` | The API key, if there is one |
 
-The model gets the words of one answer to an invitation or a reminder, the name of that guest, the names in the party and your questions, and nothing about other guests. Each invitation tells the guest that a model reads the answer and where it runs. A model that a guest was not told about does not read their answer. What it says is a suggestion like any other, and a number counts only if it stands in the answer. If the model fails, the built-in reader takes over. **It was only tested against a fake server, so try it with your model before you rely on it.**
+The model gets the words of one answer to an invitation or a reminder, the name of that guest, the names in the party and your questions, and nothing about other guests. Each invitation tells the guest that a model reads the answer and where it runs. A model that a guest was not told about does not read their answer. What it says is a suggestion like any other, and a number counts only if it stands in the answer or the model shows the words for each person. If the model fails, the built-in reader takes over.
 
 ### 📱 SMS Providers (Optional)
 
@@ -325,6 +341,36 @@ An RSVP is a party of 1 + `plusOnes` people, of whom `children` are children. Wh
 - When `answers` are sent, for the RSVP or for a person, they must include the required questions, unless the guest declines. A change to an RSVP may leave out what is stored already, and what one of the other people had not answered before
 - To change a party, send the whole list, with the `id` of each person who stays. Without `answers`, a person keeps the stored ones
 - A client that sends only the numbers still works. When a party shrinks, people without a name leave first, then the last ones
+
+### 🪑 Seating Plan
+
+All for the hosts of the event.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/seating/event/:eventId` | The plan with its people, and what is not as wished |
+| PUT | `/api/v1/seating/event/:eventId` | Save the plan. `version` is the one that was read; `409` means that somebody else saved in between |
+| POST | `/api/v1/seating/event/:eventId/suggest` | Places for everybody, without saving them. `"repair": true` moves as few people as possible. `503` means that the planner is busy: try again in a moment |
+| GET | `/api/v1/seating/event/:eventId/export` | One row per person as CSV, table by table |
+
+The planner runs on the server and needs no other service. It keeps this order: everybody gets a place, people to keep apart sit apart, no party is divided, who needs a place that is easy to reach gets one, and then the other wishes. It never moves somebody whom the host placed by hand.
+
+### 🥗 Sign-up Lists
+
+Lists of things to bring or tasks to do, each with an optional time on the day of the event and how many are needed. An event has none unless the host adds one. There are never more sign-ups than places: whoever is too late gets `409` with the reason. Only guests who are attending can sign up. Any other reply, and removing the guest, frees their places. Guests see how many places are left, and names only if the event shows its guest list. Notes are for the hosts.
+
+Guests can sign up, change it and withdraw until the event ends, also after the RSVP deadline. The end is the end date or, without one, a day after the start. When the event gets another time of day, the times on its lists move by as much. A time that would end up on another day stays. The answer to `PUT /api/v1/events/:eventId` says so in `movedTasks`: `minutes`, how many times `moved`, and the names to `check`.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/signup-lists/event/:eventId` | All lists with who took what. Each change below answers with the same |
+| POST | `/api/v1/signup-lists/event/:eventId` | Add a list: `title` and `items` with `name`, `needed`, and optional `note`, `startsAt` and `endsAt` as `HH:MM` |
+| PUT | `/api/v1/signup-lists/event/:eventId/lists/:listId` | Replace a list. Items keep their `id`, in the order you send them. `version` is the one that was read; `409` means that somebody else saved in between |
+| DELETE | `/api/v1/signup-lists/event/:eventId/lists/:listId` | Delete a list with its sign-ups |
+| PUT | `/api/v1/signup-lists/event/:eventId/order` | Reorder the lists: `{"lists": [ids]}` |
+| PUT, DELETE | `/api/v1/signup-lists/event/:eventId/items/:itemId/guests/:attendeeId` | Sign a guest up with `quantity` and `note`, or take them off. With `"change": true`, `PUT` only changes a sign-up that is still there, and answers `409` otherwise |
+| GET | `/api/v1/signup-lists/event/:eventId/export` | One row per sign-up as CSV, and one for each item that is still open |
+| PUT, DELETE | `/api/v1/signup-lists/public/:rsvpToken/items/:itemId` | Public. A guest signs up or withdraws, with the same fields. The lists are in `signupLists` of `GET /api/v1/rsvp/public/token/:rsvpToken` |
 
 ### 🎨 Invite Cards
 
@@ -605,27 +651,70 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 ## 📝 Changelog
 
-### v1.10.0 (unreleased)
+### v1.12.0 (unreleased)
+
+**Upgrade notes:**
+- **Make a backup first.** v1.11.1 does not start with a database that this version has used
+
+**Answers by email (experimental):**
+- Guests can answer an invitation or a reminder in their own words, such as "Yes, there will be 3 of us". The host sees what they wrote next to a filled-in answer, and accepts, corrects or closes it. Nothing is entered without the host. This is off until the owner sets up a mailbox (`REPLY_ADDRESS` and `IMAP_*`) and the host turns it on for an event
+- What a guest does not plainly say stays empty. Answers that seem to mention an allergy, an illness or a medicine come first. The page warns before an answer turns a yes into a no or changes the number of people
+- Clear answers can be accepted one after another, also on a phone. The guest gets a confirmation with a link to change it
+- The built-in reader leaves most answers to the host. A language model fills in far more, and the owner can add one, also a local one. Each invitation then tells the guests so
+- The words of a guest are erased 14 days after the answer was dealt with, and with the guest, the event or the account. The account export includes them
+- The admin page shows how often hosts accept a suggestion unchanged. Only counts are kept
+- New command `openrsvp test-mailbox`
+
+### v1.11.1 (2026-12-26)
+
+- Security: the server log no longer contains the keys of invitation and RSVP links. Logs that older versions wrote still have them
+- A guest who asks for their RSVP link gets it even when the mail server is busy at that moment. Before, the email could be lost
+- The email that says an event will be deleted soon goes out once. Before, every restart of the server sent it again
+- Two sign-in requests for a new address at the same moment, for example after a double click, both work
+- The emails with the RSVP link and about the deletion now appear in the event's email log. Like the other emails, they have the pixel that shows whether they were opened, unless `EMAIL_OPEN_TRACKING_ENABLED` is `false`
+
+### v1.11.0 (2026-12-25)
+
+**Upgrade notes:**
+- **Make a backup first.** v1.10.0 does not start with a database that this version has used
+
+**Sign-up lists:**
+- Ask guests what they bring or where they help, such as "Salad, 2" or "Set up, 9 to 10 am, 3 people". Start with a ready-made list for a potluck, a school party or a bake sale and change it. Events without a list look as before
+- Guests who are coming sign up on their own page, with a number and a note for the host, and can change it or withdraw until the event ends, also after the RSVP deadline. There are never more sign-ups than places. Somebody with two tasks at the same time gets a friendly note
+- When a guest changes the reply to anything but "Attending", is removed or goes on the waitlist, their places are free again
+- When you move the event to another time of day, the times on its lists move along. OpenRSVP names those that you have to check yourself
+- See who took what and what is still open, sign guests up or take them off, and print the lists or download them as a CSV file
+- The reminder email names what the guest signed up for
+- Guests see the names of others on a list only if the event shows its guest list. A copy of an event has its lists without the people, and the account export includes them
+
+**Also:**
+- The character NUL in a text no longer causes a server error with PostgreSQL. It is taken out
+- Security: a request with extra text after its JSON skipped the clean-up that takes HTML out of texts. It is cleaned like any other now
+
+### v1.10.0 (2026-12-25)
+
+**Upgrade notes:**
+- **Make a backup first.** v1.9.0 does not start with a database that this version has used
+- When a party gets smaller at a full event, the next guests on the waitlist now move up and get an email. Before, this happened only when somebody left
+- API clients: a required question also needs an answer when the list of answers is empty. Clients that leave out `answers` work as before
 
 **Who is coming:**
 - Count adults and children separately. When you turn this on for an event, guests say how many children they bring, and the guest list, the totals, the CSV file and the email to the host show both numbers. By hindseb (#29, issue #28)
 - For weddings and seated dinners, guests can name each person they bring, with a diet or allergy note. Mark a question "for each person", such as the choice of a meal, to ask it for everybody in the party
 - See the guest list by party or by person, and download either as a CSV file. The file by party and the email to the host also have the diet notes and the answers of the others in a party
 - The account export includes the people in each party and all answers
+- The event page shows what each person answered
+
+**Seating planner:**
+- Set up tables for a wedding or dinner and drag people to them, with the mouse, by keyboard or on a phone. Ask for an automatic plan that keeps parties together, respects who should sit together or apart, and says which wishes it could not meet
+- When guests cancel or join, it suggests the fewest moves and leaves what you placed by hand. Everything can be undone
+- Print or download the seating chart, a list by name, place cards and a sheet for the caterer with the diet notes and answers at each table
 
 **Guests:**
 - Guests can clear their diet note
+- Giving a guest a phone number that another guest already has now says so, instead of a server error
 - When a party gets smaller, the next guests on the waitlist move up, as they do when somebody cancels. Nobody moves up by themselves after the event has started
 - A required question with checkboxes now needs at least one choice. Guests who cannot come need not answer required questions, and guests who replied before a question was there can still change to "Can't make it"
-
-**Answers by email:**
-- Guests can answer an invitation or a reminder in their own words, such as "Yes, there will be 3 of us". The host sees what they wrote next to a filled-in answer, and accepts it with one click, corrects it or closes it. Nothing is entered without the host. This is off until the owner sets up a mailbox (`REPLY_ADDRESS` and `IMAP_*`) and the host turns it on for an event
-- What a guest does not plainly say stays empty. Answers that seem to mention an allergy, an illness or a medicine come first. The page warns before an answer turns a yes into a no or changes the number of people
-- Clear answers can be accepted one after another, also on a phone. The guest gets a confirmation with a link to change it
-- The built-in reader knows ten languages and sends nothing to anyone. The owner can add a language model, also a local one. Each invitation then tells the guests so
-- The words of a guest are erased 14 days after the answer was dealt with, and with the guest, the event or the account. The account export includes them
-- The admin page shows how often hosts accept a suggestion unchanged. Only counts are kept
-- New command `openrsvp test-mailbox`
 
 **First start without email:**
 - A new instance shows a setup code in its log. Enter it on the sign-in page and you are the admin, before any mail server works. Instances that already have accounts, events or settings never show one

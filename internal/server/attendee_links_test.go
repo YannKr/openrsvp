@@ -24,6 +24,7 @@ type smtpCapture struct {
 	ln   net.Listener
 	mu   sync.Mutex
 	msgs []string
+	busy bool // answer every message with a temporary error
 }
 
 func newSMTPCapture(t *testing.T) *smtpCapture {
@@ -64,10 +65,14 @@ func (c *smtpCapture) serve(conn net.Conn) {
 			if line == ".\r\n" {
 				inData = false
 				c.mu.Lock()
-				c.msgs = append(c.msgs, body.String())
+				answer := "451 try again later\r\n"
+				if !c.busy {
+					c.msgs = append(c.msgs, body.String())
+					answer = "250 OK\r\n"
+				}
 				c.mu.Unlock()
 				body.Reset()
-				write("250 OK\r\n")
+				write(answer)
 				continue
 			}
 			body.WriteString(line)
@@ -87,6 +92,12 @@ func (c *smtpCapture) serve(conn net.Conn) {
 			write("250 OK\r\n")
 		}
 	}
+}
+
+func (c *smtpCapture) setBusy(busy bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.busy = busy
 }
 
 // waitFor returns the decoded messages once at least n have arrived.

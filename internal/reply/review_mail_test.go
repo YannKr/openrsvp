@@ -69,7 +69,9 @@ func TestHugeMailsTakeLittleTime(t *testing.T) {
 	} {
 		start := time.Now()
 		work()
-		assert.Less(t, time.Since(start), 3*time.Second, name)
+		// Each takes less than a second. The race detector on a busy computer
+		// needs far more, and work that grows with the square of the mail minutes.
+		assert.Less(t, time.Since(start), 15*time.Second, name)
 		t.Log(name, fmt.Sprint(time.Since(start).Round(time.Millisecond)))
 	}
 }

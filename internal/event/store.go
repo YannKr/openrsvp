@@ -12,12 +12,19 @@ import (
 
 // Store handles database operations for events.
 type Store struct {
-	db database.DB
+	db           database.DB
+	beforeUpdate func(ctx context.Context, tx database.Tx, e *Event) error
 }
 
 // NewStore creates a new event Store.
 func NewStore(db database.DB) *Store {
 	return &Store{db: db}
+}
+
+// SetBeforeUpdate registers work that belongs to every change of an event. It
+// runs in the same transaction, while the old values are still in the database.
+func (s *Store) SetBeforeUpdate(fn func(ctx context.Context, tx database.Tx, e *Event) error) {
+	s.beforeUpdate = fn
 }
 
 // eventColumns is the standard column list for event queries.
@@ -176,6 +183,11 @@ func (s *Store) UpdateWith(ctx context.Context, e *Event, also database.TxFunc) 
 	}
 
 	err := database.InTx(ctx, s.db, func(ctx context.Context, tx database.Tx) error {
+		if s.beforeUpdate != nil {
+			if err := s.beforeUpdate(ctx, tx, e); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx,
 			`UPDATE events SET title = ?, description = ?, event_date = ?, end_date = ?, location = ?, timezone = ?, retention_days = ?, status = ?, contact_requirement = ?, show_headcount = ?, show_guest_list = ?, child_count_enabled = ?, named_guests_enabled = ?, email_replies = ?, rsvp_deadline = ?, max_capacity = ?, waitlist_enabled = ?, comments_enabled = ?, series_id = ?, series_index = ?, series_override = ?, updated_at = ?
 		 WHERE id = ?`,

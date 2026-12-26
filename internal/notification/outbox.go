@@ -24,7 +24,14 @@ const (
 	KindPromotion    Kind = "promotion"
 	KindCancellation Kind = "cancellation"
 	KindOrganizer    Kind = "organizer" // to the host or a co-host
+	KindLookup       Kind = "lookup"    // the RSVP link that a guest asked for
+	KindRetention    Kind = "retention" // tells the host that an event will be deleted
 )
+
+// necessary reports whether the message goes out even to somebody who
+// unsubscribed: they asked for it, or would lose data without it. It has no
+// unsubscribe link, which would not stop it.
+func (k Kind) necessary() bool { return k == KindLookup || k == KindRetention }
 
 // wantedWhile reports whether a message of this kind still makes sense while
 // its event has the given status. A cancelled event invites nobody, and an

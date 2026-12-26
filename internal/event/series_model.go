@@ -28,6 +28,8 @@ type EventSeries struct {
 	MaxCapacity             *int       `json:"maxCapacity,omitempty"`
 	CreatedAt               time.Time  `json:"createdAt"`
 	UpdatedAt               time.Time  `json:"updatedAt"`
+	// MovedTasks is only in the answer to a change of the timezone, see Event.
+	MovedTasks *MovedTasks `json:"movedTasks,omitempty"`
 }
 
 // CreateSeriesRequest is the request body for creating a new event series.

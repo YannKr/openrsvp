@@ -75,6 +75,7 @@ func TestModelReads(t *testing.T) {
 		} else {
 			assert.Equal(t, "Bearer key-123", f.headers[0].Get("Authorization"))
 			assert.Contains(t, string(sent), `"response_format"`)
+			assert.Contains(t, string(sent), `"max_completion_tokens"`)
 		}
 	}
 }
@@ -83,7 +84,7 @@ func TestModelWithoutSchemas(t *testing.T) {
 	f := newFakeModel(t, nil)
 	f.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(body), "response_format") {
+		if strings.Contains(string(body), "response_format") || strings.Contains(string(body), "max_completion_tokens") {
 			http.Error(w, "unknown field", http.StatusBadRequest)
 			return
 		}
@@ -164,6 +165,19 @@ func TestHostileModel(t *testing.T) {
 	assert.Equal(t, 4, read("Yes, me, my husband and our two kids", with(`{"total":4,"children":2}`)).Total)
 	assert.Nil(t, read("Yes, 3 of us will be there with bells on.", with(`{"children":2}`)).Children)
 	assert.Empty(t, read("Sorry, we can't come.", plainYes).Status)
+
+	// Nor does it need a number when each person stands in the reply.
+	const party = "Great! It'll be me, Priya and the baby, he is so excited."
+	people := `{"total":3,"children":1,"total_words":"me, Priya and the baby","people":[{"words":"Priya","name":"Priya","child":false,"diet":"","answers":[]},{"words":"the baby","name":"","child":true,"diet":"","answers":[]}]}`
+	r = read(party, with(people))
+	assert.Equal(t, 3, r.Total)
+	require.NotNil(t, r.Children)
+	assert.Equal(t, 1, *r.Children)
+	assert.Zero(t, read(party, with(people, `{"total":4}`)).Total, "more than it showed")
+	assert.Nil(t, read(party, with(people, `{"children":2}`)).Children, "more than it showed")
+	assert.Zero(t, read(party, with(people, `{"total_words":"the three of us"}`)).Total, "not in the reply")
+	assert.Zero(t, read(party, with(strings.Replace(people, `"words":"the baby"`, `"words":"my uncle"`, 1))).Total, "not in the reply")
+	assert.Equal(t, 1, read("Great! Save me a burger.", with(`{"total":1,"children":0,"total_words":"Save me"}`)).Total)
 }
 
 func TestUnusableModel(t *testing.T) {

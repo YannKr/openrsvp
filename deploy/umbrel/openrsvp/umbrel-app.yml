@@ -36,7 +36,7 @@ environment:
       Sender address, such as party@example.com. Use an address your SMTP provider lets you send from.
 category: social
 name: OpenRSVP
-version: "1.10.0"
+version: "1.11.1"
 tagline: Invitations and RSVPs without ads
 description: >-
   **First sign-in:** umbrelOS shows a password for this app. Copy it, open OpenRSVP and paste it as the setup code, together with your email address. It works once.
