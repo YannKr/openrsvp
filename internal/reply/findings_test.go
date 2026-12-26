@@ -18,12 +18,12 @@ import (
 
 // Anybody can send a large mail. None may keep the mailbox busy for long.
 func TestLongTextsTakeLittleTime(t *testing.T) {
-	words := strings.Repeat("ja wir kommen gerne with the kids and nothing else to say about that ", 14000)
-	lines := strings.Repeat("something else on this line\n", 200) + strings.Repeat("a b c d e f g\nh i j k l m n o\n", 30000)
+	words := strings.Repeat("ja wir kommen gerne with the kids and nothing else to say about that ", 14000/lessForRace)
+	lines := strings.Repeat("something else on this line\n", 200) + strings.Repeat("a b c d e f g\nh i j k l m n o\n", 30000/lessForRace)
 	nested := testHead + strings.Repeat("Content-Type: multipart/alternative; boundary=q\r\n\r\n--q\r\n", 7) +
 		"Content-Type: text/plain\r\n\r\n" + words[:len(words)/2] + "\r\n--q\r\nContent-Type: text/html\r\n\r\n<p>" + words[:len(words)/2] + "</p>\r\n--q--"
 	var different strings.Builder
-	for i := range 90000 {
+	for i := range 90000 / lessForRace {
 		different.WriteString(strings.Repeat("x", i%7+1) + " " + strings.Repeat("y", i%11) + " " + string(rune('a'+i%26)) + "\n")
 	}
 	for name, work := range map[string]func(){

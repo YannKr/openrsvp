@@ -50,27 +50,27 @@ func TestHugeMailsTakeLittleTime(t *testing.T) {
 	address, err := ParseAddress("party@example.com")
 	require.NoError(t, err)
 	s := &Service{address: address}
-	folded := "From: x@y.z\r\nTo: party@example.com\r\nX: a\r\n" + strings.Repeat(" a\n", 170000)
+	folded := "From: x@y.z\r\nTo: party@example.com\r\nX: a\r\n" + strings.Repeat(" a\n", 170000/lessForRace)
 	for name, work := range map[string]func(){
 		"header": func() { s.forGuest([]byte(folded)) },
 		"folded": func() { _, _ = parseMail([]byte(folded + "\r\nhi")) },
 		"received": func() {
-			_, _ = parseMail([]byte("From: x@y.z\r\n" + strings.Repeat("Received: from a@b.c\r\n", 20000) + "\r\nhi"))
+			_, _ = parseMail([]byte("From: x@y.z\r\n" + strings.Repeat("Received: from a@b.c\r\n", 20000/lessForRace) + "\r\nhi"))
 		},
-		"short lines":  func() { _, _ = parseMail([]byte(testHead + "\r\n" + strings.Repeat("a.\n", 300000))) },
-		"attributions": func() { _, _ = parseMail([]byte(testHead + "\r\n" + strings.Repeat("wrote:\n\n", 130000))) },
+		"short lines":  func() { _, _ = parseMail([]byte(testHead + "\r\n" + strings.Repeat("a.\n", 300000/lessForRace))) },
+		"attributions": func() { _, _ = parseMail([]byte(testHead + "\r\n" + strings.Repeat("wrote:\n\n", 130000/lessForRace))) },
 		"nested HTML": func() {
-			_, _ = parseMail([]byte(testHead + "Content-Type: text/html\r\n\r\n" + strings.Repeat("<b><a>", 42000)))
+			_, _ = parseMail([]byte(testHead + "Content-Type: text/html\r\n\r\n" + strings.Repeat("<b><a>", 42000/lessForRace)))
 		},
 		"nested tables": func() {
-			_, _ = parseMail([]byte(testHead + "Content-Type: text/html\r\n\r\n" + strings.Repeat("<table><b>", 25000)))
+			_, _ = parseMail([]byte(testHead + "Content-Type: text/html\r\n\r\n" + strings.Repeat("<table><b>", 25000/lessForRace)))
 		},
 		"sentences": func() { readText(t, strings.Repeat("a. ", maxBody/3)) },
 	} {
 		start := time.Now()
 		work()
-		// Each takes less than a second. The race detector on a busy computer
-		// needs far more, and work that grows with the square of the mail minutes.
+		// Each takes less than a second. Work that grows with the square of the
+		// mail takes minutes.
 		assert.Less(t, time.Since(start), 15*time.Second, name)
 		t.Log(name, fmt.Sprint(time.Since(start).Round(time.Millisecond)))
 	}
