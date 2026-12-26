@@ -65,7 +65,7 @@ func TestHugeMailsTakeLittleTime(t *testing.T) {
 		"nested tables": func() {
 			_, _ = parseMail([]byte(testHead + "Content-Type: text/html\r\n\r\n" + strings.Repeat("<table><b>", 25000/lessForRace)))
 		},
-		"sentences": func() { readText(t, strings.Repeat("a. ", maxBody/3)) },
+		"sentences": func() { readText(t, strings.Repeat("a. ", maxBody/3/lessForRace)) },
 	} {
 		start := time.Now()
 		work()
