@@ -1,5 +1,7 @@
 # Stage 1: Build frontend
-FROM node:26-alpine AS frontend
+# The files are the same for every architecture, so build them once, on the
+# machine's own. Under emulation, Vite once hung and held up a release.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
 WORKDIR /app/web
 COPY web/package*.json ./
 RUN npm ci

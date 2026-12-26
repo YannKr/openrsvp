@@ -1,4 +1,4 @@
-FROM ghcr.io/yannkr/openrsvp:1.10.0@sha256:854e52706813b4da188ab8bacc1a3122effe986b81131bdb022e8870c0f58e1b
+FROM ghcr.io/yannkr/openrsvp:1.11.0@sha256:a91d1e2cce2ff982a21da035e3bd4cec83be4b99ed1f26c5862898a951993d84
 # Home Assistant creates /data as root. run.sh gives it to the user openrsvp and
 # then starts OpenRSVP as that user.
 USER root
