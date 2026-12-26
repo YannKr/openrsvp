@@ -1,6 +1,6 @@
 services:
   openrsvp:
-    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:854e52706813b4da188ab8bacc1a3122effe986b81131bdb022e8870c0f58e1b
+    image: ghcr.io/yannkr/openrsvp:1.11.0@sha256:a91d1e2cce2ff982a21da035e3bd4cec83be4b99ed1f26c5862898a951993d84
     environment:
       ENV: production
       ALLOW_HTTP: "true"

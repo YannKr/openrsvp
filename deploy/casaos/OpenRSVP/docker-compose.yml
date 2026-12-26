@@ -1,7 +1,7 @@
 name: openrsvp
 services:
   openrsvp:
-    image: ghcr.io/yannkr/openrsvp:1.10.0@sha256:854e52706813b4da188ab8bacc1a3122effe986b81131bdb022e8870c0f58e1b
+    image: ghcr.io/yannkr/openrsvp:1.11.0@sha256:a91d1e2cce2ff982a21da035e3bd4cec83be4b99ed1f26c5862898a951993d84
     container_name: openrsvp
     # CasaOS creates the data folder as root. Give it to the user of the image,
     # then run OpenRSVP as that user.
@@ -93,7 +93,7 @@ x-casaos:
         **First sign-in:** OpenRSVP asks for a setup code. It is in the log of the app: open the menu of OpenRSVP, then Settings, then the terminal and logs button, then Logs. The code works once, for an hour. After that, the log shows a new one.
 
         **Email:** to email invitations and sign-in links, fill in the SMTP settings of your email provider in the settings of the app. Without email you stay signed in only in the browser that you used first.
-  version: "1.10.0"
+  version: "1.11.0"
   website: https://github.com/YannKr/openrsvp
   repo: https://github.com/YannKr/openrsvp
   support: https://github.com/YannKr/openrsvp/issues
