@@ -85,7 +85,7 @@ func TestSubmitRSVPDuplicateEmail(t *testing.T) {
 	require.NoError(t, err)
 
 	emailSent := make(chan string, 1)
-	svc.SetEmailSender(func(ctx context.Context, to, subject, htmlBody, plainBody string) error {
+	svc.SetQueueLookup(func(_ context.Context, _ string, a *Attendee, _, _, plainBody string) error {
 		emailSent <- plainBody
 		return nil
 	})
@@ -564,8 +564,8 @@ func TestSendRSVPLookupEmailSendsEmail(t *testing.T) {
 
 	// Track whether email was sent.
 	emailSent := make(chan string, 1)
-	svc.SetEmailSender(func(ctx context.Context, to, subject, htmlBody, plainBody string) error {
-		emailSent <- to
+	svc.SetQueueLookup(func(_ context.Context, _ string, a *Attendee, _, _, plainBody string) error {
+		emailSent <- *a.Email
 		return nil
 	})
 

@@ -283,7 +283,9 @@ func (s *Service) deliver(ctx context.Context, c *claimed) {
 		UnsubscribeURL: c.payload.UnsubscribeURL,
 	}
 	if c.channel == ChannelEmail && !c.payload.Prepared {
-		s.applyUnsubscribeFooter(ctx, msg, c.eventID)
+		if !Kind(c.kind).necessary() {
+			s.applyUnsubscribeFooter(ctx, msg, c.eventID)
+		}
 		s.embedOpenPixel(msg, c.id)
 		c.payload.Body, c.payload.Plain, c.payload.UnsubscribeURL = msg.Body, msg.Plain, msg.UnsubscribeURL
 		c.payload.Prepared = true
@@ -315,7 +317,7 @@ func (s *Service) stillWanted(ctx context.Context, c *claimed) (bool, error) {
 	if c.payload.ForGuest && c.attendeeID == nil {
 		return false, nil
 	}
-	return !s.isSuppressedEmail(ctx, c.channel, c.recipient, c.eventID), nil
+	return Kind(c.kind).necessary() || !s.isSuppressedEmail(ctx, c.channel, c.recipient, c.eventID), nil
 }
 
 // retry puts a message back for a later attempt, or closes it as failed when
