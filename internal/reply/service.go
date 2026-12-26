@@ -78,6 +78,9 @@ type Options struct {
 
 // NewService creates a new Service.
 func NewService(store *Store, events *event.Service, rsvps *rsvp.Service, questions *question.Service, notify *notification.Service, opts Options, logger zerolog.Logger) *Service {
+	if opts.Address != nil {
+		opts.Address.links = linksTo(opts.BaseURL)
+	}
 	return &Service{
 		store: store, events: events, rsvps: rsvps, questions: questions, notify: notify,
 		address: opts.Address, model: opts.Model, opts: opts, logger: logger,

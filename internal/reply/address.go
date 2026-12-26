@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/mail"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -22,6 +23,7 @@ type Address struct {
 	tagged        bool
 	pattern       *regexp.Regexp // the whole address
 	inText        *regexp.Regexp
+	links         *regexp.Regexp // to the pages of a guest, set by NewService
 }
 
 // ParseAddress reads REPLY_ADDRESS, such as "party+{token}@example.com" or
@@ -90,14 +92,23 @@ var codeInText = regexp.MustCompile(`\[code[ \x{a0}]([a-z2-7]{26})\]`)
 
 func codeFor(token string) string { return "[code " + token + "]" }
 
-// ownLink finds the links in our emails: whoever has one can open or change the
+// linksTo finds the links in our emails: whoever has one can open or change the
 // RSVP. Some mail programs put a link into one of their own.
-var ownLink = regexp.MustCompile(`(?i)https?://[^\s<>"]*(/|%2F)(r|i|unsubscribe)(/|%2F|\?|%3F)[^\s<>"]*`)
+func linksTo(baseURL string) *regexp.Regexp {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Hostname() == "" {
+		return nil
+	}
+	return regexp.MustCompile(`(?i)https?(?:://|%3A%2F%2F)(?:[^\s<>"]*?(?:://|%3A%2F%2F))?` + regexp.QuoteMeta(u.Hostname()) +
+		`(?:(?::|%3A)\d+)?(?:(?:/|%2F)[\w.~-]+)*?(?:/|%2F)(?:r|i|unsubscribe)(?:/|%2F|\?|%3F)[^\s<>",;)\]]*`)
+}
 
 // hide takes the secrets of the guest out of a text that is kept and that a model
 // may read. Quoted mail has the reply address in it, or the code, and links.
 func (a *Address) hide(text, rsvpToken string) string {
-	text = ownLink.ReplaceAllString(text, "[link]")
+	if a.links != nil {
+		text = a.links.ReplaceAllString(text, "[link]")
+	}
 	if rsvpToken != "" {
 		text = strings.ReplaceAll(text, rsvpToken, "…")
 	}

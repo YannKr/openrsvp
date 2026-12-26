@@ -340,11 +340,9 @@ func parseAnswer(text string) (*modelAnswer, error) {
 // the guest's words must be the guest's words.
 func (a *modelAnswer) reading(req Request, ids map[string]Question, label string) *Reading {
 	r := &Reading{Clear: true, Model: label, Language: detectLanguage(req.Text)}
-	said := func(words string) bool {
-		words = strings.Join(wordsOf(words), " ")
-		return words != "" && strings.Contains(" "+strings.Join(wordsOf(req.Text), " ")+" ", " "+words+" ")
-	}
-	quote := func(words string) string {
+	said := func(words string) bool { return containsWords(req.Text, words) }
+	general := "" // words about food that can be about more than one person
+	quote := func(words string, person ...string) string {
 		words = strings.Join(strings.Fields(words), " ")
 		if words == "" {
 			return ""
@@ -353,7 +351,21 @@ func (a *modelAnswer) reading(req Request, ids map[string]Question, label string
 		if !said(words) {
 			return ""
 		}
-		return wholeSentence(req.Text, words)
+		// Whole sentences, because "allergic to nuts" can be the end of "is not
+		// allergic to nuts".
+		found := sentencesWith(req.Text, words)
+		if len(found) > 1 && len(person) > 0 {
+			about := slices.DeleteFunc(slices.Clone(found), func(sentence string) bool {
+				return !slices.ContainsFunc(person, func(who string) bool { return containsWords(sentence, who) })
+			})
+			if len(about) == 0 {
+				general = joinNotes(general, strings.Join(found, " "))
+			}
+			found = about
+		} else if len(found) == 0 {
+			return words // it goes over the end of a sentence
+		}
+		return strings.Join(found, " ")
 	}
 	answers := func(given []modelReply, perPerson bool) map[string]string {
 		out := map[string]string{}
@@ -416,7 +428,7 @@ func (a *modelAnswer) reading(req Request, ids map[string]Question, label string
 			r.unclear(ReasonCount)
 			break
 		}
-		named := Named{Child: p.Child != nil && *p.Child, Diet: quote(p.Diet), Answers: answers(p.Answers, true)}
+		named := Named{Child: p.Child != nil && *p.Child, Diet: quote(p.Diet, p.Name, p.Words), Answers: answers(p.Answers, true)}
 		if name := strings.Join(strings.Fields(p.Name), " "); name != "" {
 			if said(name) && len(name) <= 100 {
 				named.Name = name
@@ -436,7 +448,7 @@ func (a *modelAnswer) reading(req Request, ids map[string]Question, label string
 			r.unclear(ReasonCount)
 		}
 	}
-	r.Diet = quote(a.Diet)
+	r.Diet = joinNotes(quote(a.Diet), general)
 	r.Answers = answers(a.Answers, false)
 
 	if *a.Asks {
@@ -479,7 +491,7 @@ func (r *Reading) check(plain *Reading, text string) {
 		r.Total, r.Children = 0, nil
 	}
 	// "We'll be there" shows that somebody comes along, and not how many.
-	if r.Total == 1 && plain.Total != 1 && saysWe(text) {
+	if r.Total == 1 && plain.Total != 1 && (saysWe(text) || saysCompany(text)) {
 		r.Total = 0
 	}
 	if r.Total == 0 {
@@ -513,16 +525,14 @@ func (r *Reading) check(plain *Reading, text string) {
 	}
 }
 
-// wholeSentence returns the sentence that some words stand in. "Allergic to nuts"
-// can be the end of "is not allergic to nuts".
-func wholeSentence(text, words string) string {
-	part := " " + strings.Join(wordsOf(words), " ") + " "
-	for _, sentence := range sentences(text) {
-		if strings.Contains(" "+strings.Join(wordsOf(sentence), " ")+" ", part) {
-			return sentence
-		}
-	}
-	return words
+func containsWords(text, words string) bool {
+	words = strings.Join(wordsOf(words), " ")
+	return words != "" && strings.Contains(" "+strings.Join(wordsOf(text), " ")+" ", " "+words+" ")
+}
+
+// sentencesWith returns the sentences that some words stand in.
+func sentencesWith(text, words string) []string {
+	return slices.DeleteFunc(sentences(text), func(sentence string) bool { return !containsWords(sentence, words) })
 }
 
 // eachShown reports whether the words for each person can stand for that many:
@@ -560,6 +570,27 @@ var we = map[string]*regexp.Regexp{
 	"pl": regexp.MustCompile(`\b(my|nas|nam|nasz\w*|wszyscy)\b|\b\w+(emy|imy|ymy|amy)\b`),
 	"sv": regexp.MustCompile(`\b(vi|oss|var|vart|vara|alla|bada)\b`),
 	"tr": regexp.MustCompile(`\b(biz|bizi|bize|bizim|hepimiz)\b|\b\w+(yoruz|riz|ruz|acagiz|ecegiz|dik|duk)\b`),
+}
+
+var family = regexp.MustCompile(`\b(famil\w*|aile\w*|rodzin\w*|gezin\w*|friends|freunde\w*|amis|amies|amig\w+|amic\w+|vrienden|przyjaci\w+|vanner|arkadas\w*|sista|others)\b`)
+
+// saysCompany reports whether a text speaks of people who can come along.
+func saysCompany(text string) bool {
+	if family.MatchString(strings.Join(wordsOf(text), " ")) {
+		return true
+	}
+	language, tokens := detectLanguage(text), tokenize(text)
+	return slices.ContainsFunc(loadLexicons(), func(l *lexicon) bool {
+		return language == l.language && slices.ContainsFunc(l.match(tokens), func(f found) bool {
+			for class := range strings.SplitSeq(f.class, "+") {
+				switch class {
+				case "with", "partner", "kids", "both", "plus", "child", "adults", "yesw":
+					return true
+				}
+			}
+			return false
+		})
+	})
 }
 
 // saysWe reports whether a text speaks for more than one. In a language that is

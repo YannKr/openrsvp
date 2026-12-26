@@ -203,6 +203,7 @@ func (m *Mail) PlainSubject() string {
 type collector struct {
 	parts, attachments int
 	cut                bool
+	compared           bool // two versions of a text were compared
 }
 
 // part returns the text of one part of a mail.
@@ -284,7 +285,14 @@ func (c *collector) multipart(media string, r *multipart.Reader, depth int) stri
 	if media != "multipart/alternative" {
 		return strings.Join(plain, "\n")
 	}
-	return pick(strings.Join(plain, "\n"), strings.Join(rich, "\n"))
+	a, b := strings.Join(plain, "\n"), strings.Join(rich, "\n")
+	// No mail program puts versions into versions. That is only worth the work
+	// once.
+	if c.compared && a != "" && b != "" {
+		return a + "\n\n" + b
+	}
+	c.compared = true
+	return pick(a, b)
 }
 
 // unquote undoes quoted-printable. What does not follow its rules stays as it is,
@@ -343,6 +351,8 @@ func decode64(raw []byte) (out []byte, whole bool) {
 	return out, whole
 }
 
+var pictureName = regexp.MustCompile(`\[[^\[\]\n]{0,200}\]`)
+
 // pick chooses between two versions of the same text. Programs do not always
 // make them equal, so the one that says more wins, or mentions an allergy. When
 // they say different things, the host gets both.
@@ -355,32 +365,31 @@ func pick(plain, rich string) string {
 	}
 	ownPlain, _ := splitQuote(plain)
 	ownRich, _ := splitQuote(rich)
-	a, b := strings.Join(wordsOf(ownPlain), " "), strings.Join(wordsOf(ownRich), " ")
-	if a != b && (strings.Contains(b, a) || mentionsHealth(ownRich) && !mentionsHealth(ownPlain)) {
+	// The names of pictures are only in one of them.
+	bare := func(s string) string { return strings.Join(wordsOf(pictureName.ReplaceAllString(s, " ")), " ") }
+	a, b := bare(ownPlain), bare(ownRich)
+	if a != b && (!differs(b, a, 0) || mentionsHealth(ownRich) && !mentionsHealth(ownPlain)) {
 		return rich
 	}
-	if differs(a, b) {
+	if differs(a, b, len(strings.Fields(b))/4) {
 		return ownPlain + "\n\n" + rich
 	}
 	return plain
 }
 
-// differs reports whether more than a quarter of the words in b are not in a. A
-// link or the name of a picture that only one version has does not count.
-func differs(a, b string) bool {
-	have, more, all := map[string]bool{}, 0, map[string]bool{}
+// differs reports whether more than some words of b are not in a.
+func differs(a, b string, some int) bool {
+	have, more := map[string]bool{}, 0
 	for word := range strings.FieldsSeq(a) {
 		have[word] = true
 	}
 	for word := range strings.FieldsSeq(b) {
-		if !all[word] {
-			all[word] = true
-			if !have[word] {
-				more++
-			}
+		if !have[word] {
+			have[word] = true
+			more++
 		}
 	}
-	return more*4 > len(all)
+	return more > some
 }
 
 func unwrap(text string) string {

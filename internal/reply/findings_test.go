@@ -59,14 +59,18 @@ func TestCopiedHeadersInAnyLanguage(t *testing.T) {
 	for _, head := range []string{
 		"Od: Party <party@example.com>\nOdesláno: pátek 5. ledna 2035 9:12\nKomu: Anna Berg\nPředmět: You're Invited",
 		"Lähettäjä: Party <party@example.com>\nLähetetty: perjantai 5. tammikuuta 2035\nVastaanottaja: Anna Berg\nAihe: You're Invited",
-		"Qwe: Party <party@example.com>\nRty: 5.1.2035\nUio: Anna Berg\nAsd: You're Invited",
 	} {
 		own, quoted := splitQuote("Yes, I'll be there!\n\n" + head + "\n\nEvent: secret")
 		assert.Equal(t, "Yes, I'll be there!", own)
 		assert.Contains(t, quoted, "secret")
 	}
-	own, _ := splitQuote("We come!\nAdults: 2\nKids: 1\nFood: pasta\nSong: ABBA")
-	assert.Contains(t, own, "Song: ABBA")
+	for _, text := range []string{
+		"Yes, I'll be there!\nEmail: anna@example.com\nAdults: 2\nKids: 1\nSong: ABBA",
+		"I'll be there!\n\nMail: a@example.com\nTel: 123\nWeb: example.com\nFax: 124\n\nPS: Tom comes too, so 2 of us",
+	} {
+		own, _ := splitQuote(text)
+		assert.Equal(t, text, own)
+	}
 }
 
 // Two versions of a mail that say different things: the host sees both.
@@ -81,6 +85,8 @@ func TestBothVersionsOfAMail(t *testing.T) {
 	assert.Contains(t, text, "Yes, I'll be there!")
 	assert.Contains(t, text, "Sorry, we can't come after all.")
 	assert.Contains(t, read("Your mail program cannot show HTML.", "<p>Sorry, we can't come.</p>"), "Sorry, we can't come.")
+	assert.Equal(t, "Yes, there will be 3 of us!\n\nAnna Berg",
+		read("Yes, there will be 3 of us!\r\n\r\nAnna Berg", `<p>Yes, there will be 3 of us!</p><p>Anna Berg</p><img alt="Logo of a company"><img alt="Find us on Facebook">`), "once")
 	assert.Equal(t, "Yes, I'll be there with Tom!", read("Yes, I'll be there with Tom!", "<p>Yes, <b>I'll</b> be there with Tom!</p>"))
 }
 
@@ -131,12 +137,37 @@ func TestNoAllergyIsLeftOutByAModel(t *testing.T) {
 	assert.NotContains(t, strings.ReplaceAll(notes(r), "not allergic to nuts", ""), "allergic to nuts")
 }
 
+// Two sentences can say the same words about different people.
+func TestADietGoesToTheRightPerson(t *testing.T) {
+	r := readAs(t, "Two of us. Leo has no allergies. Mia has allergies.", nil, map[string]any{"total": 2, "total_words": "Two of us", "people": []any{person("Mia", "Mia", "allergies")}})
+	assert.Equal(t, "Mia has allergies.", r.People[0].Diet)
+	r = readAs(t, "Two of us. One is vegetarian. The other is vegetarian too.", nil, map[string]any{"total": 2, "total_words": "Two of us", "people": []any{person("Two of us", "", "vegetarian")}})
+	assert.Empty(t, r.People[0].Diet)
+	assert.Contains(t, r.Diet, "One is vegetarian. The other is vegetarian too.")
+}
+
+func TestOnlyOurOwnLinksAreHidden(t *testing.T) {
+	a, err := ParseAddress("party+{token}@example.com")
+	require.NoError(t, err)
+	a.links = linksTo("https://rsvp.example.com:8443/party")
+	for _, text := range []string{"https://www.reddit.com/r/recipes/1", "https://i.imgur.com/i/abc", "https://shop.example/gifts/i/toaster-42"} {
+		assert.Equal(t, "Look: "+text+", nice", a.hide("Look: "+text+", nice", "secret"))
+	}
+	for _, link := range []string{"https://rsvp.example.com:8443/party/r/SECRET", "http://rsvp.example.com/i/SECRET", "https://rsvp.example.com/unsubscribe?token=SECRET",
+		"https://safe.example/?url=https%3A%2F%2Frsvp.example.com%3A8443%2Fparty%2Fr%2FSECRET&data=1", "https://safe.example/x/https://rsvp.example.com/r/SECRET"} {
+		assert.Equal(t, "Look: [link], nice", a.hide("Look: "+link+", nice", ""), link)
+	}
+	assert.NotContains(t, a.hide("r/secret", "secret"), "secret")
+}
+
 func TestANumberNeedsWordsThatShowIt(t *testing.T) {
 	for text, words := range map[string]string{
-		"We'll be there!":               "We'll",
-		"Yes, we are coming, promise!":  "Yes",
-		"Wir kommen sehr gerne vorbei!": "Wir kommen",
-		"Venimos con mucho gusto":       "Venimos",
+		"We'll be there!":                   "We'll",
+		"Yes, we are coming, promise!":      "Yes",
+		"Wir kommen sehr gerne vorbei!":     "Wir kommen",
+		"Venimos con mucho gusto":           "Venimos",
+		"Yes, I'm coming with my family!":   "I'm coming",
+		"Super, ich komme mit den Kindern!": "ich komme",
 	} {
 		r := readAs(t, text, nil, map[string]any{"total": 1, "total_words": words, "children": 0})
 		assert.Zero(t, r.Total, text)

@@ -233,10 +233,6 @@ scan:
 				}
 				break scan
 			}
-		case strings.Contains(line, "@") && headers(lines[i:]) >= 4:
-			// The same block in a language that is not known here.
-			cut = i
-			break scan
 		case attribution.MatchString(line) && !followedByMark(lines, i):
 			if hasDateOrAddress(line) {
 				cut = i
@@ -292,17 +288,6 @@ scan:
 		}
 	}
 	return tidy(mine), tidy(theirs)
-}
-
-var headAny = regexp.MustCompile(`^[\s*_]*\p{L}[\p{L}\p{M} ]{0,24}[*_]*[ \x{a0}]?:[*_]*\s*\S`)
-
-// headers counts the lines at the start that look like headers of a mail.
-func headers(lines []string) int {
-	n := 0
-	for n < min(len(lines), 6) && headAny.MatchString(lines[n]) {
-		n++
-	}
-	return n
 }
 
 func followedByMark(lines []string, i int) bool {

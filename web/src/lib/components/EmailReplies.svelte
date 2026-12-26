@@ -167,7 +167,7 @@
 						</div>
 					{/if}
 				</div>
-				{#key card.id + card.attendee.updatedAt}
+				{#key card.attendee.updatedAt + card.mails.map((m) => m.id).join()}
 					<EmailReplyCard {event} {card} {questions} focus={moved} steady={tab === 'clear'} onaccepted={(a) => finished(card, a)} onfailed={onreload} onclose={() => dismiss(card)} />
 				{/key}
 				{#if list.length > 1}
