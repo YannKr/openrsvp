@@ -21,3 +21,6 @@ The RSVP link and the deletion warning go through the outbox, so they are in the
 
 A restart does not send the deletion warning again
     email to a host: Data Retention Notice — *: missing
+
+A guest who asks for the RSVP link twice within a minute gets one email
+    email to a guest: Your RSVP Link — *: missing
