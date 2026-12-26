@@ -10,7 +10,7 @@ services:
       PROXY_AUTH_ADD: "false"
 
   web:
-    image: ghcr.io/yannkr/openrsvp:1.11.0@sha256:a91d1e2cce2ff982a21da035e3bd4cec83be4b99ed1f26c5862898a951993d84
+    image: ghcr.io/yannkr/openrsvp:1.11.1@sha256:703396b99b1785c20f6ae3c1c0dff770727ceb255db5a18485cda026830a4e41
     user: "1000:1000"
     restart: on-failure
     environment:
