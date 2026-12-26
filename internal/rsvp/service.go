@@ -44,8 +44,9 @@ func validationErrorf(format string, args ...any) error {
 // queued exactly when the change is stored. Nil means that there is no email.
 type PrepareEmailFunc func(ctx context.Context, eventID string, attendee *Attendee) (database.TxFunc, error)
 
-// EmailSender is a function that sends an email.
-type EmailSender func(ctx context.Context, to, subject, htmlBody, plainBody string) error
+// QueueLookupFunc queues the email with the RSVP link that a guest asked for. It
+// goes to the stored address, because a request can spell it differently.
+type QueueLookupFunc func(ctx context.Context, eventID string, attendee *Attendee, subject, htmlBody, plainBody string) error
 
 // capacityMutexPool provides per-event locking for capacity checks to prevent
 // race conditions in the check-then-insert pattern. Uses a fixed-size pool
@@ -105,7 +106,7 @@ type Service struct {
 	confirmRSVP             PrepareEmailFunc
 	onRSVPCreated           func(ctx context.Context, eventID string, attendee *Attendee)
 	notifyWaitlistPromotion PrepareEmailFunc
-	sendEmail               EmailSender
+	queueLookup             QueueLookupFunc
 	smsEnabled              bool
 	baseURL                 string
 	validateAnswers         ValidateAndSaveAnswersFunc
@@ -118,7 +119,6 @@ type Service struct {
 	hasSignupLists          HasSignupListsFunc
 	onImportInvite          PrepareEmailFunc
 	logger                  zerolog.Logger
-	notifSem                chan struct{} // bounds concurrent notification goroutines
 }
 
 // NewService creates a new RSVP Service.
@@ -128,7 +128,6 @@ func NewService(store *Store, eventService *event.Service, inviteService *invite
 		eventService:  eventService,
 		inviteService: inviteService,
 		logger:        logger,
-		notifSem:      make(chan struct{}, 100),
 	}
 }
 
@@ -149,10 +148,11 @@ func (s *Service) SetOnRSVPCreated(fn func(ctx context.Context, eventID string, 
 	s.onRSVPCreated = fn
 }
 
-// SetEmailSender sets the email sending function. Called after notification
-// wiring is complete to break the circular dependency.
-func (s *Service) SetEmailSender(fn EmailSender) {
-	s.sendEmail = fn
+// SetQueueLookup registers the function that queues the email with a guest's own
+// RSVP link. Called after notification wiring is complete to break the circular
+// dependency.
+func (s *Service) SetQueueLookup(fn QueueLookupFunc) {
+	s.queueLookup = fn
 }
 
 // SetSMSEnabled sets whether SMS notifications are available. When disabled,
@@ -214,27 +214,6 @@ func (s *Service) prepareEmail(ctx context.Context, fn PrepareEmailFunc, eventID
 		return nil, nil
 	}
 	return fn(ctx, eventID, a)
-}
-
-// asyncNotify runs fn in a goroutine bounded by the notification semaphore.
-// If the semaphore is full, the notification is dropped and a warning is
-// logged. Only the RSVP lookup email uses it: a guest who does not get that one
-// asks again, and every other email goes through the outbox.
-func (s *Service) asyncNotify(fn func()) {
-	select {
-	case s.notifSem <- struct{}{}:
-		go func() {
-			defer func() { <-s.notifSem }()
-			defer func() {
-				if r := recover(); r != nil {
-					s.logger.Error().Interface("panic", r).Msg("recovered from panic in notification goroutine")
-				}
-			}()
-			fn()
-		}()
-	default:
-		s.logger.Warn().Msg("notification semaphore full, dropping notification")
-	}
 }
 
 // PublicAttendance holds the attendance data visible on the public invite page.
@@ -1194,28 +1173,20 @@ func (s *Service) SendRSVPLookupEmail(ctx context.Context, shareToken, email str
 		// Silently succeed to prevent email enumeration.
 		return nil
 	}
-	// The link goes to the stored address, because the request can spell it
-	// differently.
-	email = *a.Email
-
-	// Send the lookup email asynchronously.
-	if s.sendEmail != nil {
-		sendFn := s.sendEmail
-		rsvpToken := a.RSVPToken
-		evTitle := ev.Title
-		baseURL := s.baseURL
-		s.asyncNotify(func() {
-			modifyURL := baseURL + "/r/" + rsvpToken
-			htmlBody, plainBody, err := templates.RenderRSVPLookup(evTitle, modifyURL)
-			if err != nil {
-				s.logger.Error().Err(err).Msg("rsvp lookup: failed to render template")
-				return
-			}
-			if err := sendFn(context.Background(), email, "Your RSVP Link — "+evTitle, htmlBody, plainBody); err != nil {
-				s.logger.Error().Err(err).Str("to", email).Msg("rsvp lookup: failed to send email")
-			}
-		})
+	if s.queueLookup == nil {
+		return nil
 	}
+	htmlBody, plainBody, err := templates.RenderRSVPLookup(ev.Title, s.baseURL+"/r/"+a.RSVPToken)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("rsvp lookup: failed to render template")
+		return nil
+	}
+	// The answer does not wait, or its timing would tell who is on the list.
+	go func() {
+		if err := s.queueLookup(context.WithoutCancel(ctx), ev.ID, a, "Your RSVP Link — "+ev.Title, htmlBody, plainBody); err != nil {
+			s.logger.Error().Err(err).Str("attendee_id", a.ID).Msg("rsvp lookup: failed to queue email")
+		}
+	}()
 
 	return nil
 }

@@ -11,9 +11,10 @@ import (
 )
 
 // RetentionNotifyFunc is a callback invoked when an event is approaching its
-// retention deadline. It receives the organizer email, event title, and the
-// time remaining before deletion.
-type RetentionNotifyFunc func(ctx context.Context, organizerEmail, eventTitle string, expiresAt time.Time)
+// retention deadline. It receives the event ID, organizer email, event title and
+// the time of deletion. It is called again for the same event after a restart,
+// and must then send nothing. After an error the next run calls it again.
+type RetentionNotifyFunc func(ctx context.Context, eventID, organizerEmail, eventTitle string, expiresAt time.Time) error
 
 // OnDeleteEventFunc is called for each event that is about to be deleted,
 // allowing callers to clean up associated resources (e.g. uploaded files).
@@ -168,7 +169,10 @@ func (j *CleanupJob) warnExpiring(ctx context.Context) error {
 
 		// Send notification if callback is configured.
 		if j.retentionNotify != nil && ev.organizerEmail != "" {
-			j.retentionNotify(ctx, ev.organizerEmail, ev.title, ev.expiresAt)
+			if err := j.retentionNotify(ctx, ev.id, ev.organizerEmail, ev.title, ev.expiresAt); err != nil {
+				j.logger.Error().Err(err).Str("event_id", ev.id).Msg("retention warning: failed to queue email")
+				continue
+			}
 		}
 
 		// Track in memory so we don't re-notify on subsequent runs.

@@ -49,7 +49,7 @@ func (s *Server) routes() *chi.Mux {
 	}))
 	// Go serves .js files as text/javascript.
 	r.Use(middleware.Compress(5, "text/html", "text/css", "text/javascript", "application/javascript", "application/json", "image/svg+xml", "text/plain"))
-	r.Use(zerologMiddleware(s.logger))
+	r.Use(zerologMiddleware(s.logger, r))
 	r.Use(middleware.Recoverer)
 	// Only trust X-Forwarded-For / X-Real-IP when TRUSTED_PROXIES is
 	// configured.  The middleware also checks the peer address against
@@ -261,8 +261,28 @@ func (s *Server) mountStaticFiles(r *chi.Mux) {
 	}
 }
 
+// logPath returns the path of a request for the log, without the key of an
+// invitation or RSVP link: whoever has it can open the link. The routes know
+// which part that is. It asks them itself, because a refused request never
+// reaches its route.
+func logPath(routes chi.Routes, path string) string {
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
+		found := chi.NewRouteContext()
+		if !routes.Match(found, method, path) {
+			continue
+		}
+		for i, name := range found.URLParams.Keys {
+			if key := found.URLParams.Values[i]; strings.HasSuffix(name, "Token") && key != "" {
+				path = strings.ReplaceAll(path, "/"+key, "/[key]")
+			}
+		}
+		break
+	}
+	return path
+}
+
 // zerologMiddleware returns a chi middleware that logs requests using zerolog.
-func zerologMiddleware(logger zerolog.Logger) func(http.Handler) http.Handler {
+func zerologMiddleware(logger zerolog.Logger, routes chi.Routes) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -271,7 +291,7 @@ func zerologMiddleware(logger zerolog.Logger) func(http.Handler) http.Handler {
 			defer func() {
 				logger.Info().
 					Str("method", r.Method).
-					Str("path", r.URL.Path).
+					Str("path", logPath(routes, r.URL.Path)).
 					Int("status", ww.Status()).
 					Int("bytes", ww.BytesWritten()).
 					Dur("duration", time.Since(start)).

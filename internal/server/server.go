@@ -348,20 +348,18 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 			"On your own network, ALLOW_HTTP=true lets people sign in without TLS")
 	}
 
-	// Wire email sending into RSVP service (for RSVP lookup magic links).
+	// Guests who lost their RSVP link can ask for it. Asking again within a
+	// minute sends it once.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		rsvpService.SetEmailSender(func(ctx context.Context, to, subject, htmlBody, plainBody string) error {
-			provider, err := notifRegistry.Get(notification.ChannelEmail)
-			if err != nil {
-				return err
-			}
-			_, sendErr := provider.Send(ctx, &notification.Message{
-				To:      to,
-				Subject: subject,
-				Body:    htmlBody,
-				Plain:   plainBody,
+		rsvpService.SetQueueLookup(func(ctx context.Context, eventID string, a *rsvp.Attendee, subject, htmlBody, plainBody string) error {
+			return notifService.Enqueue(ctx, &notification.Outgoing{
+				Key:        fmt.Sprintf("lookup:%s:%d", a.ID, time.Now().Unix()/60),
+				Kind:       notification.KindLookup,
+				EventID:    eventID,
+				AttendeeID: a.ID,
+				Channel:    notification.ChannelEmail,
+				Message:    &notification.Message{To: *a.Email, Subject: subject, Body: htmlBody, Plain: plainBody},
 			})
-			return sendErr
 		})
 	}
 
@@ -991,30 +989,20 @@ func New(cfg *config.Config, db database.DB, logger zerolog.Logger) *Server {
 
 	// Wire retention warning notifications into the cleanup job.
 	if notifRegistry.Has(notification.ChannelEmail) {
-		cleanupJob.SetRetentionNotify(func(ctx context.Context, organizerEmail, eventTitle string, expiresAt time.Time) {
-			expiresStr := expiresAt.Format("January 2, 2006")
-			dashboardURL := cfg.BaseURL + "/events"
-
-			htmlBody, plainBody, err := templates.RenderRetentionWarning(eventTitle, expiresStr, dashboardURL)
+		// The key names the event and the day, so a restart does not repeat it.
+		cleanupJob.SetRetentionNotify(func(ctx context.Context, eventID, organizerEmail, eventTitle string, expiresAt time.Time) error {
+			htmlBody, plainBody, err := templates.RenderRetentionWarning(eventTitle, expiresAt.Format("January 2, 2006"), cfg.BaseURL+"/events")
 			if err != nil {
-				logger.Error().Err(err).Str("event_title", eventTitle).Msg("retention warning: failed to render template")
-				return
+				return err
 			}
-
-			provider, provErr := notifRegistry.Get(notification.ChannelEmail)
-			if provErr != nil {
-				logger.Error().Err(provErr).Msg("retention warning: no email provider")
-				return
-			}
-
-			if _, sendErr := provider.Send(ctx, &notification.Message{
-				To:      organizerEmail,
-				Subject: "Data Retention Notice — " + eventTitle,
-				Body:    htmlBody,
-				Plain:   plainBody,
-			}); sendErr != nil {
-				logger.Error().Err(sendErr).Str("email", organizerEmail).Msg("retention warning: failed to send email")
-			}
+			return notifService.Enqueue(ctx, &notification.Outgoing{
+				Key:      "retention:" + eventID + ":" + expiresAt.UTC().Format(time.DateOnly),
+				Kind:     notification.KindRetention,
+				EventID:  eventID,
+				Channel:  notification.ChannelEmail,
+				Message:  &notification.Message{To: organizerEmail, Subject: "Data Retention Notice — " + eventTitle, Body: htmlBody, Plain: plainBody},
+				Deadline: expiresAt,
+			})
 		})
 	}
 
