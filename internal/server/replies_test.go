@@ -266,23 +266,33 @@ func (e *replyEnv) reply(to sentMail, from, text string, headers ...string) {
 	e.visit()
 }
 
+type openCard struct {
+	ID       string
+	Attendee struct {
+		ID, Name, RSVPStatus, UpdatedAt string
+	}
+	Mails      []struct{ ID, Subject, Text, Quoted, Sender string }
+	Reasons    []string
+	Clear      bool
+	Model      string
+	Suggestion map[string]any
+}
+
+func (c openCard) mailIDs() []string {
+	var ids []string
+	for _, m := range c.Mails {
+		ids = append(ids, m.ID)
+	}
+	return ids
+}
+
 type overview struct {
 	Enabled bool
 	Mailbox struct {
 		CheckedAt string
 		Failing   bool
 	}
-	Open []struct {
-		ID       string
-		Attendee struct {
-			ID, Name, RSVPStatus, UpdatedAt string
-		}
-		Mails      []struct{ Subject, Text, Quoted, Sender string }
-		Reasons    []string
-		Clear      bool
-		Model      string
-		Suggestion map[string]any
-	}
+	Open []openCard
 	Done []struct {
 		Status, Entered, Name string
 		Mail                  struct{ Text string }
@@ -313,7 +323,7 @@ func (e *replyEnv) accept(card int, change func(map[string]any)) *httptest.Respo
 	if form == nil {
 		form = map[string]any{}
 	}
-	form["attendeeUpdatedAt"] = open.Attendee.UpdatedAt
+	form["attendeeUpdatedAt"], form["mails"] = open.Attendee.UpdatedAt, open.mailIDs()
 	if change != nil {
 		change(form)
 	}
@@ -322,7 +332,8 @@ func (e *replyEnv) accept(card int, change func(map[string]any)) *httptest.Respo
 
 func (e *replyEnv) dismiss(card int) *httptest.ResponseRecorder {
 	e.t.Helper()
-	return authedJSON(e.t, e.srv.http.Handler, e.session, http.MethodPost, "/api/v1/replies/event/"+e.ev.ID+"/"+e.overview().Open[card].ID+"/dismiss", nil)
+	open := e.overview().Open[card]
+	return authedJSON(e.t, e.srv.http.Handler, e.session, http.MethodPost, "/api/v1/replies/event/"+e.ev.ID+"/"+open.ID+"/dismiss", map[string]any{"mails": open.mailIDs()})
 }
 
 // suggested describes what the first card suggests, such as "attending 3".

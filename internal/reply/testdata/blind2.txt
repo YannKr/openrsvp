@@ -1,5 +1,6 @@
 # 100 more made-up replies, in the format of replies.txt, by the same author. They
-# were written after the last change to the instructions and scored once.
+# were written after the last change to the instructions. The checks of what a
+# model says became stricter after the first score, without a look at this file.
 en | yes 5 | You can expect myself, Colin, both grandmas and Uncle Pete. The grandmas are already arguing about hats.
 en | ? | Is it the sort of thing where kids are welcome or more of a grown ups do?
 en | yes 2 | my flatmates got nothing on that day so shes tagging along with me, hope two is ok

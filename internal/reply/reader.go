@@ -84,9 +84,10 @@ const (
 	ReasonMany      Reason = "many"      // stands for further mails that are not stored
 
 	// From the event and the guest, as they are when the host looks.
-	ReasonStale   Reason = "stale"   // the RSVP changed after the mail was sent
-	ReasonEvent   Reason = "event"   // the event is over, cancelled or closed
-	ReasonEarlier Reason = "earlier" // the guest wrote more than one mail
-	ReasonLess    Reason = "less"    // would remove somebody whom the guest described
-	ReasonNoMail  Reason = "no-mail" // the guest wants no email
+	ReasonStale    Reason = "stale"    // the RSVP changed after the mail was sent
+	ReasonEvent    Reason = "event"    // the event is over, cancelled or closed
+	ReasonEarlier  Reason = "earlier"  // the guest wrote more than one mail
+	ReasonWaitlist Reason = "waitlist" // says yes, but waits for a free place
+	ReasonLess     Reason = "less"     // would remove somebody whom the guest described
+	ReasonNoMail   Reason = "no-mail"  // the guest wants no email
 )

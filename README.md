@@ -235,8 +235,8 @@ You can add a language model, on your own server or elsewhere. It fills in far m
 
 | Model | Right, of 80 | Wrong, of 100 | Number of people right, of 32 parties of 2 or more | Allergy or illness without a mark, of 20 | Price of 1,000 answers |
 |-------|---|---|---|---|---|
-| Claude Haiku 5.5 | 76 | 1 | 31 | 0 | $0.45 |
-| GPT-5.6 Luna | 78 | 0 | 30 | 1 | $0.45 |
+| Claude Haiku 5.5 | 76 | 1 | 28 | 0 | $0.45 |
+| GPT-5.6 Luna | 78 | 0 | 28 | 1 | $0.45 |
 | Gemini 3.5 Flash-Lite | 79 | 1 | 25 | 1 | $0.55 |
 | Mistral Small 3.2 (24B), which can run at home | 65 | 0 | 24 | 0 | |
 | Ministral 8B, which runs on a small computer | 50 | 0 | 19 | 1 | |
@@ -250,7 +250,7 @@ They leave the rest empty. To try yours, see `internal/reply/model_eval_test.go`
 | `REPLY_MODEL_NAME` | The name of the model |
 | `REPLY_MODEL_KEY` | The API key, if there is one |
 
-The model gets the words of one answer to an invitation or a reminder, the name of that guest, the names in the party and your questions, and nothing about other guests. Each invitation tells the guest that a model reads the answer and where it runs. A model that a guest was not told about does not read their answer. What it says is a suggestion like any other, and a number counts only if it stands in the answer or the model shows the words for each person. If the model fails, the built-in reader takes over.
+The model gets the words of one answer to an invitation or a reminder, the name of that guest, the names in the party and your questions, and nothing about other guests. Each invitation tells the guest that a model reads the answer and where it runs. A model that a guest was not told about does not read their answer, and none reads mail from another address or a mailing list. Links and secret addresses of the guest are taken out before. What it says is a suggestion like any other, and a number counts only if it stands in the answer or the model shows the words for each person. If the model fails, the built-in reader takes over.
 
 ### 📱 SMS Providers (Optional)
 
@@ -414,8 +414,8 @@ Guests can sign up, change it and withdraw until the event ends, also after the 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/v1/replies/event/:eventId` | The answers that wait for the host, each with a suggestion, and the ones that are done |
-| POST | `/api/v1/replies/event/:eventId/:replyId/accept` | Enter an answer. The body is the suggestion, changed or not |
-| POST | `/api/v1/replies/event/:eventId/:replyId/dismiss` | Close an answer and enter nothing |
+| POST | `/api/v1/replies/event/:eventId/:replyId/accept` | Enter an answer. The body is the suggestion, changed or not, with `attendeeUpdatedAt` and `mails`, the ids of all emails of the card |
+| POST | `/api/v1/replies/event/:eventId/:replyId/dismiss` | Close an answer and enter nothing. The body has `mails` too |
 
 An event has `emailReplies` (`true` or `false`). In a suggestion, `plusOnes` and `children` are `null` when the guest does not say them; to accept it, send numbers.
 

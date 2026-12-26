@@ -136,17 +136,28 @@ func (s *Service) Receive(ctx context.Context, raw []byte, arrived time.Time, cu
 		s.logger.Warn().Err(err).Msg("replies: left a mail alone that has no headers")
 		return false, nil
 	}
-	m, broken := s.parse(raw)
-	if broken {
-		m.readHeaders(header)
-	}
 	// Our own emails say that a program sent them, so they never come back in.
-	if m.Robot || m.From == "" {
+	head := &Mail{}
+	head.readHeaders(header)
+	if head.Robot || head.From == "" {
 		return false, nil
 	}
-	to, err := s.guestOf(ctx, m)
-	if err != nil || to == nil {
-		return false, err
+	// Anybody can send mail here. The text of one that belongs to no guest is not
+	// worth the work of reading it.
+	var to *addressee
+	if s.address.tagged {
+		if to, err = s.guestOf(ctx, head); err != nil || to == nil {
+			return false, err
+		}
+	}
+	m, broken := s.parse(raw)
+	if broken {
+		m = head
+	}
+	if to == nil {
+		if to, err = s.guestOf(ctx, m); err != nil || to == nil {
+			return false, err
+		}
 	}
 	guest := to.guest
 	ev, err := s.events.GetByID(ctx, guest.EventID)
@@ -166,9 +177,9 @@ func (s *Service) Receive(ctx context.Context, raw []byte, arrived time.Time, cu
 
 	r := &Reply{
 		EventID: guest.EventID, AttendeeID: guest.ID, IsAnswer: to.answer, MessageID: m.MessageID, MessageKey: messageKey(m),
-		Body: strings.TrimSpace(s.address.hide(m.Text)), Quoted: strings.TrimSpace(s.address.hide(m.Quoted)), SentAt: sentAt(arrived, m.Date),
+		Body: strings.TrimSpace(s.address.hide(m.Text, guest.RSVPToken)), Quoted: strings.TrimSpace(s.address.hide(m.Quoted, guest.RSVPToken)), SentAt: sentAt(arrived, m.Date),
 	}
-	if r.Subject, err = s.changedSubject(ctx, guest.ID, m.PlainSubject()); err != nil {
+	if r.Subject, err = s.changedSubject(ctx, guest.ID, s.address.hide(m.PlainSubject(), guest.RSVPToken)); err != nil {
 		return false, err
 	}
 	if guest.Email == nil || !strings.EqualFold(m.From, *guest.Email) {
@@ -279,6 +290,9 @@ func (s *Service) health(ctx context.Context, ev *event.Event, r *Reply) (bool, 
 	if r.Quoted == "" && r.Subject == "" {
 		return false, nil
 	}
+	if !mentionsHealth(r.Subject + "\n" + r.Quoted) {
+		return false, nil
+	}
 	texts, err := s.store.hostTexts(ctx, ev.ID)
 	if err != nil {
 		return false, err
@@ -289,18 +303,33 @@ func (s *Service) health(ctx context.Context, ev *event.Event, r *Reply) (bool, 
 	}
 	known := " " + strings.Join(texts, " \n ") + " "
 	subject := strings.Replace(fold(r.Subject), fold(ev.Title), " ", 1)
-	return mentionsHealth(subject) || mentionsHealth(without(r.Quoted, known)), nil
+	rest, all := without(r.Quoted, known)
+	return mentionsHealth(subject) || !all || mentionsHealth(rest), nil
 }
 
-// without returns the lines of a quoted mail that do not stand in known.
-func without(quoted, known string) string {
-	var rest strings.Builder
+// maxOtherLines is how many different lines of a quoted mail are compared with
+// what the host wrote. Both can be long.
+const maxOtherLines = 1000
+
+// without returns the lines of a quoted mail that do not stand in known. It
+// reports false when there are too many to look at all of them.
+func without(quoted, known string) (rest string, all bool) {
+	var b strings.Builder
+	seen := map[string]bool{}
 	for line := range strings.Lines(quoted) {
-		if words := strings.Join(wordsOf(line), " "); words != "" && !strings.Contains(known, " "+words+" ") {
-			rest.WriteString(line)
+		words := strings.Join(wordsOf(line), " ")
+		if words == "" || seen[words] {
+			continue
+		}
+		if len(seen) == maxOtherLines {
+			return b.String(), false
+		}
+		seen[words] = true
+		if !strings.Contains(known, " "+words+" ") {
+			b.WriteString(line)
 		}
 	}
-	return rest.String()
+	return b.String(), true
 }
 
 // addressee is the guest that a mail belongs to.
@@ -442,7 +471,14 @@ func (s *Service) processOne(ctx context.Context, r *Reply) error {
 		}
 	}
 
-	work := []database.TxFunc{decide(StatusNew, StatusOpen, "", r)}
+	work := []database.TxFunc{
+		// The new emails refer to the guest, and whoever removes the guest takes
+		// this lock first too.
+		func(ctx context.Context, tx database.Tx) error {
+			return database.LockEvent(ctx, s.store.db, tx, r.EventID)
+		},
+		decide(StatusNew, StatusOpen, "", r),
+	}
 	if mail, err := s.hostMail(ctx, ev, guest, r); err != nil {
 		return err
 	} else if mail != nil {
@@ -501,7 +537,9 @@ func (s *Service) read(ctx context.Context, r *Reply, guest *rsvp.Attendee, ev *
 	if err != nil {
 		return nil, err
 	}
-	if s.model == nil || s.modelRests() {
+	// What nobody will see as a suggestion, or somebody else may have written, is
+	// nothing for a model. Nor is a text that it would refuse.
+	if s.model == nil || !ev.EmailReplies || r.silent() || slices.Contains(r.Reasons, ReasonSender) || len(req.Text) > maxModelText || s.modelRests() {
 		return plain, nil
 	}
 	address, err := s.store.secretOf(ctx, guest.ID)
@@ -563,15 +601,18 @@ func (s *Service) unanswered(ctx context.Context, guest *rsvp.Attendee, ev *even
 	return missing, nil
 }
 
+var errChanged = errcode.Validationf("this RSVP was changed in the meantime: reload the page and look at it again")
+
 // Accept enters the form that the host accepted, for the open replies of a guest
-// up to the given one. It returns the RSVP as it is now.
-func (s *Service) Accept(ctx context.Context, eventID, replyID string, form Form, seen time.Time) (*rsvp.Attendee, error) {
-	open, guest, ev, err := s.openUpTo(ctx, eventID, replyID)
+// up to the given one. mails are the ones that the host saw, and seen is the
+// version of the RSVP. It returns the RSVP as it is now.
+func (s *Service) Accept(ctx context.Context, eventID, replyID string, mails []string, form Form, seen time.Time) (*rsvp.Attendee, error) {
+	open, guest, ev, err := s.openUpTo(ctx, eventID, replyID, mails)
 	if err != nil {
 		return nil, err
 	}
 	if !guest.UpdatedAt.Equal(seen) {
-		return nil, errcode.Validationf("this RSVP was changed in the meantime: reload the page and look at it again")
+		return nil, errChanged
 	}
 	req, err := form.request(ev)
 	if err != nil {
@@ -583,7 +624,7 @@ func (s *Service) Accept(ctx context.Context, eventID, replyID string, form Form
 	}
 	last := open[len(open)-1]
 	suggested := look(ev, guest, open, false)
-	a, err := s.rsvps.UpdateByTokenWith(ctx, guest.RSVPToken, req, rsvp.UpdateOptions{ByHost: true, Also: func(a *rsvp.Attendee) (database.TxFunc, error) {
+	a, err := s.rsvps.UpdateByTokenWith(ctx, guest.RSVPToken, req, rsvp.UpdateOptions{ByHost: true, Only: guest, Also: func(a *rsvp.Attendee) (database.TxFunc, error) {
 		work := []database.TxFunc{decide(StatusOpen, StatusAccepted, summary(ev, a), open...)}
 		if last.IsAnswer {
 			work = append(work, score(suggested.reading.scoredAs(), suggested.form.compare(&form)))
@@ -626,8 +667,8 @@ func (r *Reading) scoredAs() string {
 
 // Dismiss closes the open replies of a guest up to the given one and changes
 // nothing else.
-func (s *Service) Dismiss(ctx context.Context, eventID, replyID string) error {
-	open, guest, ev, err := s.openUpTo(ctx, eventID, replyID)
+func (s *Service) Dismiss(ctx context.Context, eventID, replyID string, mails []string) error {
+	open, guest, ev, err := s.openUpTo(ctx, eventID, replyID, mails)
 	if err != nil {
 		return err
 	}
@@ -642,12 +683,16 @@ func hostError(err error) error {
 	if errors.Is(err, errDecided) {
 		return errcode.Validationf("this answer was dealt with already: reload the page")
 	}
+	if errors.Is(err, rsvp.ErrChanged) {
+		return errChanged
+	}
 	return err
 }
 
 // openUpTo returns the open replies of the guest who wrote a reply. The reply
-// must be the last one, so that the host has seen all of them.
-func (s *Service) openUpTo(ctx context.Context, eventID, replyID string) ([]*Reply, *rsvp.Attendee, *event.Event, error) {
+// must be the last one, and the host must have seen all of them. The time of a
+// mail is no proof of that: its sender can write any date.
+func (s *Service) openUpTo(ctx context.Context, eventID, replyID string, seen []string) ([]*Reply, *rsvp.Attendee, *event.Event, error) {
 	found, err := s.store.list(ctx, `id = ? AND event_id = ?`, replyID, eventID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -662,7 +707,8 @@ func (s *Service) openUpTo(ctx context.Context, eventID, replyID string) ([]*Rep
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if len(open) == 0 || open[len(open)-1].ID != replyID {
+	unseen := func(r *Reply) bool { return !slices.Contains(seen, r.ID) }
+	if len(open) == 0 || open[len(open)-1].ID != replyID || slices.ContainsFunc(open, unseen) {
 		return nil, nil, nil, errcode.Validationf("the guest wrote again in the meantime: reload the page")
 	}
 	guest, err := s.rsvps.GetByID(ctx, found[0].AttendeeID)

@@ -69,6 +69,7 @@
 		const out: string[] = [];
 		if (status !== attendee.rsvpStatus) out.push(`changes the answer from “${labels[attendee.rsvpStatus]}” to “${labels[status]}”`);
 		if (comes && attendee.rsvpStatus !== 'declined' && people && people !== attendee.plusOnes + 1) out.push(`changes the number of people from ${attendee.plusOnes + 1} to ${people}`);
+		if (comes && event.childCountEnabled && attendee.rsvpStatus !== 'declined' && kids !== null && kids !== attendee.children) out.push(`changes the number of children from ${attendee.children} to ${kids}`);
 		return out;
 	});
 	const health = $derived(card.reasons.includes('health'));
@@ -85,6 +86,7 @@
 		forwarded: 'It was forwarded, so nothing is suggested.',
 		shared: 'It was sent to several guests, so nothing is suggested.',
 		event: 'The event takes no more answers: it is over, cancelled, or past the RSVP deadline.',
+		waitlist: 'The guest says yes, but is on the waitlist. They move up when a place is free.',
 		less: 'It would remove somebody whom the guest described before.',
 		'no-mail': 'The guest wants no email, so no confirmation is sent.'
 	};
@@ -162,7 +164,8 @@
 							}))
 						: undefined,
 				answers: comes ? given : undefined,
-				attendeeUpdatedAt: attendee.updatedAt
+				attendeeUpdatedAt: attendee.updatedAt,
+				mails: card.mails.map((m) => m.id)
 			});
 			onaccepted(result.data);
 		} catch (err: unknown) {

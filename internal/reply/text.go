@@ -192,8 +192,8 @@ func hasClass(n *html.Node, classes ...string) bool {
 var (
 	// "-----Original Message-----", "---------- Forwarded message ---------"
 	ruledTitle = regexp.MustCompile(`^\s*[-_]{3,}\s*\p{L}[\p{L}\p{M} :.]{3,60}[-_]{3,}\s*$`)
-	headFrom   = regexp.MustCompile(`(?i)^[\s*_]*(from|von|de|da|van|od|från|fra|kimden|gönderen|от|expéditeur|mittente|remetente|afzender|nadawca|avsändare)[\s*_]*:`)
-	headOther  = regexp.MustCompile(`(?i)^[\s*_]*(sent|date|to|subject|gesendet|datum|an|betreff|envoyé|à|objet|enviado|fecha|para|asunto|inviato|data|a|oggetto|assunto|verzonden|aan|onderwerp|wysłano|wysłane|do|temat|skickat|till|ämne|gönderilen|tarih|kime|konu|sendt|til|emne)[\s*_]*:`)
+	headFrom   = regexp.MustCompile(`(?i)^[\s*_]*(from|von|de|da|van|od|från|fra|kimden|gönderen|от|від|od koga|odesílatel|lähettäjä|feladó|de la|από|šalje|expéditeur|mittente|remetente|afzender|nadawca|avsändare)[\s*_]*:`)
+	headOther  = regexp.MustCompile(`(?i)^[\s*_]*(sent|date|to|subject|gesendet|datum|an|betreff|envoyé|à|objet|enviado|fecha|para|asunto|inviato|data|a|oggetto|assunto|verzonden|aan|onderwerp|wysłano|wysłane|do|temat|skickat|till|ämne|gönderilen|tarih|kime|konu|sendt|til|emne|odesláno|komu|předmět|lähetetty|vastaanottaja|päivämäärä|aihe|küldve|címzett|tárgy|trimis|către|subiect|στάλθηκε|προς|θέμα|отправлено|кому|тема|надіслано|poslano|prima|predmet)[\s*_]*:`)
 	// "On Friday, Anna wrote:" and the like, when the quoted lines have no ">".
 	attribution = regexp.MustCompile(`(?i)(wrote|schrieb|a écrit|escribió|ha scritto|escreveu|schreef|napisał\(?a?\)?|skrev|şunu yazdı|yazdı|kirjoitti|написал\(?а?\)?)[^\n:]{0,120}:\s*$`)
 	// "Sent from my iPhone" in the languages of the reader.
@@ -233,6 +233,10 @@ scan:
 				}
 				break scan
 			}
+		case strings.Contains(line, "@") && headers(lines[i:]) >= 4:
+			// The same block in a language that is not known here.
+			cut = i
+			break scan
 		case attribution.MatchString(line) && !followedByMark(lines, i):
 			if hasDateOrAddress(line) {
 				cut = i
@@ -288,6 +292,17 @@ scan:
 		}
 	}
 	return tidy(mine), tidy(theirs)
+}
+
+var headAny = regexp.MustCompile(`^[\s*_]*\p{L}[\p{L}\p{M} ]{0,24}[*_]*[ \x{a0}]?:[*_]*\s*\S`)
+
+// headers counts the lines at the start that look like headers of a mail.
+func headers(lines []string) int {
+	n := 0
+	for n < min(len(lines), 6) && headAny.MatchString(lines[n]) {
+		n++
+	}
+	return n
 }
 
 func followedByMark(lines []string, i int) bool {

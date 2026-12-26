@@ -292,9 +292,10 @@ func (l *lexicon) phrase(tokens []token, last bool) (found, bool) {
 // detectLanguage returns the language that most words of a text belong to, or ""
 // when that is not clear.
 func detectLanguage(text string) string {
+	// The start is enough to tell, and a mail can be long.
 	best, bestLeft := "", 0
 	tie := false
-	tokens := tokenize(text)
+	tokens := tokenize(truncate(text, 4000))
 	words := 0
 	for _, t := range tokens {
 		if !t.break_ {
@@ -714,7 +715,7 @@ func (r *Reading) pickOptions(req Request) {
 		picked := ""
 		for _, option := range q.Options {
 			words := strings.Join(wordsOf(option), " ")
-			if words != "" && strings.Contains(text, " "+words+" ") {
+			if words != "" && !answersInvitation(option) && strings.Contains(text, " "+words+" ") {
 				if picked != "" {
 					picked = ""
 					break
@@ -729,6 +730,16 @@ func (r *Reading) pickOptions(req Request) {
 			r.Answers[q.ID] = picked
 		}
 	}
+}
+
+// answersInvitation reports whether an option of a question, such as "Yes", is
+// also something that people say to an invitation. The "Yes" in "Yes, I'll be
+// there" does not order a hotel room.
+func answersInvitation(option string) bool {
+	tokens := tokenize(option)
+	return slices.ContainsFunc(loadLexicons(), func(l *lexicon) bool {
+		return !slices.ContainsFunc(l.match(tokens), func(f found) bool { return f.class == "" })
+	})
 }
 
 func wordsOf(text string) []string {

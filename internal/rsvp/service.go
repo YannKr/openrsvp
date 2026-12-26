@@ -2,6 +2,7 @@ package rsvp
 
 import (
 	"context"
+	"errors"
 	"crypto/rand"
 	"fmt"
 	"hash/fnv"
@@ -388,7 +389,7 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		req.People = nil
 	}
 	party := &Attendee{}
-	if err := s.changeParty(ctx, ev, party, &req.PlusOnes, &req.Children, req.People); err != nil {
+	if err := s.changeParty(ctx, ev, party, &req.PlusOnes, &req.Children, req.People, false); err != nil {
 		return nil, err
 	}
 
@@ -679,6 +680,9 @@ func declines(status *string, a *Attendee) bool {
 	return a.RSVPStatus == "declined"
 }
 
+// ErrChanged means that an RSVP is not what UpdateOptions.Only says.
+var ErrChanged = errors.New("the RSVP was changed in the meantime")
+
 // UpdateOptions says how an update differs from one that a guest makes on the
 // RSVP page.
 type UpdateOptions struct {
@@ -686,6 +690,9 @@ type UpdateOptions struct {
 	// with the names of people when the event does not ask for them, and without
 	// the answers to required questions.
 	ByHost bool
+	// Only enters the update into the RSVP as it is here. If it was changed since,
+	// nothing happens and the error is ErrChanged. It can be nil.
+	Only *Attendee
 	// Also returns work to commit together with the update, for the RSVP as it is
 	// going to be stored. It can be nil.
 	Also func(*Attendee) (database.TxFunc, error)
@@ -739,7 +746,7 @@ func (s *Service) UpdateByTokenWith(ctx context.Context, rsvpToken string, req U
 		req.People = nil
 	}
 	party := *a
-	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People); err != nil {
+	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People, opts.ByHost); err != nil {
 		return nil, err
 	}
 
@@ -830,7 +837,7 @@ func (s *Service) UpdateByTokenWith(ctx context.Context, rsvpToken string, req U
 			return nil, err
 		}
 	}
-	if err := s.store.UpdateWith(ctx, a, also); err != nil {
+	if err := s.store.updateOnly(ctx, a, opts.Only, also); err != nil {
 		return nil, err
 	}
 
@@ -996,7 +1003,7 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 	}
 	// The organizer can name people also when the event does not ask guests to.
 	party := *a
-	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People); err != nil {
+	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People, false); err != nil {
 		return nil, err
 	}
 

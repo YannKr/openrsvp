@@ -344,7 +344,8 @@ func decode64(raw []byte) (out []byte, whole bool) {
 }
 
 // pick chooses between two versions of the same text. Programs do not always
-// make them equal, so the one that says more wins, or mentions an allergy.
+// make them equal, so the one that says more wins, or mentions an allergy. When
+// they say different things, the host gets both.
 func pick(plain, rich string) string {
 	switch {
 	case strings.TrimSpace(plain) == "":
@@ -358,7 +359,28 @@ func pick(plain, rich string) string {
 	if a != b && (strings.Contains(b, a) || mentionsHealth(ownRich) && !mentionsHealth(ownPlain)) {
 		return rich
 	}
+	if differs(a, b) {
+		return ownPlain + "\n\n" + rich
+	}
 	return plain
+}
+
+// differs reports whether more than a quarter of the words in b are not in a. A
+// link or the name of a picture that only one version has does not count.
+func differs(a, b string) bool {
+	have, more, all := map[string]bool{}, 0, map[string]bool{}
+	for word := range strings.FieldsSeq(a) {
+		have[word] = true
+	}
+	for word := range strings.FieldsSeq(b) {
+		if !all[word] {
+			all[word] = true
+			if !have[word] {
+				more++
+			}
+		}
+	}
+	return more*4 > len(all)
 }
 
 func unwrap(text string) string {

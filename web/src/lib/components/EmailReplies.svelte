@@ -85,7 +85,7 @@
 
 	async function dismiss(reply: OpenReply) {
 		try {
-			await api.post(`/replies/event/${event.id}/${reply.id}/dismiss`);
+			await api.post(`/replies/event/${event.id}/${reply.id}/dismiss`, { mails: reply.mails.map((m) => m.id) });
 			await finished(reply, null);
 		} catch (err: unknown) {
 			toast.error((err as { message?: string }).message || 'That did not work');

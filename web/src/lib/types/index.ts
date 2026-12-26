@@ -121,6 +121,7 @@ export interface Attendee {
 }
 
 export interface ReplyMail {
+	id: string;
 	/** Only when the guest changed it. */
 	subject?: string;
 	text: string;

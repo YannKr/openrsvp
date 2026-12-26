@@ -90,7 +90,12 @@ func fill(ev *event.Event, a *rsvp.Attendee, r *Reading) *Form {
 		}
 		p.DietaryNotes = joinNotes(p.DietaryNotes, named.Diet)
 		if len(named.Answers) > 0 {
-			p.Answers = named.Answers
+			// The questions that this reply does not answer keep their answers.
+			p.Answers = maps.Clone(p.Answers)
+			if p.Answers == nil {
+				p.Answers = map[string]string{}
+			}
+			maps.Copy(p.Answers, named.Answers)
 		}
 	}
 	for len(people) < r.Total {
@@ -255,13 +260,7 @@ func look(ev *event.Event, guest *rsvp.Attendee, open []*Reply, noMail bool) *vi
 			}
 		}
 	}
-	silent := !last.IsAnswer || last.Reading == nil
-	for _, reason := range last.Reasons {
-		switch reason {
-		case ReasonSpoofed, ReasonList, ReasonRobot, ReasonForwarded, ReasonUnread, ReasonMany, ReasonShared:
-			silent = true
-		}
-	}
+	silent := !last.IsAnswer || last.Reading == nil || last.silent()
 	if guest.RSVPStatus != "pending" && guest.UpdatedAt.After(last.SentAt) {
 		add(ReasonStale)
 		silent = true
@@ -302,6 +301,11 @@ func look(ev *event.Event, guest *rsvp.Attendee, open []*Reply, noMail bool) *vi
 		return v
 	}
 
+	// Only a free place lets this guest in, so a yes could not be entered.
+	if guest.RSVPStatus == "waitlisted" && v.reading.Status == "attending" {
+		add(ReasonWaitlist)
+		return v
+	}
 	v.form = fill(ev, guest, v.reading)
 	comes := v.form.RSVPStatus == "attending" || v.form.RSVPStatus == "maybe"
 	if len(guest.People) > 1 && slices.ContainsFunc(guest.People[1:], describes) &&
@@ -312,9 +316,22 @@ func look(ev *event.Event, guest *rsvp.Attendee, open []*Reply, noMail bool) *vi
 		add(ReasonCount)
 	}
 	answered := guest.RSVPStatus != "pending"
-	changes := answered && (guest.RSVPStatus != v.form.RSVPStatus || v.form.PlusOnes != nil && *v.form.PlusOnes != guest.PlusOnes)
+	changes := answered && (guest.RSVPStatus != v.form.RSVPStatus || v.form.PlusOnes != nil && *v.form.PlusOnes != guest.PlusOnes ||
+		ev.ChildCountEnabled && v.form.Children != nil && *v.form.Children != guest.Children ||
+		len(v.reading.Answers) > 0 || slices.ContainsFunc(v.reading.People, func(p Named) bool { return len(p.Answers) > 0 }))
 	v.clear = v.reading.Clear && len(v.reasons) == 0 && v.form.RSVPStatus != "" && !changes
 	return v
+}
+
+// silent reports whether nothing is suggested for a reply, because of how it came.
+func (r *Reply) silent() bool {
+	return slices.ContainsFunc(r.Reasons, func(reason Reason) bool {
+		switch reason {
+		case ReasonSpoofed, ReasonList, ReasonRobot, ReasonForwarded, ReasonUnread, ReasonMany, ReasonShared:
+			return true
+		}
+		return false
+	})
 }
 
 // takesAnswers reports whether a guest can still answer.

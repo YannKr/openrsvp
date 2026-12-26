@@ -42,6 +42,7 @@ type OpenCard struct {
 
 // MailText is what a guest wrote.
 type MailText struct {
+	ID      string    `json:"id"`
 	Subject string    `json:"subject,omitempty"` // only when the guest changed it
 	Text    string    `json:"text"`
 	Quoted  string    `json:"quoted,omitempty"`
@@ -60,7 +61,7 @@ type DoneItem struct {
 }
 
 func (r *Reply) mailText() MailText {
-	return MailText{Subject: r.Subject, Text: r.Body, Quoted: r.Quoted, Sender: r.Sender, SentAt: r.SentAt}
+	return MailText{ID: r.ID, Subject: r.Subject, Text: r.Body, Quoted: r.Quoted, Sender: r.Sender, SentAt: r.SentAt}
 }
 
 // Overview returns the replies to an event, for the host.

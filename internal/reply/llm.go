@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -352,7 +353,7 @@ func (a *modelAnswer) reading(req Request, ids map[string]Question, label string
 		if !said(words) {
 			return ""
 		}
-		return words
+		return wholeSentence(req.Text, words)
 	}
 	answers := func(given []modelReply, perPerson bool) map[string]string {
 		out := map[string]string{}
@@ -376,6 +377,11 @@ func (a *modelAnswer) reading(req Request, ids map[string]Question, label string
 					continue
 				}
 				answer = q.Options[at]
+				// An option can be right without its words, as "I eat no meat" is
+				// for "Vegetarian". Then the host has to look.
+				if !said(answer) || answersInvitation(answer) {
+					r.unclear(ReasonMore)
+				}
 				if q.Type == "checkbox" {
 					list, _ := json.Marshal([]string{answer})
 					answer = string(list)
@@ -395,7 +401,7 @@ func (a *modelAnswer) reading(req Request, ids map[string]Question, label string
 		r.Status = a.Status
 	}
 	// Each of the others stands in the reply, and so do the words for the number.
-	if said(a.TotalWords) && !slices.ContainsFunc(a.People, func(p modelPerson) bool { return !said(p.Words) }) {
+	if said(a.TotalWords) && !slices.ContainsFunc(a.People, func(p modelPerson) bool { return !said(p.Words) }) && eachShown(a.People) {
 		r.counted = 1 + len(a.People)
 	}
 	if a.Total != nil {
@@ -472,6 +478,10 @@ func (r *Reading) check(plain *Reading, text string) {
 	if r.Total != plain.Total && (plain.Total > 0 || r.Total != r.counted && !saysNumber(text, r.Total)) {
 		r.Total, r.Children = 0, nil
 	}
+	// "We'll be there" shows that somebody comes along, and not how many.
+	if r.Total == 1 && plain.Total != 1 && saysWe(text) {
+		r.Total = 0
+	}
 	if r.Total == 0 {
 		r.Children = nil
 		if r.Status != "" && r.Status != "declined" {
@@ -488,6 +498,81 @@ func (r *Reading) check(plain *Reading, text string) {
 		r.Health = true
 		r.unclear(ReasonHealth)
 	}
+	// Whatever the model made of it, and whoever it was put with, no sentence about
+	// an allergy or an illness is left out.
+	if r.Health {
+		notes := []string{r.Diet}
+		for _, p := range r.People {
+			notes = append(notes, p.Diet)
+		}
+		for _, sentence := range sentences(text) {
+			if mentionsHealth(sentence) && !slices.ContainsFunc(notes, func(note string) bool { return strings.Contains(note, sentence) }) {
+				r.Diet = joinNotes(r.Diet, sentence)
+			}
+		}
+	}
+}
+
+// wholeSentence returns the sentence that some words stand in. "Allergic to nuts"
+// can be the end of "is not allergic to nuts".
+func wholeSentence(text, words string) string {
+	part := " " + strings.Join(wordsOf(words), " ") + " "
+	for _, sentence := range sentences(text) {
+		if strings.Contains(" "+strings.Join(wordsOf(sentence), " ")+" ", part) {
+			return sentence
+		}
+	}
+	return words
+}
+
+// eachShown reports whether the words for each person can stand for that many:
+// "three kids" are three people, and "the kids" are not.
+func eachShown(people []modelPerson) bool {
+	same := map[string]int{}
+	for _, p := range people {
+		same[strings.Join(wordsOf(p.Words), " ")]++
+	}
+	for words, n := range same {
+		if n > 1 && !hasNumber(words, n) {
+			return false
+		}
+	}
+	return true
+}
+
+// hasNumber reports whether a number stands in some words of any language.
+func hasNumber(words string, n int) bool {
+	return slices.ContainsFunc(tokenize(words), func(t token) bool {
+		return t.number == n || slices.ContainsFunc(loadLexicons(), func(l *lexicon) bool { return l.numbers[t.word] == n })
+	})
+}
+
+// we are the words and endings by which a text speaks for more than one, by
+// language. They are compared with folded words.
+var we = map[string]*regexp.Regexp{
+	"en": regexp.MustCompile(`\b(we|us|our|ours|were (coming|there|in|all|both)|well (be|come|all|both|make|join|try|see|bring)|weve|wed (love|like|be)|both of|all of)\b`),
+	"de": regexp.MustCompile(`\b(wir|uns|unse?re?[nmrs]?|beide|alle)\b`),
+	"fr": regexp.MustCompile(`\b(nous|on|notre|nos|tous)\b|\b\w{2,}ons\b`),
+	"es": regexp.MustCompile(`\b(nosotr[oa]s|nos|nuestr\w+|todos)\b|\b\w+(amos|emos|imos)\b`),
+	"it": regexp.MustCompile(`\b(noi|nostr\w+|tutti)\b|\b\w+iamo\b|\b\w+remo\b`),
+	"pt": regexp.MustCompile(`\b(nos|a gente|noss\w+|todos)\b|\b\w+(amos|emos|imos)\b`),
+	"nl": regexp.MustCompile(`\b(wij|we|ons|onze|allebei|allemaal)\b`),
+	"pl": regexp.MustCompile(`\b(my|nas|nam|nasz\w*|wszyscy)\b|\b\w+(emy|imy|ymy|amy)\b`),
+	"sv": regexp.MustCompile(`\b(vi|oss|var|vart|vara|alla|bada)\b`),
+	"tr": regexp.MustCompile(`\b(biz|bizi|bize|bizim|hepimiz)\b|\b\w+(yoruz|riz|ruz|acagiz|ecegiz|dik|duk)\b`),
+}
+
+// saysWe reports whether a text speaks for more than one. In a language that is
+// not clear, any of them counts.
+func saysWe(text string) bool {
+	words := strings.Join(wordsOf(text), " ")
+	language := detectLanguage(text)
+	for of, pattern := range we {
+		if (language == "" || language == of) && pattern.MatchString(words) {
+			return true
+		}
+	}
+	return false
 }
 
 // countedChildren returns how many of the others are children.

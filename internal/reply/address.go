@@ -90,9 +90,17 @@ var codeInText = regexp.MustCompile(`\[code[ \x{a0}]([a-z2-7]{26})\]`)
 
 func codeFor(token string) string { return "[code " + token + "]" }
 
-// hide takes the secrets of the guest out of a text that is kept. Quoted mail has
-// the reply address in it, or the code.
-func (a *Address) hide(text string) string {
+// ownLink finds the links in our emails: whoever has one can open or change the
+// RSVP. Some mail programs put a link into one of their own.
+var ownLink = regexp.MustCompile(`(?i)https?://[^\s<>"]*(/|%2F)(r|i|unsubscribe)(/|%2F|\?|%3F)[^\s<>"]*`)
+
+// hide takes the secrets of the guest out of a text that is kept and that a model
+// may read. Quoted mail has the reply address in it, or the code, and links.
+func (a *Address) hide(text, rsvpToken string) string {
+	text = ownLink.ReplaceAllString(text, "[link]")
+	if rsvpToken != "" {
+		text = strings.ReplaceAll(text, rsvpToken, "…")
+	}
 	text = codeInText.ReplaceAllString(text, "")
 	if a.tagged {
 		text = a.inText.ReplaceAllString(text, a.before+"…"+a.after)

@@ -83,6 +83,13 @@ type acceptRequest struct {
 	Form
 	// AttendeeUpdatedAt is the version of the RSVP that the host saw.
 	AttendeeUpdatedAt time.Time `json:"attendeeUpdatedAt"`
+	seenMails
+}
+
+// seenMails names the mails that the host saw. One that came later must not be
+// closed with them.
+type seenMails struct {
+	Mails []string `json:"mails"`
 }
 
 func (h *Handler) handleAccept(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +102,7 @@ func (h *Handler) handleAccept(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
 		return
 	}
-	attendee, err := h.service.Accept(r.Context(), eventID, chi.URLParam(r, "replyId"), req.Form, req.AttendeeUpdatedAt)
+	attendee, err := h.service.Accept(r.Context(), eventID, chi.URLParam(r, "replyId"), req.Mails, req.Form, req.AttendeeUpdatedAt)
 	if err != nil {
 		h.fail(w, err, eventID)
 		return
@@ -108,7 +115,12 @@ func (h *Handler) handleDismiss(w http.ResponseWriter, r *http.Request) {
 	if eventID == "" {
 		return
 	}
-	if err := h.service.Dismiss(r.Context(), eventID, chi.URLParam(r, "replyId")); err != nil {
+	var req seenMails
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if err := h.service.Dismiss(r.Context(), eventID, chi.URLParam(r, "replyId"), req.Mails); err != nil {
 		h.fail(w, err, eventID)
 		return
 	}
