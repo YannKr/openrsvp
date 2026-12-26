@@ -7,6 +7,7 @@ type InstanceStats struct {
 	Organizers    OrganizerStats    `json:"organizers"`
 	Features      FeatureAdoption   `json:"features"`
 	Notifications NotificationStats `json:"notifications"`
+	Suggestions   SuggestionStats   `json:"suggestions"`
 }
 
 // EventStats contains aggregate event counts by status.
@@ -54,4 +55,14 @@ type NotificationStats struct {
 	Opened     int `json:"opened"`
 	Bounced    int `json:"bounced"`
 	Complained int `json:"complained"`
+}
+
+// SuggestionStats counts what hosts did with the suggestions for answers by email.
+// They show how good the reader is on real guests, and hold no text.
+type SuggestionStats struct {
+	Unchanged int `json:"unchanged"` // accepted as they were
+	Completed int `json:"completed"` // the host filled in what was left empty
+	Corrected int `json:"corrected"`
+	Dismissed int `json:"dismissed"`
+	Empty     int `json:"empty"` // no suggestion, and the host entered an answer
 }

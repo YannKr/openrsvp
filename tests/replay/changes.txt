@@ -6,3 +6,20 @@
 #
 # After a release, name it here and start with an empty list.
 compare with v1.11.1
+
+Guests can answer by email, which is off
+    rows of guest_replies: new
+    rows of reply_addresses: new
+    rows of reply_mailboxes: new
+    rows of reply_scores: new
+    rows of events: email_replies added
+    rows of event_series: email_replies added
+    *: json.data.emailReplies added
+    *: json.data[].emailReplies added
+    *: json.data.series.emailReplies added
+    *: json.data.occurrences[].emailReplies added
+    GET /api/v1/auth/me/export: json.replies added
+    GET /api/v1/auth/me/export: json.events[].email_replies added
+    GET /api/v1/auth/me/export: json.series[].email_replies added
+    GET /api/v1/admin/stats: json.data.suggestions.* added
+    GET /api/v1/admin/stats: text, 1 lines gone and 1 new: *

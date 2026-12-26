@@ -1,0 +1,97 @@
+# Words that send a reply to the host in full, whatever else it says: allergies
+# and what sets them off, illness, medicine. A word that is here by mistake costs
+# the host a look. One that is missing can cost much more, so leave in whatever
+# is doubtful.
+#
+# An entry matches the start of a word, *x matches x anywhere, and x$ only the
+# whole word. x~ is a common word in another language, so it counts only in a text
+# of its own language, or when the language is not clear. Accents and capitals do
+# not matter.
+
+[*]
+*allerg *alerg *alerj *alergi *anaphyla *anafyla *anafila *epipen *epi-pen *adrenalin *epinephrin
+*insulin *diabet *diyabet *cukrzyc *celiac *coeliac *zoliak *coeliak *celiak *celiach *celiaq *coeliaq *colyak *cöliak
+*gluten *glutin *lactos *laktos *laktoz *lattosi *intoleran *intolleran *asthm *asmat asma$ astma astme astmy astma astim astm$ astmat *antihist *histamin *cortison
+*epilep *inhala *inhaler *medikament *medicament *medicij *medicin *medicat *farmac *pharma *antibiot *chemo *vaccin *hypersens *ipersens *sensitiv *intoxic *symptom *syndrom *psycho *depress *parkinson *alzheimer *dement *autis *adhd *cancer *kanker *krebs *leukemi *hepat *hiv$ *dialys *anemi *anaemi *thyro *cholest *steril *quarant *kwarant *karant
+*fructos *fruktos *sesam *susam *soja *soy$ soya *latex *sulfit *sulphit *migra *covid *corona *influen *fever *febbr *fieb *fievre
+
+[en]
+*nuts nut$ nutty *peanut almond* almond cashew walnut hazelnut pistach pecan macadamia egg$ eggs milk dairy cheese cream butter fish shellfish
+shrimp prawn crab$ crabs lobster mussel oyster clam squid seafood wheat mustard celery lupin strawberr kiwi honey pollen
+bee$ bees wasp sting stung react reaction hives rash itch swell swollen choke choking breathe breathing epi$ pen$ pill pills tablet tablets drug$ drugs dose
+sick sickness ill$ illness unwell poorly flu$ cold$ cough hospital doctor surgery operation injur broken pregnan wheelchair disab infection infected contagious
+disease syndrome disorder condition poison poisons poisonous deadly kills kill$ ambulance emergency nause vomit throw$ stomach intestin bowel crohn ibs$ ckd kidney heart$ seizure sensitive smoke smoking scent perfume dust mould mold$ feather hayfever cannula oxygen walker crutch hearing deaf blind bedrest "in bed" "off work" infant newborn "due any" "test positive" positive$ dizzy faint fainted panic anxiety pain painful hurt hurts swallow swallowing puree
+raisin apple pear peach cherry citrus tomato garlic onion mushroom sesame corn$ rice$ spicy sugar salt$ caffein
+diet dietary vegan vegetarian veggie veggies halal kosher keto pescatar pork alcohol sober
+"cannot have" "cant have" "can not have" "cannot eat" "cant eat" "can not eat" "doesnt eat" "does not eat" "dont eat" "do not eat" "cannot tolerate" "cant tolerate" "careful with" "avoid" "makes me ill" "food restrictions"
+
+[de]
+*nuss *nusse mandel cashew haselnuss walnuss pistazie milch *milch ei$ eier kase butter sahne fisch *fisch meeresfruchte garnele *garnele krabbe krebs$ hummer muschel auster tintenfisch weizen senf$ sellerie lupine erdbeer *beeren honig pollen
+biene *biene wespe *stich stiche hymenopter ausschlag nesselsucht jucken reagier reaktion vertrag* vertragt vertrage vertragen unvertrag *unvertrag schwillt anschwell erstick atem notfall *notfall notaufnahme krankenhaus krankenwagen arzt arztin
+krank *krank grippe erkalt fieber husten schnupf ubel ubergeb erbrech durchfall magen darm op$~ operation operiert verletz gebroch schwanger rollstuhl behinder medizin tablette *tablette spritze spritzt pille notfallset anfall herz$ niere infekt ansteck *infekt
+vegan vegetar halal koscher schweinefleisch alkohol diat trocken$ "schlecht davon" "geht es mir schlecht" "wird mir schlecht" *empfindlich rauch staub duft parfum schimmel "im bett" schmerz "tut weh" schluck pilz zwiebel knoblauch tomate apfel pfirsich kirsch zucker salz scharf "darf kein" "darf aber kein" "darf nicht essen" "isst kein" "esse kein" "essen kein"
+
+[fr]
+noix noisette cacahuet *cacahuet arachide amande pistache cajou lait laitier laitage oeuf oeufs œuf fromage creme beurre poisson crustace crevette crabe homard moule moules huitre "fruits de mer" ble$ moutarde celeri fraise miel pollen
+abeille guepe piqure *piqure dard$ reagit reaction eruption urticaire demangea gonfle etouff respir urgence urgences hopital medecin docteur ambulance
+malade maladie grippe rhume fievre toux nausee vomi gastro diarrhee ventre intestin operation opere blesse casse$ enceinte fauteuil handicap medicament comprime pilule piqure stylo$ cachet crise coeur rein$ infection contagieu
+vegan vegetalien vegetarien halal casher kasher porc alcool regime sensible$ fumee fumer fume$ fumez parfum poussiere "au lit" douleur mal$~ avaler champignon oignon tomate pomme peche$ cerise sucre$ epice asthm "ne supporte" "supporte pas" "tolere pas" "ne tolere" "ne peut pas manger" "peut pas manger" "ne mange pas" "mange pas"
+
+[es]
+nuez nueces cacahuet *cacahuet mani$ almendra avellana pistacho anacardo leche lacteo huevo huevos queso mantequilla nata$ pescado marisco gamba gambas langostino camaron cangrejo langosta mejillon ostra calamar trigo mostaza apio fresa fresas miel$ polen
+abeja abejas avispa picadura picaduras reacciona reaccion sarpullido urticaria picor hincha ahoga respira asfixia urgencias hospital medico doctor ambulancia sensible$ humo fumar fume$ perfume polvo "en cama" "en la cama" dolor duele tragar seta$ setas cebolla ajo$ tomate manzana melocoton cereza azucar picante "sienta fatal" "sientan fatal" "sienta mal" "sientan mal"
+enferm gripe resfriad catarro fiebre tos$ nausea vomit diarrea estomago intestino operacion operado operaron herid roto$ embaraz "silla de ruedas" discapac medicamento medicina medicacion pastilla pildora inyecc ataque$ corazon rinon infeccion contagio
+vegano vegana vegetarian halal kosher cerdo alcohol dieta "no puede comer" "no puedo comer" "no come" "no como" "no tolera" "no tolero" "puede tomar"
+
+[it]
+noce$ noci nocciola nocciole arachid mandorla mandorle pistacchi anacardi latte$ latticin uovo uova formaggio burro panna$ pesce crostace gambero gamberi gamberetti granchio aragosta cozze ostrica ostriche calamari molluschi grano$ frumento senape sedano fragola fragole miele polline
+ape$ api$ vespa punture puntura reagisce reazione eruzione orticaria prurito gonfia soffoca respira urgenza sensibile fumo fumare fumi profumo polvere "a letto" dolore ingoiare funghi cipolla aglio pomodor mela$ mele$ pesca$ ciliegi zucchero piccante "pronto soccorso" ospedale medico dottore ambulanza
+malato malata malattia ammala influenza raffreddor febbre tosse nausea vomit diarrea stomaco intestino operazione operato operata ferit rotto rotta incinta "sedia a rotelle" disabil medicina medicinal medicine farmaco farmaci pastiglia pillola iniezione attacco cuore$ rene$ reni$ infezione contagios
+vegano vegana vegetarian halal kosher maiale alcol alcool dieta "non puo mangiare" "non posso mangiare" "non mangia" "non mangio" "non tollera" "non tollero" "mi fa male" "fa male"
+
+[pt]
+noz$ nozes amendoim amendoins amendoa amendoas avela avelas pistac caju leite lacteo ovo$ ovos queijo manteiga natas peixe marisco mariscos camarao camaroes caranguejo lagosta mexilhao ostra lula trigo mostarda aipo morango mel$ polen
+abelha abelhas vespa picada picadas reage reacao reaccao erupcao urticaria comichao coceira incha sufoca respira urgencia urgencias sensivel fumo fumar fumem perfume "de cama" "na cama" dor$ dores engolir cogumel cebola alho$ tomate maca$ pessego cereja acucar picante "pronto socorro" hospital medico doutor ambulancia "faz me mal" "faz mal" "fazem mal"
+doente doenca gripe constipad febre tosse nausea vomit diarreia estomago intestino operacao operado ferid partido$ gravida "cadeira de rodas" deficien medicamento remedio comprimido pilula injecao injeccao ataque coracao rim$ rins$ infecao infeccao contagios
+vegano vegana vegetarian halal kosher porco alcool dieta "nao pode comer" "nao posso comer" "nao come" "nao como" "nao tolera" "nao tolero"
+
+[nl]
+noot$ noten *noten *pinda amandel hazelnoot walnoot pistache cashew melk *melk zuivel ei$ eieren kaas boter room$ vis$ vissen schaaldier schelp garnaal garnalen krab$ kreeft mossel mosselen oester inktvis tarwe mosterd selderij aardbei honing pollen stuifmeel
+bijen *steek *steken wesp wespen reageert reageer reactie uitslag galbulten jeuk zwelt gezwollen stikt ademen adem spoed$ spoedeisende ziekenhuis dokter arts$ ambulance beroerd onwel overgevoelig gevoelig roken rook$ parfum stof$ "in bed" "op bed" pijn slikken paddenstoel champignon ui$ uien knoflook tomaat tomaten appel perzik kers$ kersen suiker pittig "kan niet tegen" "niet tegen" "mag geen" "mogen geen" "eet geen" "eten geen" "verdraagt"
+ziek ziekte *ziekte *ziekt zeeziek griep verkoud koorts hoest misselijk overge braken diarree buik maag darm operatie geopereerd gewond gebroken zwanger rolstoel gehandicapt medicijn medicatie pil$ pillen tablet injectie spuit spuiten aanval hart$ nier nieren infectie besmet
+veganist veganistisch vegetari halal koosjer varkens alcohol dieet
+
+[pl]
+*uczul wrazliw nadwrazliw dym$ dymu palic palenia zapach perfum kurz$ kurzu "w lozku" bol$~ boli$ polyka grzyb cebul czosn pomidor jablk brzoskwin wisni cukr$ cukier ostre$ orzech orzesz arachid migdal pistacj nerkow mleko mleka mleku mleczn jajko jajka jajek jaj$ ser$~ sera$~ maslo smietan ryba ryby ryb$ skorupiak krewet krab homar malz ostryg kalmar pszenic gorczyc musztard seler truskawk miod miodu pylk
+pszczol osa$ osy$ uzadl ukasz reaguj reakcj wysypk pokrzywk swedz puchn dusz$ dusi oddych pogotowi szpital lekarz karetk "zle sie czuj" "zle reaguj" "nie moze jesc" "nie moge jesc" "nie je$" "nie jem" "nie toleruj"
+chory chora chore chorob choruj grypa grypy grypa grype przezieb goraczk kaszel kaszl nudnosc wymiot biegunk zoladek zoladk jelit operacj operowan ranny zlaman ciaz wozk niepelnospraw lekarst lek$ leki$ lekow tabletk pigulk zastrzyk atak$ serc nerk infekcj zakaz
+wegan wegetar halal koszer wieprzowin alkohol dieta diety
+
+[sv]
+notter *notter jordnot mandel mandlar hasselnot valnot pistage mjolk *mjolk agg$ aggen ost$ smor gradde fisk skaldjur raka$ rakor krabba hummer mussla musslor ostron blackfisk vete$ senap selleri jordgubb honung pollen
+bi$~ bin$~ bistick geting *stick reagerar reaktion utslag nasselfeber klia svullna svaller kvav andas akuten akut$ sjukhus lakare ambulans *overkansl kanslig rok$ roka roker rokning parfym damm$ "i sangen" "till sangs" ont$ smarta svalja svamp lok$ vitlok tomat apple$ persik korsbar socker "tal inte" "tal ej" "tala inte" "ater inte" "far inte ata" "kan inte ata" "mar daligt" "mar illa"
+sjuk *sjuk influensa forkyl feber hosta illamaende krak diarre mage magen tarm operation opererad skadad bruten gravid rullstol funktionsned medicin tablett piller spruta anfall hjarta njure njurar infektion smitt magsjuk
+vegan vegetari halal kosher flask flaskkott alkohol diet$ kost$
+
+[tr]
+findik fistik fistig ceviz badem kaju sut$ sutu sutlu sutten yumurta peynir tereyag krema balik$ baliga deniz urun karides yengec istakoz midye istiridye kalamar bugday hardal kereviz cilek bal$ polen
+ari$ arisi arilar sokma sokmasi sokarsa yabanarisi reaksiyon dokuntu kurdesen kasin sis$ sisiyor sisme bogul nefes acil$ acile hastane doktor ambulans hassas dokunuyor duyarli alerji sigara duman$ dumani parfum toz$ "yatakta" yatiyorum agri agrisi yutma mantar sogan$ sarimsak domates elma$ seftali kiraz seker$ sekeri "yiyemez" "yiyemem" "yiyemiyor" "yemez" "yemiyor" "yemem" "icemez"
+hasta$~ hastal hastay hastas hastan grip$ gribi soguk algin nezle ates$ atesi oksur mide bulan kusuyor kustu ishal bagirsak ameliyat yarali kirik$ hamile tekerlekli engelli ilac ilaci tablet hap$ igne kriz kalp bobrek enfeksiyon bulasic
+vegan vejetaryen helal koser domuz alkol diyet
+
+[da]
+overfolsom yliherk royk$ rog$ nodder jordnod jordnodder peanott maelk melk$ aeg$ skalldyr rejer reker hvede hvete syg$ syge syk$ sykdom sykehus sygehus feber medisin "taler ikke" "tal ikke" "tåler ikke" "spiser ikke"
+pahkina maapahkin maito maidol kananmun kala$ ayriai katkarapu vehna allergia laake laakk sairas sairaus kuume sairaala
+[cs]
+orech orisek orisky arasid mleko mlieko vejce vajce ryby krevet psenic nemoc nemocn choroba horeck uczulen precitliv lek$ leky$ leku$ vcela vcely
+dio$ dios mogyoro tej$ tejet tojas hal$ rakfel buza beteg laz$ gyogyszer korhaz cukorbeteg liszterzeken
+nuca nuci alune lapte oua$ peste$ creveti grau$ bolnav boala medicament spital
+[ru]
+*непереносим *чувствительн *чутлив дым$ *аллерг *алерг *диабет *діабет *астм *инсулин *інсулін *глютен *целиак *целіак *лактоз орех орехи орехов горіх *арахис *арахіс молок яйц яиц рыб риб кревет пчел бджол болен больн болез болеет хвор забол температур лекарств лік ліки таблет больниц лікарн врач
+*αλλεργ *διαβητ *ασθμα *ινσουλιν *γλουτεν *κοιλιοκακ *λακτοζ καρυδ φιστικ γαλα αυγ ψαρ γαριδ αρρωστ πυρετ φαρμακ νοσοκομ
+[ja]
+*アレルギ *喘息 *糖尿 *インスリン *グルテン *ナッツ *ピーナッツ *落花生 *卵 *牛乳 *乳製品 *小麦 *そば *えび *エビ *かに *カニ *病気 *熱が *薬 *入院 *食べられ
+*过敏 *過敏 *哮喘 *气喘 *氣喘 *胰岛素 *胰島素 *麸质 *麩質 *花生 *坚果 *堅果 *牛奶 *鸡蛋 *雞蛋 *海鲜 *海鮮 *虾 *蝦 *生病 *发烧 *發燒 *药 *藥 *医院 *醫院 *不能吃 *素食 *吃素
+*알레르기 *알러지 *천식 *당뇨 *인슐린 *글루텐 *땅콩 *견과 *우유 *계란 *새우 *아파 *아프 *열이 *약을 *병원 "못 먹"
+*حساسي *سكري *ربو *انسولين *جلوتين *غلوتين *مكسرات *فول *حليب *بيض *مريض *مرض *دواء *مستشفى *حمى
+*אלרגי *סוכרת *אסתמה *אינסולין *גלוטן *צליאק *בוטנים *אגוז *חלב *ביצ *חולה *חום *תרופ "בית חולים"

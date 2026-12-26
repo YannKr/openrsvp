@@ -2,6 +2,7 @@ package rsvp
 
 import (
 	"context"
+	"errors"
 	"crypto/rand"
 	"fmt"
 	"hash/fnv"
@@ -388,7 +389,7 @@ func (s *Service) SubmitRSVP(ctx context.Context, shareToken string, req RSVPReq
 		req.People = nil
 	}
 	party := &Attendee{}
-	if err := s.changeParty(ctx, ev, party, &req.PlusOnes, &req.Children, req.People); err != nil {
+	if err := s.changeParty(ctx, ev, party, &req.PlusOnes, &req.Children, req.People, false); err != nil {
 		return nil, err
 	}
 
@@ -548,6 +549,11 @@ type RsvpWithEvent struct {
 	SignupLists      any                `json:"signupLists,omitempty"`
 }
 
+// GetByID retrieves an attendee by ID. It returns nil when there is none.
+func (s *Service) GetByID(ctx context.Context, attendeeID string) (*Attendee, error) {
+	return s.store.FindByID(ctx, attendeeID)
+}
+
 // GetByToken retrieves an attendee by their RSVP token.
 func (s *Service) GetByToken(ctx context.Context, rsvpToken string) (*Attendee, error) {
 	a, err := s.store.FindByRSVPToken(ctx, rsvpToken)
@@ -674,8 +680,31 @@ func declines(status *string, a *Attendee) bool {
 	return a.RSVPStatus == "declined"
 }
 
+// ErrChanged means that an RSVP is not what UpdateOptions.Only says.
+var ErrChanged = errors.New("the RSVP was changed in the meantime")
+
+// UpdateOptions says how an update differs from one that a guest makes on the
+// RSVP page.
+type UpdateOptions struct {
+	// ByHost is an update that the host makes: also after the RSVP deadline,
+	// with the names of people when the event does not ask for them, and without
+	// the answers to required questions.
+	ByHost bool
+	// Only enters the update into the RSVP as it is here. If it was changed since,
+	// nothing happens and the error is ErrChanged. It can be nil.
+	Only *Attendee
+	// Also returns work to commit together with the update, for the RSVP as it is
+	// going to be stored. It can be nil.
+	Also func(*Attendee) (database.TxFunc, error)
+}
+
 // UpdateByToken applies partial updates to an RSVP identified by its token.
 func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req UpdateRSVPRequest) (*Attendee, error) {
+	return s.UpdateByTokenWith(ctx, rsvpToken, req, UpdateOptions{})
+}
+
+// UpdateByTokenWith is UpdateByToken with options.
+func (s *Service) UpdateByTokenWith(ctx context.Context, rsvpToken string, req UpdateRSVPRequest, opts UpdateOptions) (*Attendee, error) {
 	a, err := s.store.FindByRSVPToken(ctx, rsvpToken)
 	if err != nil {
 		return nil, err
@@ -689,7 +718,7 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 	if err != nil {
 		return nil, fmt.Errorf("event not found")
 	}
-	if ev.RSVPDeadline != nil && time.Now().UTC().After(*ev.RSVPDeadline) {
+	if !opts.ByHost && ev.RSVPDeadline != nil && time.Now().UTC().After(*ev.RSVPDeadline) {
 		return nil, validationErrorf("RSVPs are closed")
 	}
 
@@ -713,11 +742,11 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 	// People whom the host named can be changed also when the event does not ask.
 	// Nobody else comes along with a guest who declines, so nothing is missing.
 	declined := declines(req.RSVPStatus, a)
-	if declined || !ev.NamedGuestsEnabled && len(a.People) == 0 {
+	if declined || !opts.ByHost && !ev.NamedGuestsEnabled && len(a.People) == 0 {
 		req.People = nil
 	}
 	party := *a
-	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People); err != nil {
+	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People, opts.ByHost); err != nil {
 		return nil, err
 	}
 
@@ -781,7 +810,7 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 	}
 
 	if req.Answers != nil && s.checkAnswers != nil {
-		if err := s.checkAnswers(ctx, a.ID, a.EventID, req.Answers, !declined); err != nil {
+		if err := s.checkAnswers(ctx, a.ID, a.EventID, req.Answers, !declined && !opts.ByHost); err != nil {
 			return nil, err
 		}
 	}
@@ -802,7 +831,13 @@ func (s *Service) UpdateByToken(ctx context.Context, rsvpToken string, req Updat
 		a.PlusOnes, a.Children, a.People = 0, 0, nil
 	}
 
-	if err := s.store.Update(ctx, a); err != nil {
+	var also database.TxFunc
+	if opts.Also != nil {
+		if also, err = opts.Also(a); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.store.updateOnly(ctx, a, opts.Only, also); err != nil {
 		return nil, err
 	}
 
@@ -968,7 +1003,7 @@ func (s *Service) UpdateAttendeeAsOrganizer(ctx context.Context, eventID, attend
 	}
 	// The organizer can name people also when the event does not ask guests to.
 	party := *a
-	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People); err != nil {
+	if err := s.changeParty(ctx, ev, &party, req.PlusOnes, req.Children, req.People, false); err != nil {
 		return nil, err
 	}
 

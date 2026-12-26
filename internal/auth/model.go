@@ -79,6 +79,7 @@ type ExportDocument struct {
 	Questions       []map[string]any `json:"questions"`
 	Answers         []map[string]any `json:"answers"`
 	Comments        []map[string]any `json:"comments"`
+	Replies         []map[string]any `json:"replies"` // answers by email, in the guests' words
 	Messages        []map[string]any `json:"messages"`
 	Webhooks        []map[string]any `json:"webhooks"`
 	Reminders       []map[string]any `json:"reminders"`

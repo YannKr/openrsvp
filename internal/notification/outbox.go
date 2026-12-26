@@ -87,6 +87,9 @@ type payload struct {
 	Plain          string       `json:"plain,omitempty"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
 	UnsubscribeURL string       `json:"unsubscribeUrl,omitempty"`
+	ReplyTo        string       `json:"replyTo,omitempty"`
+	InReplyTo      string       `json:"inReplyTo,omitempty"`
+	Automatic      bool         `json:"automatic,omitempty"`
 	ForGuest       bool         `json:"forGuest,omitempty"`
 	Prepared       bool         `json:"prepared,omitempty"`
 	Deadline       *time.Time   `json:"deadline,omitempty"`
@@ -124,6 +127,9 @@ func (s *Service) enqueueBatch(ctx context.Context, tx database.Tx, batch []*Out
 			Body:        o.Message.Body,
 			Plain:       o.Message.Plain,
 			Attachments: o.Message.Attachments,
+			ReplyTo:     o.Message.ReplyTo,
+			InReplyTo:   o.Message.InReplyTo,
+			Automatic:   o.Message.Automatic,
 			ForGuest:    o.AttendeeID != "",
 		}
 		giveUp := now.Add(giveUpAfter)

@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,5 +164,31 @@ func TestBaseURL(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want.url, cfg.BaseURL)
 		assert.Equal(t, want.valid, cfg.ValidBaseURL(), raw)
+	}
+}
+
+func TestLoadReplies(t *testing.T) {
+	t.Setenv("IMAP_HOST", "imap.example.com")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Replies.IMAPHost, "off without REPLY_ADDRESS")
+
+	t.Setenv("REPLY_ADDRESS", "party+{token}@example.com")
+	_, err = Load()
+	require.ErrorContains(t, err, "IMAP_USERNAME", "a mailbox that nobody can read would lose answers")
+
+	t.Setenv("IMAP_USERNAME", "party")
+	t.Setenv("IMAP_PASSWORD", "secret")
+	cfg, err = Load()
+	require.NoError(t, err)
+	assert.Equal(t, RepliesConfig{Address: "party+{token}@example.com", IMAPHost: "imap.example.com", IMAPPort: 993,
+		IMAPUsername: "party", IMAPPassword: "secret", IMAPFolder: "INBOX", CheckEvery: time.Minute, KeepDays: 14}, cfg.Replies)
+
+	for name, value := range map[string]string{"IMAP_PORT": "imap", "REPLY_CHECK_EVERY": "1s", "REPLY_KEEP_DAYS": "0"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			_, err := Load()
+			assert.ErrorContains(t, err, name)
+		})
 	}
 }

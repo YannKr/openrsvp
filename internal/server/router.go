@@ -92,6 +92,10 @@ func (s *Server) routes() *chi.Mux {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{
 					"smsEnabled": s.cfg.SMSEnabled(),
+					// Answers by email, and the language model that reads them, if
+					// any. Guests are told about both in each email.
+					"emailReplies": s.replies.Receives(),
+					"replyModel":   s.replies.ModelLabel(),
 				},
 			})
 		})
@@ -153,6 +157,7 @@ func (s *Server) routes() *chi.Mux {
 		})
 		api.Mount("/messages", s.messageHandler.Routes())
 		api.Mount("/reminders", s.reminderHandler.Routes())
+		api.Mount("/replies", s.replyHandler.Routes())
 		api.Mount("/feedback", s.feedbackHandler.Routes())
 		api.Mount("/comments", s.commentHandler.Routes())
 		api.Mount("/webhooks", s.webhookHandler.Routes())

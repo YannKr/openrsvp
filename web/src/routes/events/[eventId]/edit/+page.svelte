@@ -8,6 +8,7 @@
 	import { toISOLocal, datetimeLocalToUTC, utcToDatetimeLocal } from '#lib/utils/dates.js';
 	import { getTimezoneOptions } from '#lib/utils/timezones.js';
 	import type { Event, RSVPStats } from '#lib/types/index.js';
+	import EmailRepliesSetting from '#lib/components/EmailRepliesSetting.svelte';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -35,6 +36,7 @@
 	let showGuestList = $state(false);
 	let childCountEnabled = $state(false);
 	let namedGuestsEnabled = $state(false);
+	let emailReplies = $state(false);
 	let rsvpDeadline = $state('');
 	let maxCapacity = $state('');
 	let retentionDays = $state('30');
@@ -85,6 +87,7 @@
 			showGuestList = e.showGuestList ?? false;
 			childCountEnabled = e.childCountEnabled ?? false;
 			namedGuestsEnabled = e.namedGuestsEnabled ?? false;
+			emailReplies = e.emailReplies ?? false;
 			rsvpDeadline = e.rsvpDeadline ? utcToDatetimeLocal(e.rsvpDeadline, e.timezone) : '';
 			maxCapacity = e.maxCapacity ? String(e.maxCapacity) : '';
 			retentionDays = String(e.retentionDays);
@@ -135,6 +138,7 @@
 				showGuestList,
 				childCountEnabled,
 				namedGuestsEnabled,
+				emailReplies,
 				retentionDays: parseInt(retentionDays)
 			};
 			if (endDate) body.endDate = datetimeLocalToUTC(endDate, timezone);
@@ -264,6 +268,8 @@
 							<p class="text-xs text-neutral-400">Guests can name each person they bring, with a diet or allergy note. Good for seated dinners and weddings.</p>
 						</div>
 					</label>
+
+					<EmailRepliesSetting bind:on={emailReplies} />
 
 					<fieldset class="pt-2">
 						<legend class="text-sm font-medium text-neutral-700 mb-3">Guest Visibility</legend>

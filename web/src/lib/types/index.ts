@@ -31,6 +31,7 @@ export interface Event {
 	showGuestList: boolean;
 	childCountEnabled: boolean;
 	namedGuestsEnabled: boolean;
+	emailReplies: boolean;
 	status: 'draft' | 'published' | 'cancelled' | 'archived';
 	shareToken: string;
 	rsvpDeadline?: string;
@@ -67,6 +68,7 @@ export interface EventSeries {
 	showGuestList: boolean;
 	childCountEnabled: boolean;
 	namedGuestsEnabled: boolean;
+	emailReplies: boolean;
 	rsvpDeadlineOffsetHours?: number;
 	maxCapacity?: number;
 	createdAt: string;
@@ -116,6 +118,47 @@ export interface Attendee {
 	answers?: Record<string, string>;
 	createdAt: string;
 	updatedAt: string;
+}
+
+export interface ReplyMail {
+	id: string;
+	/** Only when the guest changed it. */
+	subject?: string;
+	text: string;
+	quoted?: string;
+	/** Only when it is not the address on the guest list. */
+	sender?: string;
+	sentAt: string;
+}
+
+/** What one guest wrote by email and the host has not dealt with. */
+export interface OpenReply {
+	id: string;
+	attendee: Attendee;
+	/** Oldest first. */
+	mails: ReplyMail[];
+	reasons: string[];
+	/** The suggestion is whole and nothing asks for a closer look. */
+	clear: boolean;
+	/** Where the language model runs that read it, if one did. */
+	model?: string;
+	/** Null when nothing is suggested. What the guest does not say is null or empty. */
+	suggestion: {
+		rsvpStatus: string;
+		plusOnes: number | null;
+		children: number | null;
+		people?: Person[];
+		dietaryNotes: string;
+		answers?: Record<string, string>;
+	} | null;
+}
+
+export interface RepliesOverview {
+	enabled: boolean;
+	keepDays: number;
+	mailbox: { checkedAt?: string; failing: boolean };
+	open: OpenReply[];
+	done: { id: string; name: string; status: string; entered?: string; mail: ReplyMail; doneAt: string }[];
 }
 
 export interface Message {
@@ -378,6 +421,14 @@ export interface InstanceStats {
 		opened: number;
 		bounced: number;
 		complained: number;
+	};
+	/** What hosts did with the suggestions for answers by email. */
+	suggestions: {
+		unchanged: number;
+		completed: number;
+		corrected: number;
+		dismissed: number;
+		empty: number;
 	};
 }
 

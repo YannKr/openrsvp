@@ -7,7 +7,7 @@
 	import { currentEvent } from '#lib/stores/events.js';
 	import { formatDateTime, toISOLocal } from '#lib/utils/dates.js';
 	import { currentUser } from '#lib/stores/auth.js';
-	import type { Event, Attendee, RSVPStats, Reminder, CoHost, EventComment, EventQuestion, EmailStats } from '#lib/types/index.js';
+	import type { Event, Attendee, RSVPStats, Reminder, CoHost, EventComment, EventQuestion, EmailStats, RepliesOverview } from '#lib/types/index.js';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -19,8 +19,9 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import AddGuestsModal from '#lib/components/AddGuestsModal.svelte';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import PartySizeInput from '#lib/components/PartySizeInput.svelte';
+	import EmailReplies from '#lib/components/EmailReplies.svelte';
 	import PartyEditor from '#lib/components/PartyEditor.svelte';
 	import { answersText, newMember, partyLabel, partyMembers, partyNames, partyPayload, type PartyMember } from '#lib/utils/party.js';
 
@@ -48,6 +49,7 @@
 	let eventComments: EventComment[] = $state([]);
 	let questions: EventQuestion[] = $state([]);
 	let emailStats = $state<EmailStats | null>(null);
+	let replies = $state<RepliesOverview | null>(null);
 
 	const eventId = $derived(page.params.eventId);
 	const currentUserId = $derived($currentUser?.id);
@@ -98,10 +100,31 @@
 			} finally {
 				loading = false;
 			}
+			await loadReplies();
+			if (page.url.hash === '#replies') document.getElementById('replies')?.scrollIntoView();
 		})();
 
 		return () => document.removeEventListener('click', handleClickOutside);
 	});
+
+	const showReplies = $derived.by(() => !!replies && ((replies.enabled && event?.emailReplies) || replies.open.length + replies.done.length > 0));
+
+	async function loadReplies() {
+		const result = await api.get<{ data: RepliesOverview }>(`/replies/event/${eventId}`).catch(() => null);
+		if (result) replies = result.data;
+		await tick();
+	}
+
+	// A host accepts many answers in a row, so the totals are loaded after the last.
+	let statsTimer: ReturnType<typeof setTimeout> | undefined;
+	function answerEntered(attendee: Attendee) {
+		attendees = attendees.map((a) => (a.id === attendee.id ? attendee : a));
+		clearTimeout(statsTimer);
+		statsTimer = setTimeout(async () => {
+			const result = await api.get<{ data: RSVPStats }>(`/rsvp/event/${eventId}/stats`).catch(() => null);
+			if (result) stats = result.data;
+		}, 1500);
+	}
 
 	// Follow the emails while some are still waiting to be sent.
 	$effect(() => {
@@ -730,6 +753,10 @@
 					<Badge variant="warning">Closed</Badge>
 				{/if}
 			</div>
+		{/if}
+
+		{#if replies && showReplies}
+			<EmailReplies {event} bind:overview={replies} {questions} onentered={answerEntered} onreload={loadReplies} />
 		{/if}
 
 		<!-- Reminder management -->
