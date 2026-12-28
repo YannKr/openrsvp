@@ -651,6 +651,15 @@ If you deployed `docker-compose.postgres.yml` **before v1.5.1**, rotate your Pos
 
 ## 📝 Changelog
 
+### Unreleased
+
+**Dependencies:**
+- AWS SDK for Go 1.51.2 with `config` 1.34.3, `credentials` 1.22.3 and `sns` 1.50.3, `golang.org/x/net` 0.65.0
+- `@sveltejs/kit` 3.7.0, `svelte` 5.63.0, `svelte-check` 4.8.2, `vite` 8.4.6, `@sveltejs/vite-plugin-svelte` 7.4.0 and `@sveltejs/adapter-static` 4.0.2. `@sveltejs/adapter-auto` is gone, because nothing used it
+- CI uses `golangci-lint` 2.16.0, `govulncheck` 1.11.0, `actions/setup-go` 7.1.0, `actions/setup-node` 7.2.0, `codecov-action` 7.2.0 and `golangci-lint-action` 10.0.0
+- `mattn/go-sqlite3` stays at 1.14.52. 1.14.54 has the fixes for the two problems in 1.14.53, but it also moves to SQLite 3.55.0, which came out this month. That change gets a pull request and a test of its own
+- TypeScript stays at 6 and the fonts at 5, because their next versions are major ones
+
 ### v1.12.0 (2026-12-26)
 
 **Upgrade notes:**
